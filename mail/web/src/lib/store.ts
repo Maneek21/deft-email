@@ -4,6 +4,7 @@ import type { Attachment, Group, Invite, Mailbox, Remind, Reply, Where } from '.
 import { fetched } from '../data/client.ts';
 import { Mail } from '../data/mail.ts';
 import { placeOf } from '../data/session.ts';
+import { day, now } from './time.ts';
 import { tabsOf } from '../data/tabs.ts';
 import type { EventDraft, PageDraft, TaskDraft } from '../deft/drafts.ts';
 
@@ -42,6 +43,8 @@ export type State = {
   above: number; checking: boolean;
   /** Something the person must know, until they say so. */
   news: { title: string; text: string } | null;
+  /** The day it is here. */
+  day: number;
 };
 
 const KEY = 'deft-email:look';
@@ -53,7 +56,7 @@ const isDark = () => (look.theme === 'system' ? system.matches : look.theme === 
 
 let state: State = {
   where: 'inbox', box: null, label: null, current: null, opened: false, writing: null, alone: false, selected: new Set(), anchor: null, collapsed: look.collapsed,
-  search: null, found: null, overlay: null, toasts: [], asking: null, rail: look.rail, wide: look.wide, dark: isDark(), setup: null, unsaved: 0, above: 0, checking: false, news: null,
+  search: null, found: null, overlay: null, toasts: [], asking: null, rail: look.rail, wide: look.wide, dark: isDark(), setup: null, unsaved: 0, above: 0, checking: false, news: null, day: day(now()),
 };
 const listeners = new Set<() => void>();
 export const get = () => state;
@@ -69,6 +72,9 @@ export function set(patch: Partial<State> | ((s: State) => Partial<State>)) {
 export const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 /** One value out of the state. The selector must give the same thing back while nothing it reads has changed. */
 export const useApp = <T>(select: (s: State) => T): T => useSyncExternalStore(subscribe, () => select(state));
+/** What shows times is drawn anew when another day begins: a page stays open overnight, and then today is yesterday. */
+export const useToday = () => useApp((s) => s.day);
+setInterval(() => { const today = day(now()); if (today !== state.day) set({ day: today }); }, 30_000);
 
 /** The colours at once from this device, then from the person's settings. The page has them before anybody hears of it: a mail that is open takes its own from there. */
 export function theme(next: Look['theme']) { if (look.theme !== next) { look.theme = next; keep(); } if (state.dark !== isDark()) { document.documentElement.className = isDark() ? 'dark' : 'light'; set({ dark: isDark() }); } }

@@ -7,7 +7,7 @@ import { calledBy, forBox, glance, kept, matching, ready, REPLY_MOST, tooMuch } 
 const DOT = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const to = (name: string, email = 'tomas@reyes.example') => [{ name, email }], none = () => { throw new Error('there is no picture'); };
 const put = (html: string, name = 'Tomás Reyes') => ready(html, to(name), none);
-const reply = (name: string, more: Partial<Reply> = {}): Reply => ({ id: name, name, html: '<div>x</div>', mailbox: null, mayChange: true, ...more });
+const reply = (name: string, more: Partial<Reply> = {}): Reply => ({ id: name, name, html: '<div>x</div>', mailbox: null, mayChange: true, version: 1, ...more });
 
 test('{first name} becomes the first name of the one written to', () => {
   expect(put('<div>Hi {first name},</div><div>thank you.</div>')).toBe('<div>Hi Tomás,</div><div>thank you.</div>');

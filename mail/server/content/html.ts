@@ -42,6 +42,8 @@ export type CleanOptions = {
   until?: number;
   /** For mail we send: pictures from outside keep their address, no notes are written behind links. */
   sending?: boolean;
+  /** Nothing from outside at all, also not behind the words. */
+  alone?: boolean;
   /** For mail we send: what `mail-picture:1`, `:2` and so on stood for in the mail that is answered. */
   outside?: string[];
 };
@@ -83,6 +85,7 @@ export class Cleaner {
     if (known) return known;
     const full = webAddress(url.startsWith('//') ? `https:${url}` : url);
     if (!full) return null;
+    if (this.options.alone) return null;
     if (this.options.sending) return full;
     let place = this.numbers.get(full);
     if (place === undefined) {

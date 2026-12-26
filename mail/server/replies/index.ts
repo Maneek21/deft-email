@@ -15,13 +15,16 @@ CREATE TABLE replies (
 ) STRICT;
 CREATE INDEX replies_of ON replies (mailbox, person, place);`];
 
-type Row = { id: string; person: string; mailbox: string | null; name: string; html: string };
+type Row = { id: string; person: string; mailbox: string | null; name: string; html: string; at: number };
+const COLUMNS = 'id, person, mailbox, name, html, at';
 export const routes = (deps: Deps): Routes<'replies'> => {
   const { store, access, events } = deps, { db } = store;
-  const get = (id: string) => db.prepare('SELECT id, person, mailbox, name, html FROM replies WHERE id = ?').get(id) as Row | undefined;
+  const get = (id: string) => db.prepare(`SELECT ${COLUMNS} FROM replies WHERE id = ?`).get(id) as Row | undefined;
   /** The ones that stand in one list: a person's own, or those of a mailbox. */
-  const beside = ({ person, mailbox }: Pick<Row, 'person' | 'mailbox'>) => (mailbox === null ? db.prepare('SELECT id, person, mailbox, name, html FROM replies WHERE mailbox IS NULL AND person = ? ORDER BY place, id').all(person) : db.prepare('SELECT id, person, mailbox, name, html FROM replies WHERE mailbox = ? ORDER BY place, id').all(mailbox)) as Row[];
-  const shown = (who: Who, { id, name, html, mailbox }: Row): Reply => ({ id, name, html, mailbox, mayChange: access.may(who, 'manage', { reply: id }) });
+  const beside = ({ person, mailbox }: Pick<Row, 'person' | 'mailbox'>) => (mailbox === null ? db.prepare(`SELECT ${COLUMNS} FROM replies WHERE mailbox IS NULL AND person = ? ORDER BY place, id`).all(person) : db.prepare(`SELECT ${COLUMNS} FROM replies WHERE mailbox = ? ORDER BY place, id`).all(mailbox)) as Row[];
+  const shown = (who: Who, { id, name, html, mailbox, at }: Row): Reply => ({ id, name, html, mailbox, mayChange: access.may(who, 'manage', { reply: id }), version: at });
+  /** Somebody else can have changed one for everybody while this person looked at it. Their words are not written over, and not thrown away. */
+  const same = (row: Row, seen: number | undefined) => { if (seen !== undefined && seen !== row.at) throw new Refusal(409, 'changed-since', 'Somebody has changed this reply meanwhile.'); };
   const tell = ({ person, mailbox }: Pick<Row, 'person' | 'mailbox'>) => events.say({ is: 'replies' }, mailbox === null ? { person } : { mailbox });
   /** Puts it in front of another one of its list, or behind all of them. */
   const put = (row: Pick<Row, 'id' | 'person' | 'mailbox'>, before: string | null) => {
@@ -37,31 +40,38 @@ export const routes = (deps: Deps): Routes<'replies'> => {
   return {
     replies: ({ who }) => ({ replies: [beside({ person: who.person.id, mailbox: null }), ...access.mailboxes(who, 'reply').map((mailbox) => beside({ person: '', mailbox }))].flat().map((row) => shown(who, row)) }),
     async newReply({ who, in: { key, name, html, mailbox, before } }) {
-      const known = () => { const row = db.prepare('SELECT id, person, mailbox, name, html FROM replies WHERE person = ? AND key = ?').get(who.person.id, key) as Row | undefined; return row && shown(who, row); }, there = known();
+      const known = () => {
+        const row = db.prepare(`SELECT ${COLUMNS} FROM replies WHERE person = ? AND key = ?`).get(who.person.id, key) as Row | undefined;
+        // It can be for a mailbox that they do not look after any more.
+        if (row) access.must(who, 'manage', { reply: row.id });
+        return row && shown(who, row);
+      }, there = known();
       if (there) return there;
       const words = await clean(html);
       if (mailbox) { stillMay(deps, who, 'manage', { mailbox }); if (!store.mailbox(mailbox)!.shared) throw new Refusal(409, 'not-shared', 'Nobody else uses this mailbox.', 'Keep the reply for yourself.'); } else deps.auth.still(who);
       return db.transaction(() => {
         const first = known();
         if (first) return first;
-        const row: Row = { id: newId('w'), person: who.person.id, mailbox, name, html: words };
-        db.prepare('INSERT INTO replies (id, person, mailbox, key, name, html, place, at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)').run(row.id, row.person, mailbox, key, name, words, store.now());
+        const row: Row = { id: newId('w'), person: who.person.id, mailbox, name, html: words, at: store.now() };
+        db.prepare('INSERT INTO replies (id, person, mailbox, key, name, html, place, at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)').run(row.id, row.person, mailbox, key, name, words, row.at);
         put(row, before ?? null); tell(row);
         return shown(who, row);
       }).immediate();
     },
-    async changeReply({ who, params: { id }, in: { name, html, before } }) {
+    async changeReply({ who, params: { id }, in: { name, html, before, seen } }) {
       const words = html === undefined ? undefined : await clean(html);
       if (words !== undefined) stillMay(deps, who, 'manage', { reply: id });
       return db.transaction(() => {
         const row = get(id);
         if (!row) throw notFound();
-        db.prepare('UPDATE replies SET name = coalesce(?, name), html = coalesce(?, html) WHERE id = ?').run(name ?? null, words ?? null, id);
+        const next = { name: name ?? row.name, html: words ?? row.html };
+        // The same words once more, because the answer to the first press was lost, are no other version.
+        if (next.name !== row.name || next.html !== row.html) { same(row, seen); db.prepare('UPDATE replies SET name = ?, html = ?, at = max(at + 1, ?) WHERE id = ?').run(next.name, next.html, store.now(), id); }
         if (before !== undefined) put(row, before);
         tell(row);
         return shown(who, get(id)!);
       }).immediate();
     },
-    dropReply({ params: { id } }) { const row = get(id); if (row) db.transaction(() => { db.prepare('DELETE FROM replies WHERE id = ?').run(id); tell(row); }).immediate(); return { ok: true }; },
+    dropReply({ params: { id }, in: { seen } }) { const row = get(id); if (row) db.transaction(() => { same(row, seen); db.prepare('DELETE FROM replies WHERE id = ?').run(id); tell(row); }).immediate(); return { ok: true }; },
   };
 };

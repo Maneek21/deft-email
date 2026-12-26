@@ -292,11 +292,10 @@ export class Way {
       await until(() => !store.db.prepare('SELECT 1 FROM wishes WHERE mailbox = ? LIMIT 1').get(id) && there() === mine(), '').catch(() => { expect(JSON.parse(mine()), `${box.options.email} is not as at its provider`).toEqual(JSON.parse(there())); });
     }
     await page.goto(this.url);
-    const rows = async () => page.$$eval('.row[data-row]', (all) => all.map((one) => (one as HTMLElement).dataset.row!).sort()), { threads } = (await this.caller.ask('threads', { in: { where: 'inbox', limit: 200 } })).body as { threads: { id: string }[] };
-    if (threads.length) await expect(page.locator('.row[data-row]').first()).toBeVisible();
-    const mine = threads.map((row) => row.id).sort();
-    // Of a long list only what is in view is drawn.
-    await expect.poll(async () => { const all = await rows(); return mine.length > 12 ? all.length > 5 && all.every((id) => mine.includes(id)) : String(all) === String(mine) || all; }, 'the inbox on the page is not the one of the server').toEqual(true);
+    const rows = async () => page.$$eval('.row[data-row]', (all) => all.map((one) => (one as HTMLElement).dataset.row!).sort()), inbox = async () => ((await this.caller.ask('threads', { in: { where: 'inbox', limit: 200 } })).body as { threads: { id: string }[] }).threads.map((row) => row.id).sort();
+    if ((await inbox()).length) await expect(page.locator('.row[data-row]').first()).toBeVisible();
+    // The last press can still be on its way to the server, so that is asked anew each time. Of a long list only what is in view is drawn.
+    await expect.poll(async () => { const all = await rows(), mine = await inbox(); return mine.length > 12 ? all.length > 5 && all.every((id) => mine.includes(id)) : String(all) === String(mine) || { page: all, server: mine }; }, 'the inbox on the page is not the one of the server').toEqual(true);
   }
 }
 /** What a mail of ours says on its way, by its subject. */

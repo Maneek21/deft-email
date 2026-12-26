@@ -78,10 +78,10 @@ type OwnerRow = { person: string; at: number };
 /** How something stood before. Only what the action changed is in it. `left`: how the action left the same. An undo turns around only what still stands like that. */
 type Stood = Change & { labels?: string[]; sleep?: SnoozeRow | null; group?: GroupRow | null; owner?: OwnerRow | null; wait?: Running | null };
 type Before = Stood & { left?: Stood };
-/** How somebody waits for an answer after what they did now. */
-function waitAfter(deps: Deps, mailbox: string, thread: string, person: string, was: Running | null, wait: NonNullable<Plan['wait']>, action: Action): Running | null {
+/** How somebody waits for an answer after what they did now. `seen`: the version of the row they were looking at. A version is never less than the time it is from, so with a lower one they had not been told yet that nobody has answered, and that stays to be seen. */
+function waitAfter(deps: Deps, mailbox: string, thread: string, person: string, was: Running | null, wait: NonNullable<Plan['wait']>, action: Action, seen: number): Running | null {
   if (wait === 'over') return null;
-  if (wait === 'seen') return !was || was.back_at === null ? was : action.do === 'snooze' ? { ...was, until: action.until, back_at: null, automatic: 0 } : null;
+  if (wait === 'seen') return !was || was.back_at === null || seen < was.back_at ? was : action.do === 'snooze' ? { ...was, until: action.until, back_at: null, automatic: 0 } : null;
   const mail = was ?? lastOfOurs(deps, mailbox, thread, person);
   if (!mail) throw new Refusal(409, 'not-waiting', 'There is no mail of yours in this thread that still waits for an answer.', 'Write one first.');
   return { outgoing: mail.outgoing, since: mail.since, until: wait.at, back_at: null, automatic: 0 };
@@ -187,8 +187,9 @@ export function act(deps: Deps, who: Who, action: z.output<typeof Action>, missi
     const mailbox = mailboxOf(thread);
     try {
       // Mail that came after the person looked stays where it is.
-      const planned = plan(action, mailbox, store.mail(mailbox).messages(thread).filter((one) => one.since <= seen), { ...need, labels: store.mailbox(mailbox)!.can.labels }), was = planned.wait ? waits.of(thread, who.person.id) : null;
-      const left = planned.wait ? waitAfter(deps, mailbox, thread, who.person.id, was, planned.wait, action) : null;
+      const planned = plan(action, mailbox, store.mail(mailbox).messages(thread).filter((one) => one.since <= seen), { ...need, labels: store.mailbox(mailbox)!.can.labels });
+      // What a person waits for is theirs to end: an agent that files the thread leaves it.
+      const wait = who.is === 'person' ? planned.wait : undefined, was = wait ? waits.of(thread, who.person.id) : null, left = wait ? waitAfter(deps, mailbox, thread, who.person.id, was, wait, action, seen) : null;
       plans.push({ thread, mailbox, plan: planned, ...(sameWait(was, left) ? {} : { wait: { was, left } }) });
       kept.set(thread, { id: thread, ok: true, text: null });
     } catch (error) { if (!(error instanceof Refusal)) throw error; kept.set(thread, { id: thread, ok: false, text: [error.text, error.fix].filter(Boolean).join(' ') }); }
