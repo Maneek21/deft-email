@@ -30,7 +30,8 @@ const waits = (page: Page) => page.locator('.message').getByText('Goes out in a 
 const frames = (page: Page) => page.locator('.mail-frame');
 /** What stands in the editor, line by line. */
 const lines = (editor: Locator) => editor.evaluate((field) => [...field.children].map((line) => line.textContent));
-const toList = async (page: Page) => { if (isPhone(page)) await page.getByRole('button', { name: 'Back to the list' }).click(); };
+/** The browser goes back a step a moment after the page did. A press in that moment is made twice by the tool. */
+const toList = async (page: Page) => { if (isPhone(page)) { await page.getByRole('button', { name: 'Back to the list' }).click(); await page.waitForFunction('history.state?.step === 0'); } };
 const goTo = async (page: Page, place: string) => {
   if (isPhone(page)) { await page.getByRole('navigation', { name: 'Main actions' }).getByRole('button', { name: 'Places' }).click(); await page.getByRole('dialog').getByRole('button', { name: new RegExp(`^${place}`) }).first().click(); }
   else await page.locator('.sidebar').getByRole('button', { name: new RegExp(`^${place}`) }).first().click();
