@@ -2,7 +2,7 @@
 import { expect } from '@playwright/test';
 import { wrong } from './axe.ts';
 import { enter, fits, STATES } from './states.ts';
-import { isPhone, open, openRow, sideways, small, test } from './page.ts';
+import { isPhone, open, openRow, sideways, small, standInOnly, test } from './page.ts';
 
 test('the colours change while a mail is open, and its words change with them', async ({ page }) => {
   await open(page);
@@ -20,15 +20,21 @@ test('the colours change while a mail is open, and its words change with them', 
   }
 });
 
-test('while the first mail comes in nobody is told that all is done', async ({ page }) => {
+test('while the first mail comes in nobody is told that nothing needs them', async ({ page }) => {
   test.skip(isPhone(page));
-  await page.addInitScript(() => {
-    const said: string[] = Object.assign(window, { said: [] as string[] }).said;
-    new MutationObserver(() => { const now = document.querySelector('.nothing .place-title')?.textContent; if (now && now !== said.at(-1)) said.push(now); }).observe(document, { subtree: true, childList: true, characterData: true });
+  standInOnly(page, 'a mailbox that stops in the middle of its first fill');
+  await open(page, 'state=filling&steps=2');
+  const title = page.locator('.nothing .place-title');
+  await expect(title).toHaveText(/threads? needs? you/);
+  // What came until now is nothing for this person to do. More can come any moment.
+  await page.evaluate(() => {
+    const here = window.standIn as unknown as { threads: Map<string, { hidden?: boolean; group: string; version: number }>; changed(all: unknown[]): void }, all = [...here.threads.values()].filter((one) => !one.hidden);
+    for (const one of all) { one.group = 'rest'; one.version++; }
+    here.changed(all);
   });
-  await open(page, 'state=filling&steps=5');
-  await expect(page.locator('.nothing .place-title')).toHaveText(/threads? needs? you/);
-  expect((await page.evaluate(() => (window as unknown as { said: string[] }).said)).filter((one) => !/needs? you$/.test(one) || one.startsWith('Nothing'))).toEqual(['Your mail is coming in']);
+  await expect(title).toHaveText('Your mail is coming in');
+  await page.evaluate(() => { for (const one of (window.standIn as unknown as { threads: Map<string, { group: string }> }).threads.values()) one.group = 'rest'; window.standIn.turn('fillStep', 1000); });
+  await expect(title).toHaveText('Nothing needs you');
 });
 
 for (const state of STATES) test(`axe ${state.name}`, async ({ page, site, quiet }, info) => {

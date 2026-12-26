@@ -96,8 +96,8 @@ export class Drafts {
   /** What the server does not have yet, by its ids here. */
   unsaved(): string[] { return [...this.all.values()].filter((one) => this.open_(one)).map((one) => one.id); }
   unsent() { return this.unsaved().length; }
-  /** Written in this tab, or begun in it. What other tabs wrote lies in the store. */
-  isMine(id: string) { const one = this.all.get(id); return Boolean(one && (this.own(one) || this.host.busy(id))); }
+  /** Written in this tab, begun in it, or still brought into the store by it. What other tabs wrote lies there. */
+  isMine(id: string) { const one = this.all.get(id); return Boolean(one && (this.own(one) || this.brings(one) || this.host.busy(id))); }
   /** What is kept nowhere but in this page. */
   atRisk(): string[] { return [...this.all.values()].filter((one) => one.unsaved && this.loose.has(one.id)).map((one) => one.id); }
   /** How the writing is kept: by the server, on its way there, only on this device, or not at all beyond this page. */
@@ -118,6 +118,8 @@ export class Drafts {
   ofThread(thread: string) { return this.locked ? undefined : [...this.all.values()].find((one) => one.body.thread === thread); }
   byDraft(id: string) { return [...this.all.values()].find((one) => one.draft?.id === id); }
   private own(one: Writing) { return one.unsaved && one.by === this.host.tab; }
+  /** The store does not have these words yet, and this tab has them. They can be those of a tab that was closed. */
+  private brings(one: Writing) { return one.unsaved && (this.keeping.has(one.id) || this.loose.has(one.id)); }
 
   // ── On this device ──────────────────────────────────────────────
   put(one: Writing, from = one.id): Promise<void> {
@@ -204,7 +206,7 @@ export class Drafts {
     }
   }
   /** What this tab is still bringing into the store, also what that did not take until now. */
-  pending(): Writing[] { return [...this.all.values()].filter((one) => one.unsaved && (this.keeping.has(one.id) || this.loose.has(one.id))); }
+  pending(): Writing[] { return [...this.all.values()].filter((one) => this.brings(one)); }
   /** Words of a tab that was closed before the store had them. When somebody else has written there since, they are another version. What the same tab has written after them is newer. */
   late(one: Writing): Promise<void> {
     const there = this.all.get(one.id) ?? this.all.get(one.key);
@@ -214,11 +216,11 @@ export class Drafts {
     // The server gave the draft its id in the last moment of that tab, and the store does not know it yet: it lies there under its old name, and these are its words.
     return this.put(there?.draft ? { ...now, id: there.id } : one, there?.id);
   }
-  /** What the other tabs have written since. Nothing that was written in this one is replaced. */
+  /** What the other tabs have written since. Nothing that was written in this one is replaced, nor what it still brings into the store: that is held against what lies there when it gets there. */
   look(there: Writing[]) {
     for (const one of there) {
       const here = this.all.get(one.id) ?? this.all.get(one.key);
-      if (this.thrown.has(one.id) || (one.draft && this.leaving.has(one.draft.id)) || (here && this.own(here))) continue;
+      if (this.thrown.has(one.id) || (one.draft && this.leaving.has(one.draft.id)) || (here && (this.own(here) || this.brings(here)))) continue;
       if (one.thrown !== undefined) { if (here) this.leave(here.id); continue; }
       if (here && here.mark === one.mark && here.unsaved === one.unsaved && (here.draft?.revision ?? 0) >= (one.draft?.revision ?? 0)) continue;
       if (here && (here.draft?.revision ?? 0) > (one.draft?.revision ?? 0) && !one.unsaved) continue;
@@ -228,7 +230,7 @@ export class Drafts {
     }
     const names = new Set(there.map((one) => one.id));
     // Written in another tab, and gone from there: it was sent or thrown away.
-    for (const one of [...this.all.values()]) if (one.unsaved && !this.own(one) && !names.has(one.id) && !this.loose.has(one.id) && !this.keeping.has(one.id)) this.leave(one.id);
+    for (const one of [...this.all.values()]) if (one.unsaved && !this.own(one) && !names.has(one.id) && !this.brings(one)) this.leave(one.id);
     this.host.changed();
   }
 

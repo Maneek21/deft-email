@@ -38,7 +38,7 @@ export class StandIn {
   /** Milliseconds added to every answer. */
   slow: number;
   /** The next changing request is refused with these words. */
-  refuseNext: { text: string; fix: string | null; /** Only this route. */ of?: Name } | null = null;
+  refuseNext: { text: string; fix: string | null; /** Only this route. */ of?: Name; /** Not only the next one: until it is taken back. */ stays?: true } | null = null;
   /** The answer of the next thing for Deft is lost: it was made, or it was not. */
   loseDeft: 'made' | 'not made' | 'too much since' | null = null;
   /** Deft can not be reached. What it said a moment ago is still known: the first projects and people, but nothing can be looked for. */
@@ -346,7 +346,7 @@ export class StandIn {
     if (method === 'GET') return name;
     if (server === null) throw new Refuse(400, 'no-server-number', 'The page did not say which server it knows.');
     if (server !== String(this.number)) throw new Refuse(409, 'server-restored', 'The server was brought back from a backup.', 'Everything is read again.');
-    if (this.refuseNext && (this.refuseNext.of ? this.refuseNext.of === name : !['threadsById', 'addresses', 'signOut', 'checkNow', 'writing'].includes(name))) { const { text, fix } = this.refuseNext; this.refuseNext = null; throw new Refuse(409, 'not-now', text, fix); }
+    if (this.refuseNext && (this.refuseNext.of ? this.refuseNext.of === name : !['threadsById', 'addresses', 'signOut', 'checkNow', 'writing'].includes(name))) { const { text, fix, stays } = this.refuseNext; if (!stays) this.refuseNext = null; throw new Refuse(409, 'not-now', text, fix); }
     return name;
   }
   private open(after: number, signal: AbortSignal | null): Response {

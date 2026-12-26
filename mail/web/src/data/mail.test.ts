@@ -940,6 +940,24 @@ test('a thread that was opened without a line gets its panel, notes and links wh
   await until(() => mail.panels.has('proof') && mail.notes.has('proof') && mail.links.has('proof'));
 });
 
+test('mail that comes while its thread is read ahead is read ahead too, and the device has it without a line', async () => {
+  const mail = await start(), { fetch } = server, late: (() => void)[] = [], texts = () => (mail as unknown as { copy: Copy }).copy.texts;
+  /** The answer is made at once and comes late. */
+  server.fetch = async (...args) => { const answer = await fetch.call(server, ...args); if (String(args[0]).endsWith('/threads/read')) await new Promise<void>((go) => late.push(go)); return answer; };
+  await read(mail);
+  await until(() => late.length === 1);
+  const before = mail.book.base.get('ravi')!.version;
+  server.turn('arriveOn', 'ravi', 'Thank you, that is fine.');
+  await until(() => mail.book.base.get('ravi')!.version > before);
+  server.fetch = fetch;
+  late.forEach((go) => go());
+  await until(() => texts().get('ravi') === mail.book.base.get('ravi')!.version);
+  server.offline = true;
+  const next = await reload(mail);
+  await next.open('ravi');
+  expect(JSON.stringify(next.threads.get('ravi')!.messages.at(-1))).toContain('Thank you, that is fine.');
+});
+
 test('an answer does not take away what came in since it was asked, and an older answer does not come over a newer one', async () => {
   const mail = await start();
   await read(mail);

@@ -435,11 +435,12 @@ test('the server does not take it: not saved is said, and nothing is lost', asyn
   await reply(page);
   await page.keyboard.type('One.');
   await saved(page);
-  await put(page, { refuseNext: { text: 'This mailbox is read only for you.', fix: null, of: 'saveDraft' } });
-  // At once: of words that come letter by letter the last ones can be saved after the first ones were refused.
-  await page.keyboard.insertText(' Two.');
+  // Until it is taken back: a draft is marked with the first letter and saved with the last one, and on a slow machine these are two saves.
+  await put(page, { refuseNext: { text: 'This mailbox is read only for you.', fix: null, of: 'saveDraft', stays: true } });
+  await page.keyboard.type(' Two.');
   await expect(page.locator('.saved').first()).toHaveText('Not saved');
   await expect(toasts(page)).toContainText('Your draft is not saved. This mailbox is read only for you.');
+  await put(page, { refuseNext: null });
   await page.keyboard.type(' Three.');
   await saved(page);
 });

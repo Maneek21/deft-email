@@ -68,8 +68,8 @@ export class Uploads {
     for (const one of [...this.all.values()]) if ((one.by !== this.host.tab || safe.has(one.id)) && !here.has(one.id) && !this.loose.has(one.id) && !this.going.has(one.id)) this.take(one.id);
     this.changed(); this.run();
   }
-  /** From the local copy. */
-  recall(kept: Upload[]) { for (const one of kept) { if (this.all.has(one.id) || this.over.has(one.id) || this.names.has(one.id)) continue; if (one.by === this.host.tab) this.safe.add(one.id); this.all.set(one.id, one.state === 'failed' ? one : { ...one, state: 'waiting', sent: 0 }); if (one.inline) this.show(one.draft, one.id, one.bytes); } }
+  /** From the local copy. There the draft can still have the name it had before the server gave it one. */
+  recall(kept: Upload[]) { for (const old of kept) { const one = { ...old, draft: this.host.now(old.draft) }; if (this.all.has(one.id) || this.over.has(one.id) || this.names.has(one.id)) continue; if (one.by === this.host.tab) this.safe.add(one.id); this.all.set(one.id, one.state === 'failed' ? one : { ...one, state: 'waiting', sent: 0 }); if (one.inline) this.show(one.draft, one.id, one.bytes); } }
   put(one: Upload, keep = true) { this.all.set(one.id, one); if (keep) this.keep(one); this.changed(); }
   private keep(one: Upload) {
     void this.host.keep(one).then((kept) => {
