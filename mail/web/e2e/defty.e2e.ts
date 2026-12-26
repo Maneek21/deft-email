@@ -309,7 +309,11 @@ test('taken back in Deft while the panel stands open: it is asked for once more,
   await expect(button(page, 'Allow in Deft')).toBeVisible();
   await expect(field(page)).toHaveCount(0);
   await expect(panel(page)).toBeFocused();
-  // It was given in another window. That alone asks Defty nothing.
+  // The words are kept nowhere else, so this page stays, and Deft has a tab of its own.
+  await page.evaluate(() => { const went: string[] = []; Object.assign(window, { went }); window.open = (url) => { went.push(String(url)); return null; }; });
+  await button(page, 'Allow in Deft').click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { went: string[] }).went.length)).toBe(1);
+  // It was given there. That alone asks Defty nothing.
   await asks(false);
   await page.evaluate(() => dispatchEvent(new Event('focus')));
   await expect(field(page)).toHaveValue('say yes');

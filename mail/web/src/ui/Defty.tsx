@@ -62,7 +62,7 @@ export function Defty({ id }: { id: string }) {
     if (is === was.is && locked === was.locked) return;
     before.current = { is, locked };
     if (document.activeElement !== document.body && !box.current!.contains(document.activeElement)) return;
-    if (is === null || is === was.is) aim(); else (is === 'asks' ? box.current!.querySelector<HTMLElement>('[data-stop]') : says.current)?.focus();
+    if (is === was.is) aim(); else if (is === null) (field.current ?? box.current!).focus(); else (is === 'asks' ? box.current!.querySelector<HTMLElement>('[data-stop]') : says.current)?.focus();
   }, [is, locked]);
 
   const { here, answered, last, read } = given(messages ?? []), busy = is === 'asks', words = text.trim(), one = read.length === 1 && here.length === 1;
@@ -86,8 +86,9 @@ export function Defty({ id }: { id: string }) {
   const take = ({ text: said, draft, notes }: Out<'askDefty'>, key: string, asked: Asked) => {
     // They began a reply meanwhile, and the server could not know of it yet. Theirs stays, and this one goes.
     const begun = draft !== null && [...mail.drafts.all.values()].some((it) => (it.body.thread === draft.thread || it.body.thread === id) && it.key !== key && it.draft?.id !== draft.id);
-    // Unless somebody has gone on writing in it on another device meanwhile.
-    if (draft) { mail.drafts.told(draft); if (begun && mail.drafts.all.get(draft.id)?.draft?.revision === draft.revision) mail.drafts.drop(draft.id); }
+    // Unless somebody has gone on writing in it on another device. The server knows that, and tells the pages what became of it.
+    if (begun) void mail.call('dropDraft', { at: { id: draft.id }, in: { seen: draft.revision } }).catch(() => { /* it lies in Drafts */ });
+    else if (draft) mail.drafts.told(draft);
     const below = draft !== null && !begun, more = [...notes, ...(below && answered !== here.at(-1) ? [`It answers ${whose(answered!)} mail of ${whenIn(answered!.at)}. Newer mail stands below that one.`] : [])];
     // Meanwhile they can have opened a card, or have begun a note. Nothing is closed over them, and what they type goes on where it was.
     const at = document.activeElement, opens = below && !get().overlay && !get().setup && !windowOpen() && (box.current!.contains(at) || !isTyping(at));
@@ -121,7 +122,7 @@ export function Defty({ id }: { id: string }) {
         {!now.below && <p className="quiet">Written by Defty. {now.want === 'reply' ? `Read it before you send it.${theirs ? ' You have a reply here already, and it stays as it is.' : ''}` : 'Check it in the mail.'}</p>}
         {!now.below && now.want === 'reply' && <div className="defty-asks"><button type="button" className="btn primary small" onClick={() => put(now.text)}><CornerDownLeft size={14} aria-hidden="true" />Put it into my reply</button><button type="button" className="btn secondary small" onClick={() => void copy(now.text)}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}{copied ? 'Copied' : 'Copy'}</button></div>}
       </div>}
-      {locked && !busy ? <><p>{WHY.defty}</p><div className="defty-asks"><button type="button" className="btn primary small" disabled={!up} onClick={() => void allow('defty', { is: 'defty' }, id)}>Allow in Deft</button></div></> : <>
+      {locked && !busy ? <><p>{WHY.defty}</p><div className="defty-asks"><button type="button" className="btn primary small" disabled={!up} onClick={() => void allow('defty', { is: 'defty' }, id, words !== '')}>Allow in Deft</button></div></> : <>
       <label className="defty-field" htmlFor={`${name}-field`}>What should Defty do?</label>
       <textarea ref={field} id={`${name}-field`} className="input" rows={2} maxLength={OWN_WORDS} placeholder="Say yes, and propose Friday" value={text} readOnly={busy} onChange={(event) => setText(event.target.value)} />
       {busy ? <div className="defty-asks"><p className="grow defty-busy" role="status"><span className="ring" aria-hidden="true" />Defty is reading and writing. This can take a minute.</p><button type="button" data-stop className="btn secondary small" onClick={stop}><Square size={12} aria-hidden="true" />Stop</button></div>

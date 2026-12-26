@@ -186,10 +186,11 @@ const touched = (row: DraftRow, who: Who): number => Number(row.edited === 1 || 
 /** The question to send it was about the words that stood there. When the agent changes them it is over in the same step, and the agent asks anew. */
 const otherNow = ({ store }: Pick<Deps, 'store'>, who: Who, id: string): void => { if (who.is === 'agent') store.db.prepare('UPDATE drafts SET asked_to_send = NULL WHERE id = ?').run(id); };
 
-export function dropDraft(deps: Deps, id: string): void {
+/** `seen`: one that has been changed since stays. */
+export function dropDraft(deps: Deps, id: string, seen: number | null = null): void {
   const { store, events } = deps, row = draftRow(deps, id);
   // The mail that was refused is over with it: nobody wants to send it any more.
-  const refused = store.db.transaction(() => (store.db.prepare('DELETE FROM drafts WHERE id = ? AND sent_at IS NULL').run(id).changes ? store.db.prepare("UPDATE outgoing SET closed_at = ? WHERE draft = ? AND state = 'refused' AND closed_at IS NULL RETURNING id").pluck().all(store.now(), id) as string[] : null)).immediate();
+  const refused = store.db.transaction(() => (store.db.prepare('DELETE FROM drafts WHERE id = @id AND sent_at IS NULL AND (@seen IS NULL OR revision = @seen)').run({ id, seen }).changes ? store.db.prepare("UPDATE outgoing SET closed_at = ? WHERE draft = ? AND state = 'refused' AND closed_at IS NULL RETURNING id").pluck().all(store.now(), id) as string[] : null)).immediate();
   if (!row || !refused) return;
   for (const one of refused) tellOutgoing(deps, one);
   const file = store.mail(row.mailbox);

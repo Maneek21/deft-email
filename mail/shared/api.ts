@@ -170,7 +170,8 @@ export const api = {
   saveDraft: route({ method: 'PUT', path: '/api/drafts/:id', by: 'send', agent: 'draft', in: DraftBody.partial().extend({ revision: z.number().int() }), out: z.object({ draft: Draft, /** Set when someone else had saved: both are kept, this is the other one. */ also: Draft.nullable() }) }),
   /** The person does not send what an agent asks them to send, at least not now. The question goes, and the draft stays as it is. */
   notNow: route({ method: 'POST', path: '/api/drafts/:id/not-now', by: 'send', out: Draft }),
-  dropDraft: route({ method: 'DELETE', path: '/api/drafts/:id', by: 'send', out: Ok }),
+  /** `seen`: only as long as it is still this revision. */
+  dropDraft: route({ method: 'DELETE', path: '/api/drafts/:id', by: 'send', in: z.object({ seen: z.coerce.number().int().optional() }), out: Ok }),
   /**
    * Freezes exactly this revision. A different newest revision is refused, so what goes out is what the person saw.
    * Pressed offline (`pressedAt`): it ends as `on-hold`, with the reason, when more than an hour has passed or the thread has mail newer than `seen`.

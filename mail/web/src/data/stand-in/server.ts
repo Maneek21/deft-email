@@ -686,7 +686,7 @@ export class StandIn {
       if (draft.askedToSend) { draft.askedToSend = null; this.tell({ is: 'draft', draft: { ...draft } }); this.noteDraft(draft, draft.id); }
       return { ...draft };
     },
-    dropDraft: ({ id }) => { const draft = this.drafts.get(id!); if (draft) { this.drafts.delete(id!); this.noteDraft(draft, null); this.tell({ is: 'draft-gone', id: id! }); } return { ok: true }; },
+    dropDraft: ({ id }, given) => { const draft = this.drafts.get(id!); if (draft && (given?.seen === undefined || Number(given.seen) === draft.revision)) { this.drafts.delete(id!); this.noteDraft(draft, null); this.tell({ is: 'draft-gone', id: id! }); } return { ok: true }; },
     // A key that is known is answered before anybody looks at the draft.
     send: ({ id }, { revision, key, at, pressedAt, seen, sureItDidNotGo, people, signature }) => {
       const known = this.done.get(`send ${key}`) as Outgoing | undefined;

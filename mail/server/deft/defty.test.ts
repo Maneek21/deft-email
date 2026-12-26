@@ -10,10 +10,10 @@ afterEach(async () => { SOON.ms = 2000; vi.restoreAllMocks(); await one.stop(); 
 const ANA = { name: 'Ana Reed', email: 'ana@northwind.example' }, BEN = { name: 'Ben Okoro', email: 'ben@northwind.example' }, MAYA = { name: 'Maya Lindqvist', email: 'u_maya@mail.example' };
 type It = Awaited<ReturnType<typeof begin>>;
 /** A Deft that has Defty for apps (`knows`), and a thread with these mails, the oldest first. `may`: the person has allowed it already. */
-async function begin(mails: FakeMail[] = [{ text: 'Can we meet on Friday?' }], { as = 'u_maya', may = true, knows = true } = {}) {
+async function begin(mails: FakeMail[] = [{ text: 'Can we meet on Friday?' }], { as = 'u_maya', may = true, knows = true, style = 'labels' as 'labels' | 'folders' } = {}) {
   one = await rig();
   one.deft.defty.knows = knows;
-  const page = await one.signIn(as), { box, id } = one.connect(as, `${as}@mail.example`), at = Date.now() - 86_400_000;
+  const page = await one.signIn(as), { box, id } = one.connect(as, `${as}@mail.example`, { style }), at = Date.now() - 86_400_000;
   mails.forEach((mail, i) => box.deliver({ from: ANA, subject: 'The meeting', messageId: `m${i}@x.example`, at: at + i * 60_000, ...(i ? { answers: ['m0@x.example'] } : {}), ...mail }));
   await one.live(id);
   if (may) await one.signIn(as, page, 'defty');
@@ -136,6 +136,8 @@ describe('the permission', () => {
 
   test('a guest who was a member when they agreed hears that guests can not, and is not sent to Deft', async () => {
     const it = await begin();
+    // It is known here, and good for a minute.
+    expect(await it.places()).toMatchObject({ ask: false });
     one.deft.people.find((person) => person.id === 'u_maya')!.role = 'guest';
     expect((await it.ask()).body.error).toEqual({ code: 'defty-guest', text: 'Guests can not ask Defty.', fix: 'Ask a member of the workspace to do it.' });
     expect((await it.page.ask('signInStart', { in: { way: 'page', browser: it.page.browser, alsoFor: 'defty' } })).body.error.code).toBe('defty-guest');
@@ -219,20 +221,31 @@ describe('no draft beside a reply of the person, and none that has not seen the 
     expect((await it.drafts()).map((draft: { html: string }) => draft.html)).toEqual(['<div>Dear Ana</div>']);
   });
   test('a thread that becomes a part of an older one while Defty writes: the draft lies there, and no second one is made beside it', async () => {
-    const it = await begin(), [mail] = it.mail(), ask = () => it.page.ask('askDefty', { params: { id: it.thread }, in: { key: crypto.randomUUID(), messages: [mail!.id], want: 'reply', answers: mail!.id, text: '', to: 'place-1', begun: false } });
+    // No thread ids of the provider, and the mail between the two talks has not come yet.
+    const it = await begin([{ text: 'Can we meet?', answers: ['both@x.example'] }], { style: 'folders' }), [mail] = it.mail(), ask = () => it.page.ask('askDefty', { params: { id: it.thread }, in: { key: crypto.randomUUID(), messages: [mail!.id], want: 'reply', answers: mail!.id, text: '', to: 'place-1', begun: false } });
     it.box.deliver({ from: BEN, subject: 'The room', messageId: 'room@x.example', at: it.at - 3_600_000, text: 'The room is free.' });
+    it.box.deliver({ from: BEN, subject: 'Re: The room', messageId: 'room2@x.example', at: it.at - 3_000_000, text: 'Until six.', answers: ['room@x.example'] });
     one.deps.inside.emit('check', it.id, true);
-    await until(() => one.store.mail(it.id).list({ list: 'all', limit: 50 }).length === 2, 'the older mail did not come');
+    await until(() => one.store.mail(it.id).list({ list: 'all', limit: 50 }).map((row) => row.count).sort().join() === '1,2', 'the older talk did not come');
     const go = hold(), answer = ask(), now = () => one.store.mail(it.id).nowThread(it.thread);
     await isAsked();
     // It holds the two together, and it is older than the one that Defty answers.
-    it.box.deliver({ from: BEN, subject: 'Re: The room', messageId: 'both@x.example', at: it.at - 60_000, text: 'And the meeting?', answers: ['room@x.example', 'm0@x.example'] });
+    it.box.deliver({ from: BEN, subject: 'Re: The room', messageId: 'both@x.example', at: it.at - 60_000, text: 'And the meeting?', answers: ['room2@x.example'] });
     one.deps.inside.emit('check', it.id, true);
     await until(() => now() !== it.thread, 'the two threads did not become one');
     go();
     expect((await answer).body.draft).toMatchObject({ thread: now(), answers: mail!.id });
     expect((await ask()).body).toMatchObject({ text: 'Friday suits me.', draft: null });
     expect(await it.drafts()).toHaveLength(1);
+  });
+  test('a draft that the page throws away as it came stays when somebody has gone on with it', async () => {
+    const it = await begin(), { draft } = (await it.ask()).body, drop = (seen: number) => it.page.ask('dropDraft', { params: { id: draft.id }, in: { seen } });
+    const saved = await it.page.ask('saveDraft', { params: { id: draft.id }, in: { revision: draft.revision, html: '<div>Thursday, please.</div>' } });
+    expect(saved.status).toBe(200);
+    expect([(await drop(draft.revision)).status, (await it.drafts()).map((one: { html: string }) => one.html)]).toEqual([200, ['<div>Thursday, please.</div>']]);
+    const [now] = await it.drafts();
+    await drop(now.revision);
+    expect(await it.drafts()).toEqual([]);
   });
   test('one that is only begun on the page does too, because the page says so', async () => {
     const it = await begin();

@@ -14,12 +14,12 @@ export const WHY: Record<More, string> = {
 };
 /** What the panel of Defty begins with when somebody comes back from there. It is taken once. */
 export const brought: { defty: { thread: string; told: string | null } | null } = { defty: null };
-/** Asks Deft for the permission. Deft shows its own page and sends the person back. `thread`: where it is needed, whatever is open by now. */
-export async function allow(need: More, over: Over | null, thread: string): Promise<void> {
+/** Asks Deft for the permission. Deft shows its own page and sends the person back. `thread`: where it is needed, whatever is open by now. `stays`: something was typed on this page that is kept nowhere else, so Deft gets a tab of its own. */
+export async function allow(need: More, over: Over | null, thread: string, stays = false): Promise<void> {
   const url = await ask(mail.signIn(need));
   if (!url) return;
   remember(url, over, thread);
-  if (framed) window.open(url, '_blank', 'noopener'); else location.assign(url);
+  if (framed || stays) window.open(url, '_blank', 'noopener'); else location.assign(url);
 }
 /** Deft took the permission back, or never gave it, and said so after the press: the wish goes along as it was. */
 export function allowFor(need: More, { name, in: wish }: Making, thread: string): void {
