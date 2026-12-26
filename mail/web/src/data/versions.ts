@@ -69,7 +69,7 @@ export function hear(one: Writing | undefined, draft: Draft, server: string): Wr
   if (!one.draft) {
     // Begun here, and the answer to its first save is not here: its words were the first revision, whoever has changed them since. If that has other words, another page was quicker and has not seen these.
     const first = one.going?.body ?? one.body, seen = under || (draft.revision === 1 && (other || same(first, draft, false)));
-    return hear({ ...one, id: draft.id, asked: true, going: other ? undefined : one.going, draft: seen ? draft : { ...draft, ...first, revision: other || (one.going && draft.revision > 1) ? 1 : UNSEEN } }, draft, server);
+    return hear({ ...one, id: draft.id, asked: true, going: other ? undefined : one.going, draft: seen ? draft : { ...draft, ...first, revision: other ? 1 : UNSEEN } }, draft, server);
   }
   const known = one.draft, { revision } = known;
   if (revision > draft.revision) return one;
