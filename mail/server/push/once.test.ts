@@ -53,6 +53,8 @@ describe.each(['labels', 'folders'] as const)('a mailbox with %s', (style) => {
     await until(() => one.store.mail(id).refs().length === box.mails().length, 'not all of it is here');
     await quiet();
     expect(browser.got.map((it) => it.said.body)).toEqual(['New']);
+    // Nothing of all that waits for a better moment.
+    expect(one.store.db.prepare('SELECT count(*) FROM push_mail').pluck().get()).toBe(1);
   });
 
   test('many at once make one notice, and what comes later makes the next', async () => {
@@ -121,6 +123,21 @@ test('a mail that lies in two mailboxes of the person is one mail, and one that 
     await quiet(1000);
   } finally { GATHER.ms = 60; }
   expect(browser.got.length).toBe(1);
+});
+
+test('a mail without its head is not told, also when that comes later, because somebody has opened the thread', async () => {
+  const { maya, box, id } = await begin(), browser = service.browser();
+  await one.live(id);
+  await on(maya, browser);
+  box.behaviour.keepsBack = { words: 'Subject: Dark', marks: true };
+  const dark = box.deliver({ from: BEA, subject: 'Dark one' });
+  await until(() => one.store.mail(id).byRef(dark));
+  await quiet();
+  expect(browser.got).toEqual([]);
+  box.behaviour.keepsBack = null;
+  await maya.ask('thread', { params: { id: one.store.mail(id).byRef(dark)!.thread } });
+  await quiet();
+  expect([one.store.mail(id).byRef(dark)!.subject, browser.got]).toEqual(['Dark one', []]);
 });
 
 describe('quiet hours', () => {

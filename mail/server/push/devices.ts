@@ -84,7 +84,7 @@ export function change({ store }: Pick<Deps, 'store'>, id: string, { says, which
 
 /** The person behind a device, through a session of its sign-in that is still good. Null when there is none. Nobody uses the session by this, so it does not last longer for it. */
 export function personOf({ store, auth }: Pick<Deps, 'store' | 'auth'>, one: Pick<DeviceRow, 'person' | 'root'>): Who | null {
-  const session = store.db.prepare('SELECT id FROM sessions WHERE coalesce(root, id) = ? AND person = ? AND refused = 0 AND until > ? ORDER BY until DESC LIMIT 1').pluck().get(one.root, one.person, store.now()) as string | undefined;
+  const session = store.db.prepare('SELECT id FROM sessions WHERE coalesce(root, id) = ? AND person = ? AND refused = 0 ORDER BY until DESC LIMIT 1').pluck().get(one.root, one.person) as string | undefined;
   const person = session === undefined ? null : auth.person(one.person), who: Who | null = person && { is: 'person', person, session: session! };
   return who && auth.standing(one.person) === 'in' && auth.alive(who) ? who : null;
 }

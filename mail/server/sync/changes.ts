@@ -203,7 +203,7 @@ function store(here: Here, some: Ready[], old: boolean): Changed {
     seen.add(plain).add(id);
     // The same mail once more, or one that lay somewhere for long, did not arrive just now. A blocked sender is known by the mail itself: a Message-ID is easily written once more.
     const news = !old && !known, just = news && remote.at > now() - DAY, shut = !old && !here && !mine && remote.place === 'inbox' && blocked.has(sender);
-    // Only its marks are known: it is told when its head comes.
+    // Without its head there is nothing to say of it, and that comes when somebody opens the thread.
     const tells = just && !shut && !mine && remote.unread && remote.place === 'inbox' && !marks.headless;
     return [{ remote, read, mine, news, just, shut, told: tells ? marks : null, ends: news && remote.place !== 'spam' && remote.place !== 'bin' && (mine || !blocked.has(sender)) }];
   });

@@ -274,6 +274,7 @@ describe('what the walk does not show', () => {
     const drafts = [reader, writer, filer].map((who) => { one.store.db.prepare('UPDATE drafts SET agent = ? WHERE id = ?').run(who.agent, things.draft); return [access.may(who, 'read', { draft: things.draft }), access.may(who, 'reply', { draft: things.draft })]; });
     expect(drafts).toEqual([[true, false], [true, true], [false, false]]);
     expect(access.may(writer, 'read', { draft: things.draft })).toBe(false);
+    expect([access.may({ is: 'person', person, session: '' }, 'manage', { device: things.device }), access.may(reader, 'manage', { device: things.device })]).toEqual([true, false]);
   });
   test('a mailbox that is no longer shared is closed to all but its owner', async () => {
     const { thread } = furnish(shared, 'u_jonas');

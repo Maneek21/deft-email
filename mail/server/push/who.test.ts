@@ -97,6 +97,14 @@ describe('who may hear of it', () => {
     held = null; wait!();
     await quiet();
     expect([browser.got, hers.got, service.asked]).toEqual([[], [], []]);
+    // The same while it is being switched on.
+    const again = await one.signIn('u_maya');
+    asked = new Promise<void>((go) => { held = go; });
+    const switched = on(again, hers);
+    await asked;
+    await again.ask('signOut');
+    held = null; wait!();
+    expect([(await switched).status, rows()]).toEqual([401, 1]);
   });
 
   test('without an answer of Deft it waits, and then goes', async () => {
