@@ -5,12 +5,12 @@ import { ExternalLink } from 'lucide-react';
 import type { Away, Mailbox } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
 import type { Out } from '../data/routes.ts';
-import { closeOverlay, framed, get, mail, set, toast, useMail, type Overlay } from '../lib/store.ts';
+import { closeOverlay, framed, get, mail, set, useMail, type Overlay } from '../lib/store.ts';
 import { at, fromField, toField, whenIn } from '../lib/time.ts';
 import { Choice } from '../setup/Choice.tsx';
 import { goThere } from '../setup/going.ts';
 import { Dialog } from '../ui/Dialog.tsx';
-import { isOn, off, until, useClock, write } from './AwayLine.tsx';
+import { isOn, off, say, unsaid, until, useClock, write } from './AwayLine.tsx';
 import { back, why } from './do.ts';
 
 type Answers = Out<'away'>;
@@ -51,7 +51,7 @@ function Form({ box, answers, kept }: { box: Mailbox; answers: Answers; kept: Aw
     event.preventDefault();
     if (busy) return;
     if (!it.text.trim()) { setWrong('Write some words first.'); words.current!.focus(); return; }
-    void run(async () => { const { away } = await write(box.id, { ...it, on: true }); toast(over ? `${box.name} answers by itself${away!.from !== null && away!.from > Date.now() ? ` from ${whenIn(away!.from)}` : ''} ${until(away!)}.` : 'The automatic reply is changed.', { undo: back(() => write(box.id, was && !over ? was : { ...away!, on: false })) }); });
+    void run(async () => { unsaid(); const { away } = await write(box.id, { ...it, on: true }); say(over ? `${box.name} answers by itself${away!.from !== null && away!.from > Date.now() ? ` from ${whenIn(away!.from)}` : ''} ${until(away!)}.` : 'The automatic reply is changed.', back(() => write(box.id, was && !over ? was : { ...away!, on: false }))); });
   };
   const allow = () => void run(async () => {
     const url = await goThere(box.kind === 'graph' ? 'microsoft' : 'google', answers.provider, box.id, '', AbortSignal.timeout(30_000), { box: box.id, kept: it });

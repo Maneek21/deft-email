@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { CalendarClock } from 'lucide-react';
 import type { Away, Mailbox } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
-import { mail, set, toast } from '../lib/store.ts';
+import { dismiss, mail, set, toast } from '../lib/store.ts';
 import { whenIn } from '../lib/time.ts';
 import { back, why } from './do.ts';
 
@@ -11,12 +11,17 @@ import { back, why } from './do.ts';
 export const isOn = ({ away }: Mailbox, now: number): boolean => Boolean(away && (away.from ?? 0) <= now && (away.until === null || away.until > now));
 export const until = (away: { until: number | null }) => (away.until === null ? 'until you switch it off' : `until ${whenIn(away.until)}`);
 export const write = (box: string, next: Away) => mail.call('setAway', { at: { id: box }, in: next });
+let said = 0;
+/** What was said of an automatic reply before is not true any more, and neither is its way back. */
+export const unsaid = () => dismiss(said);
+export const say = (text: string, undo: () => void) => { unsaid(); said = toast(text, { undo }); };
 /** Off, with what was set there as the way back. */
 export async function off(box: Mailbox): Promise<void> {
+  unsaid();
   const { away } = await mail.call('away', { at: { id: box.id } });
   if (!away?.on) return;
   await write(box.id, { ...away, on: false });
-  toast(`${several() ? `${box.name} does` : 'Your mailbox does'} not answer by itself any more.`, { undo: back(() => write(box.id, away)) });
+  say(`${several() ? `${box.name} does` : 'Your mailbox does'} not answer by itself any more.`, back(() => write(box.id, away)));
 }
 const several = () => (mail.me?.mailboxes.length ?? 0) > 1;
 

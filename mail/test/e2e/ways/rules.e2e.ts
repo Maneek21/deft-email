@@ -95,6 +95,8 @@ test('out of office: set in one window, seen over the list, ended with one press
   await way.press(over.getByRole('button'));
   await expect(over).toHaveCount(0);
   expect(there.away).toMatchObject({ on: false, text: 'Back on Monday.' });
+  await expect(way.toasts).toContainText('not answer by itself any more.');
+  await expect(way.toasts).not.toContainText('answers by itself until');
   await way.undo();
   await expect(over).toBeVisible();
   expect(there.away.on).toBe(true);
