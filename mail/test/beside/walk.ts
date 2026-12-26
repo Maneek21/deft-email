@@ -193,14 +193,19 @@ try {
   const sees = async (what: string, who: Person, to: string, words: string, is: boolean) => { if (await shows(who, to, words) !== is) throw new Error(`${who.name} ${is ? 'does not see' : 'sees'} ${what} in Deft (${to})`); };
   await step('In Deft the right people see each of them', maya.page, async () => {
     await maya.page.goto(links.task);
-    for (const who of [hanne, maya]) await sees('the task', who, links.task, 'Ask the mill for a cooler grey', true);
-    await sees('the page of the team', maya, links.team, 'The mill mixes it by Friday.', true);
-    await sees('her own page', hanne, links.mine, 'Only for my own eyes.', true);
-    await sees('the page of somebody else', maya, links.mine, 'Only for my own eyes.', false);
-    await sees('her file', hanne, links.file, 'Prices.csv', true);
-    await sees('the file of somebody else', maya, links.file, 'Prices.csv', false);
-    await sees('her event', hanne, links.event, PROOF, true);
-    await sees('the event of somebody else', maya, links.event, PROOF, false);
+    await expect(maya.page.getByText('Ask the mill for a cooler grey').first()).toBeVisible();
+    await sleep(1500);
+    // The rest is looked at in other tabs.
+    await film.rest(async () => {
+      for (const who of [hanne, maya]) await sees('the task', who, links.task, 'Ask the mill for a cooler grey', true);
+      await sees('the page of the team', maya, links.team, 'The mill mixes it by Friday.', true);
+      await sees('her own page', hanne, links.mine, 'Only for my own eyes.', true);
+      await sees('the page of somebody else', maya, links.mine, 'Only for my own eyes.', false);
+      await sees('her file', hanne, links.file, 'Prices.csv', true);
+      await sees('the file of somebody else', maya, links.file, 'Prices.csv', false);
+      await sees('her event', hanne, links.event, PROOF, true);
+      await sees('the event of somebody else', maya, links.event, PROOF, false);
+    });
   });
   await step('The way back from the task leads to the mail, for her alone', hanne.page, async () => {
     await hanne.page.goto(links.task);
