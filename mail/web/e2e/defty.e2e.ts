@@ -116,7 +116,9 @@ test('one message is called one, and of more than fifty the newest are read', as
   });
   const box = await ask(page);
   await expect(box).toContainText('Defty reads the newest 50 of these 60 messages.');
+  await field(page).fill('About the price');
   await button(page, 'What was agreed?').click();
+  await expect(box.locator('.defty-asked')).toHaveText('What was agreed? About the price');
   await expect(box).toContainText('Check it in the mail.');
   const { messages } = (await questions(page))[0]!;
   expect([messages.length, messages[0]]).toEqual([50, 'older-10']);

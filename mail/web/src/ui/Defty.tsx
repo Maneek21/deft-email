@@ -122,7 +122,7 @@ export function Defty({ id }: { id: string }) {
       {offer && gmail && <Terms />}
       {now?.is === 'no' && <div className="notice defty-no" data-tone="review" role="alert"><p ref={says} tabIndex={-1}>{now.text}</p>{now.again && <button type="button" className="btn secondary small" disabled={!up || !offer} onClick={() => void ask(now.want, now.words)}>{now.again}</button>}</div>}
       {now?.is === 'says' && <div className="defty-says">
-        {(now.want !== 'reply' || now.words) && <p className="defty-asked">{now.want === 'ask' ? now.words : `${NAMES[now.want]}${now.words ? `: ${now.words}` : ''}`}</p>}
+        {(now.want !== 'reply' || now.words) && <p className="defty-asked">{now.want === 'ask' ? now.words : `${NAMES[now.want]}${now.words ? `${now.want === 'reply' ? ':' : ''} ${now.words}` : ''}`}</p>}
         <p ref={says} tabIndex={-1} className={now.below ? undefined : 'defty-text'} dir="auto" role="status">{now.below ? 'Your draft is below. Nothing was sent.' : now.text}</p>
         {now.notes.length > 0 && <ul className="defty-notes">{now.notes.map((note) => <li key={note}>{note}</li>)}</ul>}
         {!now.below && <p className="quiet">Written by Defty. {now.want === 'reply' ? `Read it before you send it.${theirs ? ' You have a reply here already, and it stays as it is.' : ''}` : 'Check it in the mail.'}</p>}
