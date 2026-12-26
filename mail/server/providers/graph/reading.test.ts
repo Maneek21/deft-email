@@ -190,6 +190,15 @@ describe('what has changed', () => {
     const two = await since(one.state!);
     expect(two.lost || about(two.changes, ref).some((it) => it.is === 'gone')).toBe(true);
   });
+  test('a folder is thrown away, and one of its mails goes for good before the next look: that one is gone, the other lies in the bin', async () => {
+    const work = it.box.makeFolder('Work'), refs = ['One', 'Two'].map((name) => it.box.deliver({ subject: name, folder: work, at: Date.now() - DAY })), began = await start();
+    await all();
+    const { state } = await since(began);
+    it.box.moveFolder(work, it.box.known('deleteditems'));
+    it.box.destroy(refs[0]!);
+    const next = await since(state);
+    expect(next.lost ? 'compared' : [about(next.changes, refs[0]!), about(next.changes, refs[1]!)]).toMatchObject([[{ is: 'gone' }], [{ is: 'changed', place: 'bin' }]]);
+  });
   test('a folder lies in the bin for the moment in which the folders are asked for, and is back before the next look', async () => {
     const work = it.box.makeFolder('Work');
     it.box.deliver({ folder: work });
@@ -390,8 +399,9 @@ describe('what a person does', () => {
     await it.provider.makeLabel('Clients/Work', never);
     expect(await it.provider.renameLabel(work.ref, 'Clients/Partners', never)).toEqual({ ref: work.ref, name: 'Clients/Partners' });
   });
-  test('a mail that comes into a folder in the moment in which that is deleted lies in the bin with it', async () => {
+  test.each([['', false], [', also when one of that name is in there already', true]])('a mail that comes into a folder in the moment in which that is deleted lies in the bin with it%s', async (_, other) => {
     const work = await it.provider.makeLabel('Work', never);
+    if (other) it.box.makeFolder('Work', it.box.known('deleteditems'));
     let ref = '';
     it.microsoft.behaviour.meanwhile = (name) => { if (/^folders\.(move|delete)$/.test(name)) ref ||= it.box.deliver({ subject: 'Just now', folder: work.ref }); };
     expect(await it.provider.dropLabel(work.ref, never)).toEqual({ ok: true });

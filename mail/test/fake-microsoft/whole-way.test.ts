@@ -1,5 +1,6 @@
 /** One whole way with a mailbox at Microsoft: connected, filled, read, starred, moved, archived, answered, sent with a large file, searched, signed out at Microsoft and in again. And what may go wrong on it. */
 import { fork } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { hurry } from '../../server/providers/graph/test/world.ts';
@@ -187,6 +188,21 @@ test('nobody knows whether it went, the person says that it did not and sends it
   await until(() => box.drafts().length === 0, 'something is left in Drafts');
 });
 
+test('the same with the answer to an invitation: pressed again it goes once, and nothing is left in Drafts', async () => {
+  box.deliver({ raw: Buffer.from(readFileSync(join(import.meta.dirname, '../../server/content/test/mails/invite-request.eml'), 'utf8').replaceAll('sam@b.example', EMAIL)) });
+  const { id } = await signIn();
+  await live(id);
+  QUIET.ms = 60_000;
+  const message = (await ask('thread', { params: { id: (await list('inbox'))[0]!.id } })).messages[0].id, answer = async () => { const out = await ask('answerInvite', { params: { id: message }, in: { key: crypto.randomUUID(), answer: 'yes' } }); one.clock.ahead += MINUTE; one.deps.inside.emit('outgoing', id); return out; };
+  microsoft.behaviour.say.push({ status: 500, on: /messages\.send/ });
+  const first = await answer();
+  await until(() => state() === 'unsure', 'it is not unsure');
+  expect(box.drafts()).toHaveLength(1);
+  await ask('settle', { params: { id: first.id }, in: { say: 'back-to-draft', key: crypto.randomUUID() } });
+  await answer();
+  await until(() => box.went.length === 1 && state() === 'accepted', 'it did not go');
+  await until(() => box.drafts().length === 0, 'something is left in Drafts');
+});
 test('Microsoft answers with 5xx for ten minutes: nothing is lost, nothing is said to be gone, and it goes on by itself', async () => {
   for (let i = 0; i < 30; i++) box.deliver({ subject: `Letter ${i}`, at: Date.now() - (i + 1) * MINUTE });
   const { id } = await signIn();

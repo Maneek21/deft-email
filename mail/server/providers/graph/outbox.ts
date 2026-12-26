@@ -18,8 +18,8 @@ export type Put = { id: string; changeKey: string };
 export class Went extends Error { readonly id: string; constructor(id: string) { super('it went'); this.id = id; } }
 export class Outbox {
   readonly #api: Api;
-  /** Sends that broke off and certainly did not go, whose mail may still lie in Drafts. */
-  readonly #loose = new Set<string>();
+  /** Sends that broke off and certainly did not go, whose mail may still lie in Drafts, with its name there when that is known. */
+  readonly #loose = new Map<string, string | null>();
   /** A mail that is older than this may have been tried by the server that ran before, and nobody here knows what that one has left there. */
   readonly #since: number;
   constructor(api: Api) { this.#api = api; this.#since = api.time.now(); }
@@ -28,7 +28,7 @@ export class Outbox {
   async put(mail: Uint8Array, marked: Marked, to: readonly string[] | null, signal: AbortSignal): Promise<Put> {
     const parts = partsOf(mail), /** Finished mail gets our marks only after it is there. Until then it is known by its Message-ID, which no copy of a draft has. */ name = parts.calendar ? parts.headers.get('message-id')?.trim() : undefined;
     if (marked.operation && (this.#loose.has(marked.operation) || !(Date.parse(parts.headers.get('date') ?? '') > this.#since))) {
-      const went = await this.#inSent(marked.operation, signal);
+      const left = this.#loose.get(marked.operation), went = (left ? await this.#hasGone(left, signal) : null) ?? await this.#inSent(marked.operation, signal);
       if (went) throw new Went(went);
       await this.sweep(marked.operation, true, signal, name);
     }
@@ -40,7 +40,7 @@ export class Outbox {
     } catch (error) {
       // Its answer was lost when it was made, or some of its files are missing. In both cases nobody wants it any more.
       const over = AbortSignal.timeout(15_000), away = id === null ? isNotDone(error) || (marked.operation !== undefined && await this.sweep(marked.operation, true, over, name).then(() => true, () => false)) : await this.drop(id, over).then(() => true, () => false);
-      if (!away && marked.operation) this.#loose.add(marked.operation);
+      if (!away && marked.operation) this.#loose.set(marked.operation, id);
       if (error instanceof Error) Object.assign(error, { away });
       throw error;
     }
@@ -82,7 +82,11 @@ export class Outbox {
   }
   async drop(id: string, signal: AbortSignal): Promise<void> { try { await this.#api.ask({ method: 'DELETE', path: `messages/${part(id)}` }, 'person', signal); } catch (error) { if (!isGone(error)) throw error; } }
   /** A mail that was put there to be sent, and certainly did not go. When it can not be taken away now, that is done before the next try. */
-  async back(id: string, operation: string): Promise<void> { try { await this.drop(id, AbortSignal.timeout(15_000)); } catch { this.#loose.add(operation); } }
+  async back(id: string, operation: string): Promise<void> { try { await this.drop(id, AbortSignal.timeout(15_000)); } catch { this.#loose.set(operation, id); } }
+  /** Its name stays the same when it is sent, and when somebody has put it somewhere else since. */
+  async #hasGone(id: string, signal: AbortSignal): Promise<string | null> {
+    try { return (await this.#api.ask<Mail>({ path: `messages/${part(id)}`, query: { $select: 'id,isDraft' } }, 'person', signal)).isDraft === false ? id : null; } catch (error) { if (isGone(error)) return null; throw error; }
+  }
   /** This send, when it lies in Sent. */
   async #inSent(operation: string, signal: AbortSignal): Promise<string | null> {
     try { return (await this.#api.ask<{ value?: Mail[] }>({ path: 'mailFolders/sentitems/messages', query: { $select: 'id,isDraft', $filter: marked(OPERATION, operation), $top: 5 } }, 'person', signal)).value?.find((one) => one.isDraft !== true)?.id ?? null; }

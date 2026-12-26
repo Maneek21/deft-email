@@ -121,7 +121,7 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
       let known: ReturnType<typeof forPage>;
       // One that is here goes on in the way it came in, whatever its address looks like by now.
       const here = deps.access.mailboxes(who, 'manage').map((id) => deps.store.mailbox(id)).find((one) => one?.email.toLowerCase() === email.trim().toLowerCase())?.kind;
-      try { known = here === 'graph' ? { provider: 'Microsoft', way: 'microsoft', alsoPassword: false, steps: [], servers: null } : forPage(await guess(email, outside(deps.config.net), AbortSignal.any([request.signal, deps.stopping, AbortSignal.timeout(15_000)]))); } catch (error) { throw inWords(error); }
+      try { known = here === 'graph' ? { provider: 'Microsoft', way: 'microsoft', alsoPassword: false, steps: [], servers: null } : here === 'gmail' && deps.config.google ? { provider: 'Google', way: 'google', alsoPassword: false, steps: [], servers: null } : forPage(await guess(email, outside(deps.config.net), AbortSignal.any([request.signal, deps.stopping, AbortSignal.timeout(15_000)]))); } catch (error) { throw inWords(error); }
       if (known.way === 'microsoft' && here === 'imap') return { ...known, provider: email.trim().split('@').at(-1)!, way: 'servers', alsoPassword: false, steps: [] };
       // A way that does not work on this server is not offered.
       if (known.way === 'google' && !deps.config.google) return { ...known, way: 'password', alsoPassword: false };
