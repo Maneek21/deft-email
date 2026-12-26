@@ -2,7 +2,7 @@
 import { expect } from '@playwright/test';
 import { atDevice, browserIs, CLOSED, others, pick, switchOn } from './device-states.ts';
 import { asked, openSettings, toasts } from './hand.ts';
-import { isPhone, open, put, settled, standInOnly, test, turn } from './page.ts';
+import { isPhone, lines, open, put, settled, standInOnly, test, turn } from './page.ts';
 
 test.beforeEach(({ page }) => standInOnly(page, 'a made-up browser and its push service'));
 
@@ -59,6 +59,54 @@ test('without a line nothing changes, and it says so', async ({ page }) => {
   await pick(page, CLOSED, 'No');
   await expect(page.getByRole('alert')).toContainText('Not just now. Try it in a minute.');
   await expect(page.getByRole('group', { name: CLOSED }).getByRole('radio', { name: 'Yes' })).toBeChecked();
+});
+
+test('settings that were opened without a line say so at the first press, and nothing is said to be done that was not', async ({ page }) => {
+  await open(page);
+  await browserIs(page);
+  await others(page);
+  await atDevice(page);
+  await switchOn(page);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toHaveCount(0);
+  await turn(page, 'offline', true);
+  await atDevice(page);
+  const yes = page.getByRole('group', { name: CLOSED }).getByRole('radio', { name: 'Yes' }), items = page.getByRole('group', { name: 'Devices that hear of new mail' }).getByRole('listitem'), wrong = page.locator('.set-part .wrong');
+  await expect(yes).toBeChecked();
+  await pick(page, CLOSED, 'No');
+  await expect(wrong).toContainText('Email could not be reached.');
+  await expect(yes).toBeChecked();
+  // The line is back, and the devices are there without a press.
+  await turn(page, 'offline', false);
+  await expect(items).toHaveCount(3);
+  await pick(page, 'Which mail', 'All in the inbox');
+  await expect(page.getByRole('group', { name: 'Which mail' }).getByRole('radio', { name: 'All in the inbox' })).toBeChecked();
+  await turn(page, 'offline', true);
+  await page.getByRole('button', { name: 'End it on Firefox on Linux' }).click();
+  await expect(wrong).toContainText('Email could not be reached.');
+  await expect(items).toHaveCount(3);
+  await expect(toasts(page)).not.toContainText('hears of new mail no more');
+});
+
+test('with one mailbox on the screen the number on the icon counts all of them, also after the last change', async ({ page }) => {
+  test.skip(isPhone(page));
+  await page.addInitScript(() => { Object.assign(navigator, { setAppBadge: async (n: number) => { Object.assign(window, { badge: n }); }, clearAppBadge: async () => { Object.assign(window, { badge: 0 }); } }); });
+  await open(page);
+  const badge = () => page.evaluate(() => (window as unknown as { badge?: number }).badge ?? -1);
+  await expect.poll(async () => { await page.clock.fastForward(1500); return badge(); }).toBeGreaterThan(1);
+  const n = await badge();
+  await expect(page.locator('.list-note')).toContainText('All mailboxes');
+  await page.keyboard.press('2');
+  await expect(page.locator('.list-note')).not.toContainText('All mailboxes');
+  await page.clock.fastForward(1500);
+  await expect.poll(async () => (await lines(page)).map((one) => one.line)).toContainEqual(expect.stringMatching(/^GET .*threads\?.*group=needs.*limit=1$/));
+  await page.locator('.row[data-row]').first().locator('[data-main]').click();
+  await page.keyboard.press('e');
+  await expect(toasts(page)).toContainText('Thread archived.');
+  await page.clock.fastForward(1500);
+  expect(await badge()).toBe(n);
+  await page.clock.fastForward(30_000);
+  await expect.poll(badge).toBe(n - 1);
 });
 
 test('another device is ended from here, the keyboard stays there, and Escape leaves the settings', async ({ page }) => {

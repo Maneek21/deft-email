@@ -10,7 +10,7 @@ import { kept, pressedLink, takeLink, whenPressed } from './src/hand/early.ts';
 import { goTo, show } from './src/lib/actions.ts';
 import { followHistory } from './src/lib/back.ts';
 import { into } from './src/lib/commands.ts';
-import { framed, get, idle, mail, set } from './src/lib/store.ts';
+import { framed, get, idle, mail, set, toast } from './src/lib/store.ts';
 import { threadIn } from './src/lib/text.ts';
 import { arriving, comesBack } from './src/setup/arrive.ts';
 import { leaveMailbox } from './src/team/gone.ts';
@@ -38,10 +38,12 @@ const openNamed = (at: Pick<URL, 'pathname' | 'hash'> = location) => {
 const openLink = () => { const link = mail.phase === 'in' ? pressedLink() : null; if (link) void fetched(() => import('./src/hand/link.ts')).then((it) => it.openLink(link)).catch(() => {}); };
 // What the event says: by now the browser can stand somewhere else again.
 addEventListener('hashchange', (event) => { if (takeLink()) openLink(); else openNamed(new URL(event.newURL)); });
+/** Several threads are new: the list of all of them. What the person has begun here is not taken from them. */
+const toNew = () => { const { writing, overlay, setup } = get(), go = () => goTo('inbox', { box: null }); if (writing === null && overlay === null && setup === null) go(); else toast('New mail is in the inbox.', { action: { label: 'Open', run: go } }); };
 // Before anybody is signed in the thread waits in the address.
-whenPressed((thread) => { if (thread) location.hash = `/t/${encodeURIComponent(thread)}`; else if (mail.phase === 'in' && get().writing === null) goTo('inbox'); });
+whenPressed((thread) => { if (thread) location.hash = `/t/${encodeURIComponent(thread)}`; else if (mail.phase === 'in') toNew(); });
 let phase = mail.phase;
-mail.subscribe(() => { if (phase === mail.phase) return; ({ phase } = mail); if (phase === 'signed-out' && !framed) kept.over(mail.out.why === 'ended'); });
+mail.subscribe(() => { if (phase === mail.phase) return; ({ phase } = mail); if (phase === 'signed-out' && !framed) { kept.over(mail.out.why === 'ended'); void import('./src/hand/index.ts').then(({ lock }) => lock()).catch(() => {}); } });
 // Back from Deft: to the place that was left, with what Deft had to say.
 const returned = new URLSearchParams(location.search).get('state');
 let problem: { text: string; fix: string | null } | null = null;
