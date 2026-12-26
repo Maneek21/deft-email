@@ -54,12 +54,13 @@ export function SaveReply({ html, lost, box }: { html: string; lost: number; box
 
 /** In the settings. Those who can not send from any mailbox have nothing to call them for. */
 export function SavedReplies() {
-  const all = useMail((m) => m.replies), boxes = useMail((m) => m.me?.mailboxes) ?? NONE, writes = boxes.some(sends), [open, setOpen] = useState<string[]>([]), more = useRef<HTMLButtonElement>(null), was = useRef(open), section = useRef<HTMLElement>(null), stood = useRef<Reply[]>([]), shown = stood.current = withOpen(all ?? [], stood.current, open), there = (one: Reply) => all?.some((x) => x.id === one.id) ?? false;
+  const all = useMail((m) => m.replies), boxes = useMail((m) => m.me?.mailboxes) ?? NONE, writes = boxes.some(sends), [open, setOpen] = useState<string[]>([]), more = useRef<HTMLButtonElement>(null), was = useRef(open), section = useRef<HTMLElement>(null), stood = useRef<Reply[]>([]), shown = stood.current = withOpen(all ?? [], stood.current, open), unknown = all === null, asked = useRef(false), there = (one: Reply) => unknown || all!.some((x) => x.id === one.id);
   // Each has a form of its own, so opening another one takes no words away.
   const begin = (id: string) => setOpen((all) => [...all, id]), end = (id: string) => setOpen((all) => all.filter((one) => one !== id));
-  useEffect(() => { void mail.askReplies(); }, []);
+  // After a restore nobody knows them any more, and nothing counts as deleted until they are here again.
+  useEffect(() => { if (unknown || !asked.current) { asked.current = true; void mail.askReplies(); } }, [unknown]);
   // The keyboard goes back to where the form was opened.
-  useLayoutEffect(() => { const closed = was.current.find((id) => !open.includes(id)); if (closed) (closed === 'new' ? more.current : section.current?.querySelector<HTMLElement>(`[data-reply="${CSS.escape(closed)}"] [data-do="change"]`))?.focus(); was.current = open; }, [open]);
+  useLayoutEffect(() => { const closed = was.current.find((id) => !open.includes(id)); if (closed) (closed === 'new' ? more.current : section.current?.querySelector<HTMLElement>(`[data-reply="${CSS.escape(closed)}"] [data-do="change"]`) ?? section.current?.querySelector<HTMLElement>('#set-replies'))?.focus(); was.current = open; }, [open]);
   if (!writes && !all?.length) return null;
   const lists = [{ id: null, name: 'Only you' }, ...boxes.filter(sends).map((one) => ({ id: one.id, name: `Everybody who sends from ${one.name}` }))].map((one) => ({ ...one, replies: shown.filter((reply) => reply.mailbox === one.id) })).filter((one) => one.replies.length);
   return <section ref={section} aria-labelledby="set-replies"><h2 id="set-replies" tabIndex={-1}>Saved replies</h2><p className="quiet small-text">Texts you often write. Call one while you write: type / at the beginning of an empty line.</p>
@@ -94,7 +95,7 @@ function One({ reply, list, onOpen, next }: { reply: Reply; list: Reply[]; onOpe
 function Form({ reply, gone, onDone }: { reply: Reply | null; gone: boolean; onDone: () => void }) {
   const pictures = useRef(new Map<string, string>()), named = (data: string) => { const id = `picture-${pictures.current.size + 1}`; pictures.current.set(id, data); return id; };
   const [start] = useState(() => { const page = pageOf(reply?.html ?? ''); for (const img of page.querySelectorAll('img')) img.setAttribute('src', `mail-file:${named(img.getAttribute('src') ?? '')}`); return page.innerHTML; });
-  const rich = useRef<Rich>(null), cancel = useRef<HTMLButtonElement>(null), pick = useRef<HTMLInputElement>(null), phone = usePhone(), id = useId(), boxes = useManaged(), [name, setName] = useState(reply?.name ?? ''), [who, setWho] = useState<string | null>(null), [marks, setMarks] = useState(''), [link, setLink] = useState<string | null>(null), [busy, setBusy] = useState(false), [wrong, setWrong] = useState(''), [typed, setTyped] = useState(false), [seen, setSeen] = useState(reply?.version);
+  const form = useRef<HTMLFormElement>(null), rich = useRef<Rich>(null), cancel = useRef<HTMLButtonElement>(null), pick = useRef<HTMLInputElement>(null), phone = usePhone(), id = useId(), boxes = useManaged(), [name, setName] = useState(reply?.name ?? ''), [who, setWho] = useState<string | null>(null), [marks, setMarks] = useState(''), [link, setLink] = useState<string | null>(null), [busy, setBusy] = useState(false), [wrong, setWrong] = useState(''), [typed, setTyped] = useState(false), [seen, setSeen] = useState(reply?.version);
   const changed = typed || name !== (reply?.name ?? '');
   useUnsaved(changed);
   const add = async (files: readonly File[]) => {
@@ -109,6 +110,8 @@ function Form({ reply, gone, onDone }: { reply: Reply | null; gone: boolean; onD
     if (bad) return setWrong(bad);
     if (!words || busy) return;
     const at = document.activeElement as HTMLElement | null;
+    // The keyboard waits here, so that no key closes the settings before the answer.
+    form.current!.focus();
     setBusy(true); setWrong('');
     try {
       if (!reply || gone) { const made = await make({ name: words, html, mailbox: reply ? reply.mailbox : who }); onDone(); toast(`Saved as “${made.name}”.`, { undo: back(() => drop(made)) }); return; }
@@ -121,11 +124,11 @@ function Form({ reply, gone, onDone }: { reply: Reply | null; gone: boolean; onD
       await mail.askReplies();
       const theirs = mail.replies?.find((one) => one.id === reply.id);
       setSeen(theirs?.version);
-      if (theirs) setWrong(`${error.text} Save again to put yours in its place, or cancel to see theirs.`);
-    } finally { setBusy(false); /* Where the person was, when it did not work. */ requestAnimationFrame(() => { if (document.activeElement === document.body) at?.focus(); }); }
+      if (theirs) setWrong(theirs.mayChange ? `${error.text} Save again to put yours in its place, or cancel to see theirs.` : why(error));
+    } finally { setBusy(false); /* Where the person was, when it did not work. */ requestAnimationFrame(() => { if ([document.body, form.current].includes(document.activeElement as HTMLElement)) at?.focus(); }); }
   };
-  return <form className="card-form kept-form" aria-label={reply ? `Change ${reply.name}` : 'New saved reply'} onSubmit={(event) => void save(event)}
-    onKeyDown={(event) => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); /* What was typed is not gone with one key. */ if (changed) cancel.current!.focus(); else onDone(); } }}>
+  return <form ref={form} tabIndex={-1} className="card-form kept-form" aria-label={reply ? `Change ${reply.name}` : 'New saved reply'} onSubmit={(event) => void save(event)}
+    onKeyDown={(event) => { if (busy) return event.stopPropagation(); if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); /* What was typed is not gone with one key. */ if (changed) cancel.current!.focus(); else onDone(); } }}>
     {/* While it is being saved nothing more is typed: that would be gone with the form. */}
     <label inert={busy}>Name<input className="input" autoFocus value={name} maxLength={100} autoComplete="off" onChange={(event) => { setName(event.target.value); setWrong(''); }} /></label>
     {!reply && <ForWhom value={who} boxes={boxes} onChange={setWho} />}

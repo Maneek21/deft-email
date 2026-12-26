@@ -1,0 +1,14 @@
+# Added to compose.yml when Email can not reach its Deft by the address people open, and both stand on this machine: Email then asks Deft over the network of Deft's own containers.
+# In .env:
+#   COMPOSE_FILE=compose.yml:compose.same-machine.yml
+# `docker network ls` shows how that network is called. When it is not deft_default, add DEFT_NETWORK=its_name.
+services:
+  email:
+    networks: [default, deft]
+    environment:
+      DEFT_API_URL: ${DEFT_API_URL:-http://deft:3001}
+
+networks:
+  deft:
+    name: ${DEFT_NETWORK:-deft_default}
+    external: true
