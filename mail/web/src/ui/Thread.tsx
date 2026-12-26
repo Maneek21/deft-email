@@ -6,7 +6,7 @@ import { archive, archiveWord, goTo, hasStep, moveTo, step, toggleStar } from '.
 import { leaveThread } from '../lib/back.ts';
 import { askDefty, caps, command, into, runCommand, showDetails } from '../lib/commands.ts';
 import { clean } from '../lib/html.ts';
-import { calledBefore, get, mail, maySend, maySort, set, toast, useApp, useMail } from '../lib/store.ts';
+import { calledBefore, get, mail, maySend, maySort, set, toast, useApp, useMail, useToday } from '../lib/store.ts';
 import { clock, dateHere, dayDiff, dayName, monthShort, when, whenFull, whenIn } from '../lib/time.ts';
 import { onScreen } from '../lib/lists.ts';
 import { fileKind, firstName, gist, many, nameOf, size, unanswered } from '../lib/text.ts';
@@ -62,6 +62,7 @@ function InviteCard({ invite, message }: { invite: Invite; message: Message }) {
 
 const MessageView = memo(function MessageView({ message, index, open, only, phone, onToggle }: { message: Message; index: number; open: boolean; only: boolean; phone: boolean; onToggle: (id: string) => void }) {
   const [quoted, setQuoted] = useState(false), [who, setWho] = useState(false), short = useShort(), leaving = useMail((m) => m.waitingFor(message.thread, 'unsubscribe').length > 0), may = useMail((m) => maySend(message.thread, m));
+  useToday();
   // Newer than what this message was fetched with.
   const out = useMail((m) => (message.outgoing ? m.outgoing.get(message.outgoing.id) ?? message.outgoing : null));
   const shows = useMail((m) => showsFrom(m, message));
