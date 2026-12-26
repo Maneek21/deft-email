@@ -24,7 +24,7 @@ type Held = { id: string; mailbox: string; subject: string; group: Group; why: s
 type No = { status: number; code: string; text: string; fix: string | null; people?: number };
 class Refuse extends Error { readonly no: No; constructor(status: number, code: string, text: string, fix: string | null = null, people?: number) { super(text); this.no = { status, code, text, fix, ...(people === undefined ? {} : { people }) }; } }
 /** The same words as the real server, for what is not there and for what is somebody else's. */
-const changedSince = (reply: Reply, seen: number | undefined) => { if (seen !== undefined && seen !== reply.version) throw new Refuse(409, 'changed-since', 'Somebody has changed this reply meanwhile.', null); };
+const changedSince = (reply: Reply, seen: number | undefined) => { if (seen !== reply.version) throw new Refuse(409, 'changed-since', 'Somebody has changed this reply meanwhile.', null); };
 const notHere = () => new Refuse(404, 'not-found', 'This is not here.', 'It may have been moved or deleted. Go back to the list.');
 /** What was done, so that a reload brings the same state back. */
 export type Entry = { at: number } & ({ method: string; url: string; body: string | null; session: string | null } | { turn: Turn; args: unknown[] });

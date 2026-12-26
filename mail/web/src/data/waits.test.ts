@@ -120,7 +120,7 @@ test('saved replies come when they are asked for, are told anew, and are here wi
   expect([mail.replies, browser.asked(/\/api\/replies/).length]).toEqual([null, 0]);
   await mail.askReplies();
   expect(mail.replies!.map((one) => one.name)).toEqual(['Thank you', 'A time to meet', 'Opening hours']);
-  await mail.call('dropReply', { at: { id: 'reply-meet' } });
+  await mail.call('dropReply', { at: { id: 'reply-meet' }, in: { seen: 1 } });
   await until(() => mail.replies!.length === 2);
   await settle();
   await browser.offline();
@@ -131,7 +131,7 @@ test('saved replies come when they are asked for, are told anew, and are here wi
 test('an older answer does not bring back what was deleted since', async () => {
   const { mail } = tab, held = browser.hold(/GET \/api\/replies/), first = mail.askReplies();
   await until(() => held.held === 1);
-  await mail.call('dropReply', { at: { id: 'reply-meet' } });
+  await mail.call('dropReply', { at: { id: 'reply-meet' }, in: { seen: 1 } });
   await until(() => held.held === 2);
   held.go(); await first; await settle();
   expect(mail.replies!.map((one) => one.id)).toEqual(['reply-thanks', 'reply-hours']);
@@ -162,7 +162,7 @@ test('after a restore the saved replies are those that the backup has', async ()
   const { mail } = tab;
   await mail.askReplies();
   const [first] = mail.replies!;
-  await mail.call('dropReply', { at: { id: first!.id } });
+  await mail.call('dropReply', { at: { id: first!.id }, in: { seen: first!.version } });
   await until(() => mail.replies!.length === 2);
   browser.server.turn('restore');
   // What was here before is not shown any more, and whoever asks gets them as they are now.
