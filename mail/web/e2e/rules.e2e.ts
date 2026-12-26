@@ -114,6 +114,47 @@ test('the same is done with what lies in the inbox, as one action with one Undo 
   await expect(page.locator('.rules-none')).toBeVisible();
 });
 
+test('whoever wanted it for what lies here meant those mails: with other words the tick is gone, and there is none before the new answer', async ({ page }) => {
+  standInOnly(page, 'an answer that takes its time');
+  await open(page); await fromThread(page, 'crumb'); await tried(page);
+  const also = page.getByRole('checkbox', { name: /in the inbox now/ });
+  await also.check();
+  await page.evaluate(() => { window.standIn.slow = 1500; });
+  await word(page, 'Whose mail').click(); await item(page, 'Everybody at lumenandrye.example').click();
+  await expect(also).not.toBeChecked(); await expect(also).toBeDisabled();
+  await expect(also).toBeEnabled(); await expect(also).not.toBeChecked();
+});
+
+test('an undo without a line can be pressed again, and then the rule and the mail are as before', async ({ page }) => {
+  await open(page); await fromThread(page, 'crumb'); await tried(page);
+  await page.getByRole('checkbox', { name: /in the inbox now/ }).check(); await always(page);
+  await expect(toasts(page)).toContainText('filed, and new mail like this from now on.');
+  await settled(page); await inbox(page);
+  await turn(page, 'offline', true);
+  const undo = page.locator('.toast').last().getByRole('button', { name: /^Undo/ });
+  await press(page, undo);
+  await expect(page.locator('.toast').last()).toContainText('Try it again.');
+  // Neither of the two is half taken back.
+  await expect(row(page, 'crumb')).toHaveCount(0);
+  await turn(page, 'offline', false);
+  await press(page, undo);
+  await expect(row(page, 'crumb')).toBeVisible();
+  await inRules(page);
+  await expect(page.locator('.rules-none')).toBeVisible();
+});
+
+test('with one address of my own the choice says so, and a rule whose label goes while one looks at it says that', async ({ page }) => {
+  standInOnly(page, 'a label that somebody else removes');
+  await open(page); await fromThread(page, 'lena');
+  await button(page, 'Only some of it').click(); await item(page, 'To my address').click();
+  await word(page, 'To which address').click(); await expect(item(page, 'Any address')).toBeVisible();
+  await page.keyboard.press('Escape'); await button(page, 'Cancel').click(); await inbox(page);
+  await turn(page, 'rulesHere'); await inRules(page);
+  await expect(page.locator('.kept-rule').first()).not.toContainText('is not there any more');
+  await page.evaluate(() => { const here = window.standIn as unknown as { labels: { name: string; mailbox: string }[]; tellLabels(mailbox: string): void }, one = here.labels.find((label) => label.name === 'Clients')!; here.labels = here.labels.filter((label) => label !== one); here.tellLabels(one.mailbox); });
+  await expect(page.locator('.kept-rule').first()).toContainText('Clients is not there any more, so this rule does nothing.');
+});
+
 test('in the settings the rules are sorted, switched off, changed and removed, and each of it is taken back', async ({ page }) => {
   await open(page);
   for (const [id, name] of [['lena', 'Lena Quist'], ['crumb', 'Colette Duval']] as const) { await fromThread(page, id); await says(page, `Mail from ${name} leaves the inbox.`); await always(page); await expect(ruleWindow(page)).toHaveCount(0); await inbox(page); }

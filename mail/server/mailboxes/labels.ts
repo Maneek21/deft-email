@@ -8,7 +8,7 @@ import { labelName, mailboxOf } from '../store/names.ts';
 import { tellPages } from '../sync/changes.ts';
 import { fileOf, whole } from '../sync/file.ts';
 import type { Change, RemoteMessage } from '../providers/provider.ts';
-import { labelMoved } from '../rules/kept.ts';
+import { labelsMoved } from '../rules/kept.ts';
 import { labelRefs, refuse, type Row } from '../sync/wishes.ts';
 import { inWords } from './words.ts';
 
@@ -85,13 +85,15 @@ export async function changeLabel(deps: Deps, who: Who, id: string, { name, colo
   // Where the name is the address of a folder, it is another one for us, and so are the folders in it. Their colours and their mail go along.
   const inside = deps.store.labels(mailbox.id).filter((one) => one.name.startsWith(`${old.name}/`)).flatMap((one) => { const there = list.find((it) => it.name === `${now.name}${one.name.slice(old.name.length)}`); return there ? [{ from: one, to: there.ref }] : []; }), refs = new Map([old, ...inside.map((one) => one.from)].map((one) => [one.id, fileOf(deps, mailbox.id).labelRef(one.id)!]));
   keep(deps, mailbox, list, () => {
+    const moved = new Map<string, { id: string; name: string }>();
     for (const { from, to } of [{ from: { ...old, color: color === undefined ? old.color : color }, to: now.ref }, ...inside]) {
       const there = labelName(mailbox.id, to), named = list.find((one) => one.ref === to);
       colour(deps, mailbox.id, from.id, null);
       if (from.color !== null && from.color !== named?.color) colour(deps, mailbox.id, there, from.color);
-      labelMoved(deps, mailbox.id, from.id, { id: there, name: named?.name ?? now.name });
+      moved.set(from.id, { id: there, name: named?.name ?? now.name });
       if (there !== from.id) { carryWaiting(deps, mailbox.id, refs.get(from.id)!, to); carry(deps, mailbox.id, from.id, to); }
     }
+    labelsMoved(deps, mailbox.id, moved);
   });
   deps.inside.emit('check', mailbox.id);
   return labelOf(deps, next);

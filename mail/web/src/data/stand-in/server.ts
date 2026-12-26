@@ -5,7 +5,7 @@
  */
 import { api, MANY_PEOPLE, type Me as MeSchema } from '../../../../shared/api.ts';
 import type { Event, Numbered } from '../../../../shared/events.ts';
-import type { Address, Away, DeftLink, Draft, DraftBody, Group, Label, Mailbox, MailboxHealth, Message, May, Note, Outgoing, Place, Reply, Rule, RuleThen, Thread, ThreadRow } from '../../../../shared/types.ts';
+import type { Address, Away, DeftLink, Draft, DraftBody, Group, Label, Mailbox, MailboxHealth, Message, May, Note, Outgoing, Place, Reply, Rule, RuleThen, RuleWhen, Thread, ThreadRow } from '../../../../shared/types.ts';
 import { hasName, nameOutside, namesFor } from '../../../../shared/outside.ts';
 import type { z } from 'zod';
 import type { In, Name, Out } from '../routes.ts';
@@ -822,12 +822,13 @@ export class StandIn {
 
     rules: ({ id }, { since }) => ({ rules: this.rulesHere(id!).map((one) => this.rule(one, Number(since))) }),
     tryRule: ({ id }, { when, then }) => {
+      this.ofOthers(id!, when);
       const since = this.now() - 91 * 86_400_000, all = [...this.threads.values()].filter((one) => one.mailbox === id && !one.hidden).flatMap((held) => held.messages.filter((mail) => mail.at >= since && !['spam', 'bin'].includes(mail.place) && fits(when, held, mail)).map((mail) => ({ held, mail }))).sort((a, b) => b.mail.at - a.mail.at);
       return { count: all.length, since, more: false, newest: all.slice(0, 3).map(({ held, mail }) => ({ thread: held.id, from: mail.from, subject: held.subject, at: mail.at })), inbox: Object.keys(then).length ? all.filter(({ mail }) => mail.place === 'inbox').length : 0 };
     },
     newRule: ({ id }, { key, when, then, before, now }) => {
       const known = this.rules.find((one) => one.key === key), rule: Kept = known ?? { id: this.id('rule'), key, mailbox: id!, on: true, when, then, labelName: this.nameOf(then), version: this.now() };
-      this.manages(id!);
+      this.manages(id!); this.ofOthers(id!, when);
       if (known) delete known.dropped; else this.rules = before == null ? (before === null ? [...this.rules, rule] : [rule, ...this.rules]) : this.rules.flatMap((one) => (one.id === before ? [rule, one] : [one]));
       this.tell({ is: 'rules', mailbox: id! });
       return { rule: this.rule(rule, 0), did: now ? this.fileNow(rule, now) : null };
@@ -835,7 +836,7 @@ export class StandIn {
     changeRule: ({ id }, { when, then, on, before, seen, now }) => {
       const rule = this.rules.find((one) => one.id === id && !one.dropped);
       if (!rule) throw notHere();
-      this.manages(rule.mailbox);
+      this.manages(rule.mailbox); if (when) this.ofOthers(rule.mailbox, when);
       if ((when || then) && seen !== rule.version) throw new Refuse(409, 'changed-since', 'Somebody has changed this rule meanwhile.', 'Look at it as it is now.');
       if (when || then) { this.patch(rule, { when, then, version: Math.max(rule.version + 1, this.now()) }); if (then) rule.labelName = this.nameOf(then); }
       if (on !== undefined) rule.on = on;
@@ -874,6 +875,7 @@ export class StandIn {
   private rule({ dropped: _, ...one }: Kept, since: number): Rule { const label = this.labels.find((x) => x.id === one.then.label); return { ...one, labelName: label?.name ?? one.labelName, gone: one.then.label !== undefined && !label, filed: this.filed.filter((x) => x.rule === one.id && x.at >= since).length }; }
   private nameOf(then: RuleThen) { return this.labels.find((one) => one.id === then.label)?.name ?? null; }
   private manages(mailbox: string) { if (this.box(mailbox).may !== 'manage') throw new Refuse(403, 'not-allowed', 'You may not do this here.', 'Ask whoever manages this mailbox.'); }
+  private ofOthers(mailbox: string, { from }: RuleWhen) { if (from && 'email' in from && this.box(mailbox).sendAs.some((one) => one.email.toLowerCase() === from.email.toLowerCase())) throw new Refuse(400, 'half-a-rule', 'This is your own address, and rules are for the mail of others.', 'Choose another sender.'); }
   /** New mail has come: the rules see it before the page does, and what they take out of the inbox makes no noise. */
   private came_(held: Held) {
     for (const rule of file(held, this.rulesHere(held.mailbox), this.labels) ?? []) this.filed.push({ rule, at: this.now(), thread: held.id });
@@ -883,12 +885,12 @@ export class StandIn {
   /** The same with what lies in the inbox, as one action. */
   private fileNow(rule: Kept, id: string) {
     return this.once(`act ${id}`, () => {
-      const all = [...this.threads.values()].filter((one) => one.mailbox === rule.mailbox && one.messages.some((mail) => mail.place === 'inbox' && fits(rule.when, one, mail))), backs = all.map((one) => { const { version: _, ...back } = structuredClone(one); return { id: one.id, back }; }), done = all.filter((one) => file(one, [rule], this.labels, true));
+      const all = [...this.threads.values()].filter((one) => one.mailbox === rule.mailbox && one.messages.some((mail) => mail.place === 'inbox' && fits(rule.when, one, mail))), backs = all.map((one) => { const { version: _, ...back } = structuredClone(one); return { id: one.id, back }; }), filed = all.reduce((n, one) => n + one.messages.filter((mail) => mail.place === 'inbox' && fits(rule.when, one, mail)).length, 0), done = all.filter((one) => file(one, [rule], this.labels, true));
       if (!done.length) return null;
       this.undos.set(id, backs);
       for (const one of done) { one.version++; this.filed.push({ rule: rule.id, at: this.now(), thread: one.id }); }
       this.changed(done); this.tellLabels(rule.mailbox);
-      return this.doneWith(id, done, [], this.now() + 300_000);
+      return { ...this.doneWith(id, done, [], this.now() + 300_000), filed };
     });
   }
   /** The third time that mail of one sender was filed in the same way by hand. */

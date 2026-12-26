@@ -15,6 +15,11 @@ const PATIENCE = 60_000;
 const PERSONAL = '9188040d-6c67-4c5b-b112-36a304b66dad';
 type Has = Pick<Deps, 'store' | 'events'>;
 
+/** How often somebody has begun or ended to set it, for each mailbox. An answer to a question from before that is old. */
+const sets = new WeakMap<object, Map<string, number>>();
+const countOf = ({ store }: Pick<Deps, 'store'>, mailbox: string): number => sets.get(store)?.get(mailbox) ?? 0;
+const count = (deps: Pick<Deps, 'store'>, mailbox: string): void => { const all = sets.get(deps.store) ?? new Map<string, number>(); sets.set(deps.store, all.set(mailbox, countOf(deps, mailbox) + 1)); };
+
 /** Writes down what the provider has said, and tells the pages when it is something else than before. Everybody who reads the mailbox hears from when until when, and nothing more. */
 export function noteAway({ store, events }: Has, mailbox: string, now: Away | null): void {
   const file = store.mail(mailbox), next = now?.on ? { from: now.from, until: now.until } : null;
@@ -24,31 +29,35 @@ export function noteAway({ store, events }: Has, mailbox: string, now: Away | nu
 /** For the round that looks after a mailbox. What can not be asked now is asked with the next one. */
 export async function lookAway(deps: Has, mailbox: string, provider: MailProvider, signal: AbortSignal): Promise<void> {
   if (!provider.away) return;
-  try { noteAway(deps, mailbox, await provider.away.read(signal)); } catch (error) { signal.throwIfAborted(); if (error instanceof NotAllowed) noteAway(deps, mailbox, null); }
+  const before = countOf(deps, mailbox);
+  try { const now = await provider.away.read(signal); if (countOf(deps, mailbox) === before) noteAway(deps, mailbox, now); } catch (error) { signal.throwIfAborted(); if (error instanceof NotAllowed) noteAway(deps, mailbox, null); }
 }
 
 export const routes = (deps: Deps): Routes<'away'> => {
   const { store } = deps;
   const patience = (request: Request) => AbortSignal.any([request.signal, deps.stopping, AbortSignal.timeout(PATIENCE)]);
-  /** `work` null: this provider does not let anybody else set it. */
-  const ask = async (id: string, work: ((away: NonNullable<MailProvider['away']>) => Promise<Away>) | null): Promise<Answer<'away'>> => {
+  const ask = async (id: string, work: (away: NonNullable<MailProvider['away']>, two: boolean) => Promise<Away>, changes = false): Promise<Answer<'away'>> => {
     const box = store.mailbox(id);
     if (!box) throw notFound();
     const name = { gmail: 'Google', graph: 'Microsoft', imap: '', fake: 'your provider' }[box.kind], two = box.kind === 'graph' && !accountOf(store, id)?.startsWith(PERSONAL);
     if (box.kind === 'imap') { const { provider, url } = answersAt((store.signIn(id) as SignIn).imap.host); return { at: 'there', provider, url, needs: false, two: false, away: null }; }
     await deps.auth.check(box.person, 'work');
     const { away } = deps.providers.of(id);
-    if (!away || !work) return { at: 'there', provider: name, url: null, needs: false, two: false, away: null };
-    try { const now = await work(away); noteAway(deps, id, now); return { at: 'here', provider: name, url: null, needs: false, two, away: now }; }
+    if (!away) return { at: 'there', provider: name, url: null, needs: false, two: false, away: null };
+    if (changes) count(deps, id);
+    const before = countOf(deps, id);
+    // Where nobody has a company there is one text. What stands beside it at the provider is not to be seen on the page, so it is not sent there.
+    try { const now = await work(away, two); if (changes) count(deps, id); if (changes || countOf(deps, id) === before) noteAway(deps, id, now); return { at: 'here', provider: name, url: null, needs: false, two, away: two ? now : { ...now, outside: null } }; }
     catch (error) { if (error instanceof NotAllowed) return { at: 'here', provider: name, url: null, needs: true, two, away: null }; throw inWords(error); }
   };
   return {
-    away: ({ params: { id }, request }) => ask(id, (away) => away.read(patience(request))),
+    // The provider can take a while. Whoever has lost the mailbox meanwhile does not get the words.
+    async away({ who, params: { id }, request }) { const now = await ask(id, (away) => away.read(patience(request))); stillMay(deps, who, 'manage', { mailbox: id }); return now; },
     async setAway({ who, params: { id }, in: given, request }) {
       const { on, from, until, text } = given, now = store.now();
       if (on && !text.trim()) throw new Refusal(400, 'no-text', 'There are no words to answer with.', 'Write some first.');
       if (on && until !== null && until <= Math.max(now, from ?? 0)) throw new Refusal(400, 'no-days', from !== null && until <= from ? 'It would end before it begins.' : 'This end has passed already.', 'Choose a later day.');
-      const signal = patience(request), done = await ask(id, async (away) => { stillMay(deps, who, 'manage', { mailbox: id }); return away.set({ ...given, outside: given.outside?.trim() ? given.outside : null }, signal); });
+      const signal = patience(request), done = await ask(id, async (away, two) => { stillMay(deps, who, 'manage', { mailbox: id }); return away.set({ ...given, outside: two ? given.outside : null }, signal); }, true);
       if (done.needs) throw new Refusal(409, 'needs-away', `${done.provider} has to allow this server first to change your automatic reply.`, `Allow it on the page of ${done.provider}. What you wrote stays here.`);
       if (done.at === 'there') throw new Refusal(409, 'not-there', 'This provider does not let us set an automatic reply.', 'Set it on the site of your mail provider.');
       return done;

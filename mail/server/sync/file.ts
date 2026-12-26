@@ -6,6 +6,8 @@ import type { Deps } from '../http.ts';
 import type { Statement } from '../store/file.ts';
 import type { MailFile } from '../store/mailbox.ts';
 
+/** The text of a mail up to this size comes by itself when only its head came with it. A larger one is fetched whole when somebody opens it. */
+export const LARGE = 25 * 1024 * 1024;
 const REAL = "NOT IN ('spam', 'bin')", MET = (sender: string, mine: string) => `CASE ${mine} WHEN 1 THEN p.email <> ${sender} ELSE p.email = ${sender} END`;
 const MORE = `
 -- What a mail says about itself, found once when it comes: written by a machine, asks something, names a date. See threads/signs.ts.
