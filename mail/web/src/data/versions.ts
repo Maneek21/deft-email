@@ -20,7 +20,7 @@ export type Writing = {
   mark?: string | undefined;
   /** The draft that this one is another version of, while the server does not know it. */
   of?: string | undefined;
-  /** Begun anew after a restore: the revision that it had on the server that the backup was made on. */
+  /** Begun anew after a restore: the newest revision of the server that the backup was made on that these words go on from. */
   before?: number | undefined;
   /** How an answer or a passed-on mail began, before anybody wrote in it. */
   start?: Body | undefined;
@@ -68,8 +68,8 @@ export function hear(one: Writing | undefined, draft: Draft, server: string): Wr
   if (!one.draft && nobodys(one) && !other) return { ...hear(undefined, draft, server), mayHaveGone: draft.mayHaveGone ?? one.mayHaveGone };
   if (!one.draft) {
     // Begun here, and the answer to its first save is not here: its words were the first revision, whoever has changed them since. If that has other words, another page was quicker and has not seen these.
-    const first = one.going?.body ?? one.body, seen = under || (draft.revision === 1 && (other || same(first, draft, false)));
-    return hear({ ...one, id: draft.id, asked: true, going: other ? undefined : one.going, draft: seen ? draft : { ...draft, ...first, revision: other ? 1 : UNSEEN } }, draft, server);
+    const first = one.going?.body ?? one.body, seen = under || (draft.revision === 1 && same(first, draft, false));
+    return hear({ ...one, id: draft.id, asked: true, going: other ? undefined : one.going, draft: seen ? draft : { ...draft, ...first, revision: UNSEEN } }, draft, server);
   }
   const known = one.draft, { revision } = known;
   if (revision > draft.revision) return one;

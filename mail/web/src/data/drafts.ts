@@ -172,8 +172,9 @@ export class Drafts {
     if (put.one.id !== now.id) this.rename(now.id, put.one.id);
     const { id } = put.one;
     if (put.is === 'taken') { this.all.set(id, put.one); this.host.changed(); return; }
-    // The server has heard more of it by now than this tab knew.
-    if ((put.one.draft?.revision ?? 0) > (now.draft?.revision ?? 0)) { this.all.set(id, { ...now, id, asked: true, draft: put.one.draft, ...(still ? { body: put.one.body } : {}) }); this.host.changed(); }
+    // The server has heard more of it by now than this tab knew. One that began apart from what the server has stays so.
+    const known = now.draft?.revision ?? 0;
+    if (known >= 0 && (put.one.draft?.revision ?? 0) > known) { this.all.set(id, { ...now, id, asked: true, draft: put.one.draft, ...(still ? { body: put.one.body } : {}) }); this.host.changed(); }
     else if (id !== now.id) this.all.set(id, { ...now, id });
   }
   /** The words of this tab go on as `other`, and the draft they were in is `first` again. */
@@ -358,7 +359,8 @@ export class Drafts {
     if (this.leaving.has(draft.id)) return;
     // It was thrown away before its first save had an answer, so nobody could say which one it is.
     if (this.leaving.has(key)) { this.leaving.add(draft.id); void this.host.call('dropDraft', { at: { id: draft.id }, server }).catch(() => {}); return; }
-    const mine = this.byDraft(draft.id) ?? this.all.get(key);
+    // After a restore its old name can lead to a draft that was begun anew here, and that is another one as soon as the server has given it an id.
+    const led = this.all.get(key), apart = led?.draft && led.draft.id !== draft.id, mine = this.byDraft(draft.id) ?? (apart ? undefined : led);
     if (!mine && draft.versionOf && this.isHere(draft)) return;
     const now = hear(mine, draft, server);
     if (mine && now.draft!.revision < draft.revision) this.news.set(draft.id, draft); else this.news.delete(draft.id);
@@ -367,8 +369,10 @@ export class Drafts {
     if (now !== mine) {
       if (mine) this.found.delete(mine.id);
       if (mine && mine.id !== now.id) this.rename(mine.id, now.id);
+      // Whoever knows the one begun anew by the name that this one has stays with it.
+      if (apart) this.host.parted(led.id, led.id);
       this.all.set(now.id, now); this.saw.set(now.id, now.mark);
-      if (now.key !== now.id) this.all.names.set(now.key, now.id);
+      if (now.key !== now.id && !apart) this.all.names.set(now.key, now.id);
       this.host.changed();
     }
     // In the store it is laid under what somebody wrote there.

@@ -956,6 +956,27 @@ test('begun without a line, typed on in a second page and saved there, while the
   expect(plans().map((x) => x.html)).toContain('<div>Here it is, with a word more.</div>');
   expect([texts(one), texts(two)].every((x) => x.includes('Here it is, with a word more.'))).toBe(true);
 });
+test('begun without a line, typed on in a second page and saved there, and the server came back from a backup that has it before the first page has a line again: the newer words stay', async () => {
+  let cut = false;
+  const one = await it.open({ fetch: async (url, init) => { if (cut) throw new TypeError('no line'); return it.server.fetch(url, init); } }), two = await it.open();
+  cut = true;
+  it.server.turn('offline', true);
+  const id = write(one);
+  await settle();
+  it.server.turn('offline', false);
+  await two.mail.catchUp();
+  two.mail.drafts.write(id, { html: '<div>Here it is, with a word more.</div>' });
+  await until(() => plans().length === 1 && two.mail.drafts.state(id) === 'saved');
+  await settle();
+  it.server.turn('backup');
+  it.server.turn('restore');
+  await until(() => two.mail.me?.server === '2');
+  cut = false;
+  await until(() => one.mail.me?.server === '2' && !one.mail.drafts.unsent() && !two.mail.drafts.unsent());
+  await settle(200);
+  expect(plans().map((x) => x.html)).toContain('<div>Here it is, with a word more.</div>');
+  expect([texts(one), texts(two)].every((x) => x.includes('Here it is, with a word more.'))).toBe(true);
+});
 test('the server came back from a backup in the very moment when a new page asks for the drafts: what the backup lacks goes there anew', async () => {
   const one = await it.open(), id = write(one);
   await until(() => one.mail.drafts.state(id) === 'saved');

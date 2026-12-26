@@ -88,7 +88,9 @@ function fresh(d: Drafts, one: Writing, mayHaveGone: string | null, from?: strin
   const key = keyFrom(`${one.key} ${one.draft ? `${one.draft.id} ${one.draft.revision}` : plain(one.mark ?? '')} ${d.host.server()}`);
   // The words that every page knows under this key go there first, and what is typed on after them. So the server sees it when two have typed in the same draft, and keeps both.
   const going = { body: one.draft ? bodyOf(one.draft) : one.body, revision: 0, at: one.unsaved && one.draft ? 0 : one.at };
-  return { ...one, id: key, key, asked: true, draft: null, before: one.server === from ? one.draft?.revision : undefined, going, unsaved: true, by: one.unsaved ? one.by : undefined, server: d.host.server(), mayHaveGone };
+  // The first revision is the same on every server, whichever backup it came from.
+  const before = one.draft && (one.server === from ? one.draft.revision : Math.min(one.draft.revision, 1));
+  return { ...one, id: key, key, asked: true, draft: null, before: before ?? undefined, going, unsaved: true, by: one.unsaved ? one.by : undefined, server: d.host.server(), mayHaveGone };
 }
 function anew(d: Drafts, one: Writing, mayHaveGone: string | null, from?: string | null): string {
   const now = fresh(d, one, mayHaveGone, from);
