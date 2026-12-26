@@ -72,7 +72,7 @@ function lookOf(was: Look, say: Say, el: El | null, wide: number, blind = false)
 
   // What kind of box it is.
   const display = say('display') ?? '', grows = display ? /^(inline-)?table/.test(display) : GROWS.has(tag), cell = tag === 'td' || tag === 'th', aligned = tag === 'table' ? attr('align') : '', drift = say('float') ?? '', floats = /^(left|right)$/.test(drift) || (!drift && /^(left|right)$/.test(aligned)), boxed = floats || was.flex !== null;
-  const none = display === 'contents', inline = none || (!boxed && tag !== 'img' && (display ? display === 'inline' : !BLOCKS.has(tag) && !GROWS.has(tag))), beside = floats || /^inline-/.test(display) || tag === 'img' || (was.flex !== null && !was.piles), clears = /left|right|both|inline/.test(say('clear') ?? ''), inRow = !boxed && (display ? display === 'table-cell' : cell);
+  const none = display === 'contents', inline = none || (!boxed && tag !== 'img' && (display ? display === 'inline' : !BLOCKS.has(tag) && !GROWS.has(tag))), beside = was.piles !== 'column' && (floats || /^inline-/.test(display) || tag === 'img' || (was.flex !== null && !was.piles)), clears = /left|right|both|inline/.test(say('clear') ?? ''), inRow = !boxed && (display ? display === 'table-cell' : cell);
   const loose = wide <= NARROW && LOOSE.has(tag) && !none, small = loose && tag !== 'table';
 
   // How its lines run.
@@ -251,6 +251,7 @@ function measure(root: El, looks: Looks): { high: Map<El, number>; full: Set<El>
       const one = room(kid), its = looks.get(kid);
       if (its?.gone) continue;
       // A picture stands in the line, and is as high as it says.
+      if (kid.tag === 'img' && look?.piles === 'column') { close(); high += its?.keeps ?? 0; continue; }
       if (kid.tag === 'img') { line = Math.max(line, its?.keeps ?? 0); run += its && its.end > its.x && its.keeps !== null ? its.end - its.x : 0; continue; }
       if (its?.inline ?? true) { high += one.high; run += one.run; if (one.run) line = Math.max(line, one.line); }
       else if (its!.cell) side = Math.max(side, one.high);

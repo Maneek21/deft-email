@@ -9,7 +9,7 @@ import type { DraftRow } from './drafts.ts';
 import { tellDraft } from './drafts.ts';
 import { wayOf } from '../mailboxes/way.ts';
 import { copyInSent } from './ours.ts';
-import { LIES_IN_SENT, NOT_TO_WHOM, outgoingRow, tellOutgoing, type OutgoingRow } from './outgoing.ts';
+import { ASK_THEM, LIES_IN_SENT, NOT_TO_WHOM, outgoingRow, tellOutgoing, type OutgoingRow } from './outgoing.ts';
 
 const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 /** The copy of the provider can come late. After the last look the person is on their own. */
@@ -85,7 +85,7 @@ export function itWent(deps: Pick<Deps, 'store' | 'events'>, id: string, ref: st
     const row = outgoingRow(deps, id);
     if (!row || row.closed_at !== null || !(row.state === 'unsure' || row.hold === 'restored')) return false;
     const heard = row.state === 'unsure' && !db.prepare('SELECT 1 FROM unheard WHERE outgoing = ?').get(id), count = db.prepare('SELECT count(*) FROM outgoing_people WHERE outgoing = ?').pluck().get(id) as number;
-    if (!heard && count > 1) { db.prepare("UPDATE outgoing SET copy = 'filed', copy_ref = ?, text = ?, fix = 'Ask them if it matters. Then say that it was sent.' WHERE id = ?").run(ref, NOT_TO_WHOM, id); return true; }
+    if (!heard && count > 1) { db.prepare("UPDATE outgoing SET copy = 'filed', copy_ref = ?, text = ?, fix = ? WHERE id = ?").run(ref, NOT_TO_WHOM, ASK_THEM, id); return true; }
     db.prepare("UPDATE outgoing_people SET state = 'accepted', text = NULL WHERE outgoing = ? AND state <> 'refused'").run(id);
     const no = db.prepare("SELECT 1 FROM outgoing_people WHERE outgoing = ? AND state = 'refused'").get(id);
     db.prepare("UPDATE outgoing SET state = ?, hold = NULL, settled_at = coalesce(settled_at, ?), copy = 'filed', copy_ref = ?, text = NULL, fix = NULL WHERE id = ?").run(no ? 'partly' : 'accepted', now(), ref, id);

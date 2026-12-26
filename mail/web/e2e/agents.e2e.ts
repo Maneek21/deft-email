@@ -277,6 +277,15 @@ test('under a subject without end the words can still be reached, and the tools 
   await expect(send).toBeInViewport();
   // Neither the head nor the tools lie over the words.
   await editor.click({ position: { x: 5, y: 5 } });
+  // What stops the mail is seen, wherever in it the person is.
+  await turn(page, 'agentChanges', 'proof', { html: '<div>Friday does not work at all.</div>' });
+  await composer(page).evaluate((el) => { el.scrollTop = 0; });
+  await page.clock.runFor(60_000);
+  await press(page);
+  await expect(stop(page)).toContainText('has changed this draft since you opened it');
+  await expect(stop(page)).toBeInViewport({ ratio: 1 });
+  expect(await composer(page).evaluate((el) => { const foot = el.querySelector('.composer-foot')!.getBoundingClientRect(), stop = el.querySelector('.stop')!.getBoundingClientRect(); return stop.bottom <= foot.top + 1; })).toBe(true);
+  await editor.click({ position: { x: 5, y: 5 } });
   await page.keyboard.type('Mine. ');
   await expect(editor).toContainText('Mine. ');
 });
