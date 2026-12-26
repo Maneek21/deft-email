@@ -90,7 +90,7 @@ function fresh(d: Drafts, one: Writing, mayHaveGone: string | null, from?: strin
   const going = { body: one.draft ? bodyOf(one.draft) : one.body, revision: 0, at: one.unsaved && one.draft ? 0 : one.at };
   // The first revision is the same on every server, whichever backup it came from.
   const before = one.draft && (one.server === from ? one.draft.revision : Math.min(one.draft.revision, 1));
-  return { ...one, id: key, key, asked: true, draft: null, before: before ?? undefined, going, unsaved: true, by: one.unsaved ? one.by : undefined, server: d.host.server(), mayHaveGone };
+  return { ...one, id: key, key, asked: true, draft: null, author: one.draft?.writtenBy ?? one.author, before: before ?? undefined, going, unsaved: true, by: one.unsaved ? one.by : undefined, server: d.host.server(), mayHaveGone };
 }
 function anew(d: Drafts, one: Writing, mayHaveGone: string | null, from?: string | null): string {
   const now = fresh(d, one, mayHaveGone, from);

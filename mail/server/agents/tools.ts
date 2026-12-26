@@ -9,16 +9,17 @@ import type { Address, Draft } from '../../shared/types.ts';
 import type { AgentRight } from '../auth/access.ts';
 import { readAddresses } from '../content/addresses.ts';
 import { decodeBytes } from '../content/charset.ts';
-import { seenWordsApart, typeOf } from '../content/index.ts';
+import { withoutTurns } from '../content/ends.ts';
+import { seenWordsApart, typeOf, withoutSigns } from '../content/index.ts';
 import { escapeHtml } from '../content/tree.ts';
 import { Refusal, type Deps } from '../http.ts';
 import { asked as tellDevices } from '../push/index.ts';
 import { askToSend } from '../send/index.ts';
 import { draftRow, putFile } from '../send/drafts.ts';
 import { mailboxOf } from '../store/names.ts';
-import { found, FoundShape, listed, ListedShape, More, named, OneThread, piece, ROOM, time, wholeOf, words, type Agent, FileShape } from './give.ts';
+import { found, FoundShape, listed, ListedShape, More, named, OneThread, piece, pointOf, ROOM, time, wholeOf, words, type Agent, FileShape } from './give.ts';
 import { MAIL, STRANGERS } from './guide.ts';
-import { looked, wrote } from './log.ts';
+import { looked, tried, wrote } from './log.ts';
 import type { Route } from './mcp.ts';
 
 type Call = { deps: Deps; who: Agent; route: Route };
@@ -46,16 +47,39 @@ async function okay(answer: Response): Promise<never> {
 // ── Drafts ──────────────────────────────────────────────────────
 const Mail = z.string().max(700).describe('"Ana Reed <ana@northwind.example>", or the address alone.');
 const Who = z.array(Mail).max(100);
-const people = (all: string[] | undefined): Address[] | undefined => all?.map((one) => { const [address, more] = readAddresses(one); if (!address?.email.includes('@') || more) throw wrong(`"${one.slice(0, 100)}" is not one mail address.`); return address; });
+/**
+ * What an assistant writes for a person to send, without what they would not see before they do: signs without a shape (`withoutSigns`, as for mail), and marks that turn letters around. `left`: what was taken out, in words for the assistant. `where`: "the text".
+ */
+function plainly(raw: string, where: string, left: string[]): string {
+  const text = withoutTurns(withoutSigns(raw)).replace(/[\0-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, ''), n = [...raw].length - [...text].length;
+  if (n) left.push(`${n} ${n === 1 ? 'sign' : 'signs'} in ${where} that nobody sees.`);
+  return text;
+}
+const people = (all: string[] | undefined, left: string[]): Address[] | undefined => all?.map((one) => {
+  const [address, more] = readAddresses(plainly(one, 'the people', left));
+  if (!address?.email.includes('@') || more) throw wrong(`"${one.slice(0, 100)}" is not one mail address.`);
+  // "ana@northwind.example" <somebody@else.example>: whoever reads it reads the wrong one.
+  if (!/\S@\S/.test(address.name.normalize('NFKC')) || address.name.toLowerCase() === address.email.toLowerCase()) return address;
+  left.push(`The name beside ${address.email}, because it looks like another address.`);
+  return { ...address, name: '' };
+});
+/** So many empty lines stand in a row. What comes far below them a person can miss. */
+const EMPTY = 5;
+function textFrom(raw: string, left: string[]): string {
+  let empty = 0, n = 0;
+  const lines = plainly(raw.replace(/\r\n?|[\u2028\u2029]/g, '\n'), 'the text', left).trimEnd().split('\n').filter((line) => { empty = /[^\s\u2800]/.test(line) ? 0 : empty + 1; if (empty <= EMPTY) return true; n++; return false; });
+  if (n) left.push(`${n} empty ${n === 1 ? 'line' : 'lines'}: more than ${EMPTY} in a row push the rest out of sight.`);
+  return lines.join('\n');
+}
 /** As the editor of the page writes it: each line stands by itself. */
-const htmlOf = (text: string): string => text.replace(/\r\n?/g, '\n').trimEnd().split('\n').map((line) => `<div>${escapeHtml(line) || '<br>'}</div>`).join('').toWellFormed();
+const htmlOf = (text: string): string => text.split('\n').map((line) => `<div>${escapeHtml(line) || '<br>'}</div>`).join('').toWellFormed();
 const DraftShape = z.object({
   draft: z.string(), revision: z.number().int().describe('Give it back when you change the draft.'), mailbox: z.string(), thread: z.string().nullable(), from: z.string(), text: z.string().describe('What is written, without the signature and the quoted mail. Those come by themselves.'),
-  changed_by_person: z.boolean().describe('True: it is theirs now, and you can not change it any more.'), asked_to_send: z.boolean(), saved_at: z.string(),
+  changed_by_person: z.boolean().describe('True: it is theirs now, and you can not change it any more.'), asked_to_send: z.boolean().describe('Every change of yours takes the question back.'), saved_at: z.string(), left_out: z.array(z.string()).describe('What was taken out of what you have just written, because the person would not see it.'),
   [MAIL]: z.object({ subject: z.string(), to: z.array(z.string()), cc: z.array(z.string()), bcc: z.array(z.string()), files: z.array(FileShape) }).describe('In an answer this comes from the mail that is answered.'),
 });
-const draftFor = async (draft: Draft): Promise<z.input<typeof DraftShape>> => ({
-  draft: draft.id, revision: draft.revision, mailbox: draft.mailbox, thread: draft.thread, from: draft.from, text: draft.html ? (await seenWordsApart(draft.html)).text : '', changed_by_person: draft.edited, asked_to_send: draft.askedToSend !== null, saved_at: time(draft.savedAt),
+const draftFor = async (draft: Draft, left: string[] = []): Promise<z.input<typeof DraftShape>> => ({
+  draft: draft.id, revision: draft.revision, mailbox: draft.mailbox, thread: draft.thread, from: draft.from, text: draft.html ? (await seenWordsApart(draft.html)).text : '', changed_by_person: draft.edited, asked_to_send: draft.askedToSend !== null, saved_at: time(draft.savedAt), left_out: left,
   [MAIL]: { subject: words(draft.subject), to: draft.to.map(named), cc: draft.cc.map(named), bcc: draft.bcc.map(named), files: draft.files.map(({ id, name, type, size }) => ({ file: id, name: words(name), type, size })) },
 } as z.input<typeof DraftShape>);
 const own = ({ deps, who }: Call, id: string) => { deps.access.must(who, 'read', { draft: id }); return draftRow(deps, id)!; };
@@ -123,8 +147,10 @@ export const TOOLS: Tool[] = [
     description: `The mails of one thread as plain text, the newest first: who wrote, when, what a person sees of it, and its files. "new" marks what came since you last read it. Reading does not mark anything as read for the person. A long thread comes in parts: go on with "more". ${STRANGERS}`,
     given: z.object({ thread: z.string().max(200), cursor: Cursor }), gives: OneThread,
     async run(call, { thread: id, cursor }) {
-      const thread = await ask(call, 'thread', { params: { id } }), last = looked(call.deps, call.who, 'read', { thread: thread.id, of: String(thread.version) });
-      return wholeOf(call.deps, call.who, thread, cursor, () => last);
+      const thread = await ask(call, 'thread', { params: { id } }), point = pointOf(cursor), version = point ? Math.min(point.version, thread.version) : thread.version;
+      // What came between two parts was given in none of them, so what is written down is the version of the first. A later one that was read whole meanwhile stays.
+      const last = Number(looked(call.deps, call.who, 'read', { thread: thread.id, of: (before) => String(point ? Math.max(version, Number(before ?? 0)) : version) }) ?? 0);
+      return wholeOf(call.deps, call.who, thread, point, point?.before ?? last, version);
     },
   }),
   tool({
@@ -160,6 +186,8 @@ export const TOOLS: Tool[] = [
       };
       const done = await ask(call, 'act', { in: { id: key, threads: threads.map(({ thread, version }) => ({ id: thread, seen: version })), ...what() } }), { db } = call.deps.store;
       if (!db.prepare('SELECT 1 FROM agent_log WHERE agent = ? AND what = ?').get(call.who.agent, `${DID[does]} ${key}`)) for (const one of done.threads) if (one.ok) wrote(call.deps, call.who, DID[does], { thread: one.id, of: key });
+      // Some of them stay as they are: because they are not there for this agent, or because it could not be done.
+      for (const why of new Set(done.threads.flatMap((one) => (one.ok ? [] : [call.deps.access.may(call.who, 'sort', { thread: one.id }) ? 'stays' as const : 'closed' as const])))) tried(call.deps, call.who, 'file_threads', why);
       return filed(done);
     },
   }),
@@ -175,38 +203,39 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: 'write_draft', title: 'Write a draft', needs: 'draft', hints: { ...WRITES, idempotentHint: true },
-    description: 'Writes a draft: a new mail, an answer to a mail, or one that passes a mail on. Nobody gets it before the person has read it and pressed Send. For an answer name the "mail" and leave out the people and the subject: they are filled in, and so are the signature and the quoted mail. Make a new key for each draft. The same key again gives the draft as it stands now, also with what the person has changed since. Write in the language of the mail, and only what you know.',
+    description: 'Writes a draft: a new mail, an answer to a mail, or one that passes a mail on. Nobody gets it before the person has read it and pressed Send. For an answer name the "mail" and leave out the people and the subject: they are filled in, and so are the signature and the quoted mail. An answer keeps the subject of its thread. Make a new key for each draft. The same key again gives the draft as it stands now, also with what the person has changed since. Write in the language of the mail, and only what you know.',
     given: z.object({ key: z.uuid(), kind: z.enum(['new', 'reply', 'reply_all', 'forward']), mailbox: z.string().max(200), mail: z.string().max(200).optional().describe('The mail that is answered or passed on. Needs the right to read.'), text: z.string().max(200_000).describe('Plain text. An empty line makes a paragraph.'), to: Who.optional(), cc: Who.optional(), bcc: Who.optional(), subject: z.string().max(2000).optional() }),
     gives: DraftShape,
     async run(call, { key, kind, mailbox, mail, text, subject, ...given }) {
       if (kind !== 'new' && !mail) throw wrong(`"${kind}" needs the "mail" that it is about.`);
       if (kind === 'new' && mail) throw wrong('A new mail answers none.', 'Leave out "mail", or choose "reply".');
-      const { db } = call.deps.store, { access } = call.deps, thread = mail && access.may(call.who, 'read', { message: mail }) ? call.deps.store.mail(mailboxOf(mail)).message(mail)?.thread : undefined, known = db.prepare('SELECT 1 FROM drafts WHERE person = ? AND key = ?').get(call.who.person.id, key) !== undefined;
-      // The page shows one answer in a thread. A second one would stand in front of what the person has begun.
-      const there = known || !thread ? undefined : db.prepare('SELECT agent, id FROM drafts WHERE thread = ? AND person = ? AND sent_at IS NULL').get(thread, call.who.person.id) as { agent: string | null; id: string } | undefined;
-      if (there) throw new Refusal(409, 'has-draft', there.agent === call.who.agent ? `You have a draft in this thread already: ${there.id}.` : 'There is an answer in this thread already that is not yours.', there.agent === call.who.agent ? 'Change that one.' : 'Leave it to the person, and tell them what you would have written.');
-      const draft = await ask(call, 'newDraft', { in: { key, mode: kind === 'reply_all' ? 'all' : kind, mailbox, ...(mail ? { answers: mail } : {}), html: htmlOf(text), ...lines(given), ...(subject === undefined ? {} : { subject }) } });
-      if (!known) wrote(call.deps, call.who, 'draft', { mailbox: draft.mailbox, thread: draft.thread, of: draft.id });
-      return draftFor(draft);
+      if (subject !== undefined && isAnswer(kind)) throw keepsSubject();
+      const left: string[] = [], known = call.deps.store.db.prepare('SELECT 1 FROM drafts WHERE person = ? AND key = ?').get(call.who.person.id, key) !== undefined;
+      const draft = await ask(call, 'newDraft', { in: { key, mode: kind === 'reply_all' ? 'all' : kind, mailbox, ...(mail ? { answers: mail } : {}), html: htmlOf(textFrom(text, left)), ...lines(given, left), ...(subject === undefined ? {} : { subject: plainly(subject, 'the subject', left) }) } });
+      // A key that is known gives its draft as it is, and nothing of this was written.
+      if (known) return draftFor(draft);
+      wrote(call.deps, call.who, 'draft', { mailbox: draft.mailbox, thread: draft.thread, of: draft.id });
+      return draftFor(draft, left);
     },
   }),
   tool({
     name: 'change_draft', title: 'Change a draft', needs: 'draft', hints: WRITES,
-    description: 'Changes a draft that you wrote. Give only what changes. "text" takes the place of the whole text. It can not change a draft of the person, or one of yours that the person has touched: then write a new one, or leave it to them.',
+    description: 'Changes a draft that you wrote. Give only what changes. "text" takes the place of the whole text. A question to send it is taken back by this: ask again when it is ready. An answer keeps the subject of its thread. It can not change a draft of the person, or one of yours that the person has touched: then write a new one, or leave it to them.',
     given: z.object({ draft: z.string().max(200), revision: z.number().int(), text: z.string().max(200_000).optional(), to: Who.optional(), cc: Who.optional(), bcc: Who.optional(), subject: z.string().max(2000).optional(), take_out_files: z.array(z.string().max(200)).max(100).optional() }),
     gives: DraftShape,
     async run(call, { draft: id, revision, text, subject, take_out_files: out, ...given }) {
-      const row = own(call, id), files = (JSON.parse(row.body) as Partial<Draft>).files ?? [];
+      const row = own(call, id), { files = [], mode = 'new' } = JSON.parse(row.body) as Partial<Draft>, left: string[] = [];
+      if (subject !== undefined && isAnswer(mode)) throw keepsSubject();
       // A page keeps both when two have written. An assistant has only itself to ask.
       if (row.revision !== revision && row.edited === 0 && row.sent_at === null) throw new Refusal(409, 'newer-draft', `This draft is at revision ${row.revision} by now.`, 'Call "write_draft" with its key once more to see it, then change that.');
-      const { draft } = await ask(call, 'saveDraft', { params: { id }, in: { revision, ...(text === undefined ? {} : { html: htmlOf(text) }), ...lines(given), ...(subject === undefined ? {} : { subject }), ...(out?.length ? { files: files.filter((one) => !out.includes(one.id)) } : {}) } });
+      const { draft } = await ask(call, 'saveDraft', { params: { id }, in: { revision, ...(text === undefined ? {} : { html: htmlOf(textFrom(text, left)) }), ...lines(given, left), ...(subject === undefined ? {} : { subject: plainly(subject, 'the subject', left) }), ...(out?.length ? { files: files.filter((one) => !out.includes(one.id)) } : {}) } });
       wrote(call.deps, call.who, 'change-draft', { mailbox: draft.mailbox, thread: draft.thread, of: draft.id });
-      return draftFor(draft);
+      return draftFor(draft, left);
     },
   }),
   tool({
     name: 'add_file', title: 'Add a file to a draft', needs: 'draft', hints: WRITES,
-    description: 'Puts a file into a draft that you wrote: words of yours as "text", other bytes as "base64", or a file of another mail with "mail" and "file" (needs the right to read). Large files belong into the hands of the person.',
+    description: 'Puts a file into a draft that you wrote: words of yours as "text", other bytes as "base64", or a file of another mail with "mail" and "file" (needs the right to read). A question to send the draft is taken back by this: ask again when it is ready. Large files belong into the hands of the person.',
     given: z.object({ draft: z.string().max(200), name: z.string().max(200).optional().describe('With its ending: notes.txt'), text: z.string().max(3_000_000).optional(), base64: z.string().max(4_500_000).optional(), mail: z.string().max(200).optional(), file: z.string().max(200).optional() }),
     gives: DraftShape,
     async run(call, { draft: id, name, text, base64, mail, file }) {
@@ -215,13 +244,17 @@ export const TOOLS: Tool[] = [
       guard();
       if ([text, base64, mail].filter((one) => one !== undefined).length !== 1 || (mail !== undefined) !== (file !== undefined)) throw wrong('Give one of these: "text", "base64", or "mail" and "file".');
       if (mail === undefined && !name) throw wrong('The file needs a "name", with its ending.');
-      if (base64 !== undefined && !/^[A-Za-z0-9+/]*={0,2}$/.test(base64.replace(/\s/g, ''))) throw wrong('This is not base64.');
-      const from = mail !== undefined && file !== undefined ? await fileOf(call, mail, file) : null, bytes = from ? await from.bytes() : text !== undefined ? new TextEncoder().encode(text) : new Uint8Array(Buffer.from(base64!, 'base64')), title = name ?? from!.one.name;
+      const packed = base64?.replace(/\s/g, ''), left: string[] = [];
+      if (packed !== undefined && !/^[A-Za-z0-9+/]*={0,2}$/.test(packed)) throw wrong('This is not base64.');
+      const own_ = packed === undefined ? null : Buffer.from(packed, 'base64');
+      // Read back it says the same. One that was cut off does not, and the file would be broken.
+      if (own_ && own_.toString('base64') !== packed) throw wrong('This base64 is not whole: its end is missing.', 'Send all of it, with the "=" at its end.');
+      const from = mail !== undefined && file !== undefined ? await fileOf(call, mail, file) : null, bytes = from ? await from.bytes() : text !== undefined ? new TextEncoder().encode(text) : new Uint8Array(own_!), title = plainly(name ?? from!.one.name, 'the name of the file', left);
       guard();
       await putFile(deps, who, id, { name: title, type: from?.one.type ?? typeOf(title, '', bytes), bytes });
       const row = own(call, id);
       wrote(deps, who, 'add-file', { mailbox: row.mailbox, thread: row.thread, of: id });
-      return again(call, id);
+      return again(call, id, left);
     },
   }),
   tool({
@@ -251,9 +284,12 @@ export const TOOLS: Tool[] = [
   }),
 ];
 /** The lines of people that were given. One that was not given stays as it is. */
-const lines = (given: { to?: string[] | undefined; cc?: string[] | undefined; bcc?: string[] | undefined }) => Object.fromEntries((['to', 'cc', 'bcc'] as const).flatMap((line) => (given[line] === undefined ? [] : [[line, people(given[line])]])));
+const lines = (given: { to?: string[] | undefined; cc?: string[] | undefined; bcc?: string[] | undefined }, left: string[]) => Object.fromEntries((['to', 'cc', 'bcc'] as const).flatMap((line) => (given[line] === undefined ? [] : [[line, people(given[line], left)]])));
 /** The draft as it stands now, by the key it was begun with. */
-const again = async (call: Call, id: string) => { const row = own(call, id); return draftFor(await ask(call, 'newDraft', { in: { key: row.key, mode: 'new', mailbox: row.mailbox } })); };
+const again = async (call: Call, id: string, left: string[]) => { const row = own(call, id); return draftFor(await ask(call, 'newDraft', { in: { key: row.key, mode: 'new', mailbox: row.mailbox } }), left); };
+/** The page does not show the subject of an answer, because it is the one of the thread. So an answer has no other one. */
+const isAnswer = (kind: string): boolean => kind === 'reply' || kind === 'reply_all' || kind === 'all';
+const keepsSubject = () => wrong('An answer keeps the subject of its thread, so it takes no other one.', 'Leave out "subject".');
 export const toolsFor = (may: AgentRight[]): Tool[] => TOOLS.filter(({ needs }) => needs === null || may.includes(needs));
 
 /** So many calls a minute are taken from one key. */
@@ -265,27 +301,40 @@ function count({ store }: Deps, agent: string): void {
   if (!one || at - one.from >= CALLS.ms || at < one.from) all.set(agent, { from: at, n: 1 }); else if (++one.n > CALLS.most) throw new Refusal(429, 'slow-down', 'These are too many calls for one minute.', 'Go on in a minute, and ask for more at once: "list_threads" takes a limit.');
 }
 
-/** Does what one tool does. Whatever is refused comes back as an answer with words, so that the assistant can go on or tell its person. `held`: why nothing can be done for this person now, while the key itself is right. */
-/** What agents do to the drafts of one person goes one after the other. A look at what is there, and what is written after it, are two steps, and Deft may be asked between them. */
+/**
+ * What goes one after the other, by its name: what agents do to the drafts of one person, because a look at what is there and what is written after it are two steps, and Deft may be asked between them. And what one key reads: mail is looked through at one place for the whole server, so an assistant that reads without end holds up nobody but itself.
+ */
 const turns = new WeakMap<object, Map<string, Promise<unknown>>>();
-async function inTurn<T>({ store }: Pick<Deps, 'store'>, person: string, work: () => Promise<T>): Promise<T> {
-  const all = turns.get(store) ?? new Map<string, Promise<unknown>>(), done = (all.get(person) ?? Promise.resolve()).then(work, work);
-  turns.set(store, all); all.set(person, done);
-  try { return await done; } finally { if (all.get(person) === done) all.delete(person); }
+async function inTurn<T>({ store }: Pick<Deps, 'store'>, name: string, work: () => Promise<T>): Promise<T> {
+  const all = turns.get(store) ?? new Map<string, Promise<unknown>>(), done = (all.get(name) ?? Promise.resolve()).then(work, work);
+  turns.set(store, all); all.set(name, done);
+  try { return await done; } finally { if (all.get(name) === done) all.delete(name); }
 }
+/** Why a "no" is one that the person hears of: the agent wanted something that is not for it. A call that was only put wrongly is none. */
+const whyNot = ({ status, code }: Refusal): 'right' | 'closed' | 'theirs' | null => (code === 'person-has-it' ? 'theirs' : status === 403 ? 'right' : status === 404 ? 'closed' : null);
+/** A tool that is there and that this key has no right to. It counts like any other call. */
+export function notForIt(deps: Deps, who: Agent, name: string): void { if (!TOOLS.some((one) => one.name === name)) return; count(deps, who.agent); tried(deps, who, name, 'right'); }
+/** Does what one tool does. Whatever is refused comes back as an answer with words, so that the assistant can go on or tell its person. `held`: why nothing can be done for this person now, while the key itself is right. */
 export async function doTool(deps: Deps, who: Agent | null, held: Refusal | null, route: Route, name: string, raw: unknown): Promise<object> {
   try {
     if (!who) throw held!;
     count(deps, who.agent);
     const one = TOOLS.find((other) => other.name === name)!, given = one.given.safeParse(raw);
     if (!given.success) throw wrong(`This was not understood: ${given.error.issues.slice(0, 5).map((issue) => `${issue.path.join('.') || 'all of it'}: ${issue.message}`).join('; ')}.`);
-    const open = () => JSON.stringify((['read', 'sort', 'reply'] as const).map((right) => deps.access.mailboxes(who, right))), before = open(), run = () => one.run({ deps, who, route }, given.data as never), value = await (one.needs === 'draft' && !one.hints.readOnlyHint ? inTurn(deps, who.person.id, run) : run());
-    // Reading takes a moment. Whoever has lost a mailbox, or the key, meanwhile gets nothing of it.
-    deps.auth.still(who);
-    if (open() !== before) throw new Refusal(409, 'changed-since', 'What this key may open has changed just now.', 'Ask for "mailboxes", and then once more.');
+    const open = () => JSON.stringify((['read', 'sort', 'reply'] as const).map((right) => deps.access.mailboxes(who, right)));
+    const run = async () => {
+      const before = open(), value = await one.run({ deps, who, route }, given.data as never);
+      // Reading takes a moment. Whoever has lost a mailbox, or the key, meanwhile gets nothing of it.
+      deps.auth.still(who);
+      if (open() !== before) throw new Refusal(409, 'changed-since', 'What this key may open has changed just now.', 'Ask for "mailboxes", and then once more.');
+      return value;
+    };
+    const value = await (one.needs === 'read' ? inTurn(deps, `reads ${who.agent}`, run) : one.needs === 'draft' && !one.hints.readOnlyHint ? inTurn(deps, who.person.id, run) : run());
     return { content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value };
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;
+    const why = whyNot(error);
+    if (who && why) tried(deps, who, name, why);
     return { content: [{ type: 'text', text: [error.text, error.fix].filter(Boolean).join(' ') }], isError: true };
   }
 }

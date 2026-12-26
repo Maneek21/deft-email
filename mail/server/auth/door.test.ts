@@ -76,6 +76,9 @@ describe('a code that does not count', () => {
     for (const door of [first, 'x', 'é', 'A'.repeat(100_000).slice(0, 4000), `${code()}A`, code().toLowerCase()]) expect(await words(encodeURIComponent(door)), door.slice(0, 50)).toBe(wrong);
     one.clock.ahead += 61_000;
     expect(await words(code())).toBe(wrong);
+    // A clock that is set back does not make it count for longer.
+    one.clock.ahead -= 2 * HOUR;
+    expect(await words(code())).toBe(wrong);
     expect(one.deft.calls.filter((call) => call.what === 'token')).toEqual([]);
   });
   test('it runs out also while the person is in Deft', async () => {

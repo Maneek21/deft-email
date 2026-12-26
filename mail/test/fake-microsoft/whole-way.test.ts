@@ -1,10 +1,12 @@
 /** One whole way with a mailbox at Microsoft: connected, filled, read, starred, moved, archived, answered, sent with a large file, searched, signed out at Microsoft and in again. And what may go wrong on it. */
 import { fork } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { hurry } from '../../server/providers/graph/test/world.ts';
 import { QUIET } from '../../server/send/copies.ts';
 import { GRACE } from '../../server/send/dispatch.ts';
+import { NOT_TO_WHOM } from '../../server/send/outgoing.ts';
 import { PAUSE } from '../../server/sync/keep.ts';
 import { rig, until, type Page, type Rig } from '../help/server.ts';
 import type { Birth } from './child.ts';
@@ -34,7 +36,7 @@ const by = async (where: string, subject: string) => (await list(where)).find((r
 const act = async (where: string, subject: string, what: object) => { const row = (await by(where, subject))!; expect(row, `${subject} in ${where}`).toBeDefined(); await ask('act', { in: { id: crypto.randomUUID(), threads: [{ id: row.id, seen: row.version }], ...what } }); return row.id; };
 const there = (subject: string) => box.mails().find((mail) => mail.subject === subject)!;
 const live = (id: string) => until(() => one.store.mailbox(id)!.health.state === 'live' && one.store.mail(id).state<{ over: boolean }>('fill')?.over, 'it did not fill');
-const send = async (id: string, draft: { id: string; revision: number }) => { await ask('send', { params: { id: draft.id }, in: { revision: draft.revision, key: crypto.randomUUID() } }); one.clock.ahead += MINUTE; one.deps.inside.emit('outgoing', id); };
+const send = async (id: string, draft: { id: string; revision: number }, more: object = {}) => { await ask('send', { params: { id: draft.id }, in: { revision: draft.revision, key: crypto.randomUUID(), ...more } }); one.clock.ahead += MINUTE; one.deps.inside.emit('outgoing', id); };
 const newDraft = (id: string, more: object) => ask('newDraft', { in: { mode: 'new', mailbox: id, key: crypto.randomUUID(), to: [{ name: '', email: INES }], html: '<p>Hello</p>', ...more } });
 const draftNow = async (id: string) => (await ask('drafts')).drafts.find((one: { id: string }) => one.id === id);
 const state = () => one.store.db.prepare('SELECT state FROM outgoing ORDER BY made_at DESC').pluck().get();
@@ -129,8 +131,8 @@ test('a folder that gets another name in Outlook has it here with the next look'
 // Microsoft does what it is asked, and the server never hears of it.
 const STEPS = [['the mail is put into Drafts', /POST .*\/messages$/], ['it is made ready to go', /PATCH .*\/messages\//], ['it is told to go', /POST .*\/send$/]] as const;
 const held = (on: RegExp) => new Promise<void>((then) => { microsoft.behaviour.hold = { on, then }; });
-/** The first look in Sent can fall together with the start of the mailbox. Then it is looked for again five minutes later. */
-const lookAgain = async (id: string) => { await live(id); await new Promise((done) => setTimeout(done, 200)); one.clock.ahead += 6 * MINUTE; one.deps.inside.emit('check', id); };
+/** The first look in Sent can fall together with the start of the mailbox. Then it is looked for again five minutes later. And what is tried again by itself waits for some seconds of the real clock, which the jump does not shorten. */
+const lookAgain = async (id: string) => { await live(id); await new Promise((done) => setTimeout(done, 200)); one.clock.ahead += 6 * MINUTE; one.deps.inside.emit('check', id); one.deps.inside.emit('outgoing', id); };
 
 test.each(STEPS)('the server is stopped while %s: the mail goes once, and the page says so', async (_, on) => {
   GRACE.ms = 50;
@@ -173,6 +175,53 @@ test.each(STEPS)('the server is killed while %s: it never goes twice, and what i
   expect(box.drafts()).toHaveLength(ready ? 1 : 0);
 });
 
+test('nobody knows whether it went, the person says that it did not and sends it again: it goes once, and nothing is left in Drafts', async () => {
+  const { id } = await signIn();
+  await live(id);
+  QUIET.ms = 60_000;
+  microsoft.behaviour.say.push({ status: 500, on: /messages\.send/ });
+  await send(id, await newDraft(id, { subject: 'Once' }));
+  await until(() => state() === 'unsure', 'it is not unsure');
+  expect(box.drafts()).toHaveLength(1);
+  const { draft } = await ask('settle', { params: { id: one.store.db.prepare('SELECT id FROM outgoing').pluck().get() as string }, in: { say: 'back-to-draft', key: crypto.randomUUID() } });
+  await send(id, draft, { sureItDidNotGo: true });
+  await until(() => box.went.length === 1 && state() === 'accepted', 'it did not go');
+  await until(() => box.drafts().length === 0, 'something is left in Drafts');
+});
+
+test('Microsoft wants a pause, and meanwhile the person sends the copy from Outlook: it does not go twice, and nobody says who of the two has it', async () => {
+  const { id } = await signIn();
+  await live(id);
+  QUIET.ms = 60_000;
+  microsoft.behaviour.say.push({ status: 429, headers: { 'Retry-After': '90' }, on: /messages\.send/ });
+  await send(id, await newDraft(id, { subject: 'Once', to: [{ name: '', email: INES }, { name: '', email: 'jonas@northwind.example' }] }));
+  await until(() => state() === 'queued' && box.drafts().length === 1, 'it does not wait');
+  await box.sendElsewhere(box.drafts()[0]!.id);
+  // The pause itself is over in some milliseconds here. Whoever asks before that waits as long once more.
+  await new Promise((done) => setTimeout(done, 200));
+  one.clock.ahead += 3 * MINUTE; one.deps.inside.emit('outgoing', id);
+  await until(() => state() === 'unsure', 'it is not unsure');
+  await lookAgain(id);
+  await until(() => one.store.db.prepare('SELECT text FROM outgoing').pluck().get() === NOT_TO_WHOM, 'nobody says that it lies in Sent');
+  expect(box.went).toHaveLength(1);
+  expect(box.mails('sent')).toHaveLength(1);
+});
+
+test('the same with the answer to an invitation: pressed again it goes once, and nothing is left in Drafts', async () => {
+  box.deliver({ raw: Buffer.from(readFileSync(join(import.meta.dirname, '../../server/content/test/mails/invite-request.eml'), 'utf8').replaceAll('sam@b.example', EMAIL)) });
+  const { id } = await signIn();
+  await live(id);
+  QUIET.ms = 60_000;
+  const message = (await ask('thread', { params: { id: (await list('inbox'))[0]!.id } })).messages[0].id, answer = async () => { const out = await ask('answerInvite', { params: { id: message }, in: { key: crypto.randomUUID(), answer: 'yes' } }); one.clock.ahead += MINUTE; one.deps.inside.emit('outgoing', id); return out; };
+  microsoft.behaviour.say.push({ status: 500, on: /messages\.send/ });
+  const first = await answer();
+  await until(() => state() === 'unsure', 'it is not unsure');
+  expect(box.drafts()).toHaveLength(1);
+  await ask('settle', { params: { id: first.id }, in: { say: 'back-to-draft', key: crypto.randomUUID() } });
+  await answer();
+  await until(() => box.went.length === 1 && state() === 'accepted', 'it did not go');
+  await until(() => box.drafts().length === 0, 'something is left in Drafts');
+});
 test('Microsoft answers with 5xx for ten minutes: nothing is lost, nothing is said to be gone, and it goes on by itself', async () => {
   for (let i = 0; i < 30; i++) box.deliver({ subject: `Letter ${i}`, at: Date.now() - (i + 1) * MINUTE });
   const { id } = await signIn();

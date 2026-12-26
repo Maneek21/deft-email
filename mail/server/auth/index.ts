@@ -34,8 +34,8 @@ type PersonRow = Person & { deftPerson: string; workspaceName: string; picture: 
 export type SignedThing = ({ message: string } | { draft: string }) & { part: string } | { /** The picture of a person, by its name in faces.ts. */ face: string };
 
 export type Auth = {
-  /** Used by http.ts: who sends this request, and is it still allowed. */
-  who(request: Request, route: keyof Api, params: Record<string, string>): Promise<Who | null>;
+  /** Used by http.ts: who sends this request, and is it still allowed. `ours`: `/mcp` asks this for an agent. Without it the key of an agent is no key at all: what it does past `/mcp` would be counted, marked and written down by nobody. */
+  who(request: Request, route: keyof Api, params: Record<string, string>, ours?: boolean): Promise<Who | null>;
   /**
    * May the server do this for this person now? Asks Deft when the last yes is older than five minutes, and always before a send. Throws a refusal with words for a person.
    * Work in the background calls it with 'work' before each round, and again when a round takes longer than five minutes.
@@ -63,7 +63,7 @@ export type Auth = {
   /** Calls one tool of Deft for a person. Throws DeftSaysNo or DeftAway. `needs-files` and `needs-events` mean that the person must be asked for one more permission. */
   call(person: string, tool: Tool, args: Record<string, unknown>, /** Runs when everything else is done and the question leaves next, again before a second try. It may throw. */ last?: () => void): Promise<unknown>;
   has(person: string, kind: GrantKind): boolean;
-  upload(prepared: { upload_url: string; headers: Record<string, string> }, bytes: Uint8Array<ArrayBuffer>): Promise<void>;
+  upload(prepared: { upload_url: string; headers: Record<string, string> }, bytes: Uint8Array<ArrayBuffer>, last?: () => void): Promise<void>;
   /** The first half of a sign-in anywhere: keeps `data` for ten minutes and gives the `state` to send along. */
   begin(it: { purpose: string; browser: string; person: string | null; data: unknown }): string;
   /** The second half: works once, for the same purpose and the same browser. */
@@ -91,8 +91,10 @@ const READS = new Set<keyof Api>(['threadsById', 'addresses']);
 
 export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'config' | 'store' | 'access' | 'inside' | 'log'>): Auth & Inner {
   const { db, vault, now } = store;
-  const deft = createDeft(config, now);
-  const redirect = `${config.url}/signed-in`, faces = createFaces({ config, store });
+  /** How this server is known to Deft, once somebody has begun to sign in. */
+  const clientNow = () => JSON.parse(store.meta('deft client') ?? 'null') as { api: string; redirect: string; id: string } | null;
+  const deft = createDeft(config, now, () => clientNow()?.api ?? null);
+  const redirect = `${config.url}/signed-in`, faces = createFaces({ config, store }, async () => (await deft.where()).goesBy);
 
   // ── The one workspace of this server ──────────────────────────
   // `OPENED` is beside it when somebody opened the address in the log for it. A workspace that only the setting named, or the first sign-in on one's own computer, opens nothing to others by itself.
@@ -105,9 +107,11 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
   const noHome = () => home() === null && !mayTake;
   /** The code in the address that stands in the log. Only what it is known by is here, and only in memory: each start makes another one. */
   let door: { mark: string; until: number } | null = null;
+  /** A clock that was set back does not make the hour longer. */
+  const counts = (one: typeof door) => one !== null && one.until > now() && one.until <= now() + HOUR;
   /** What a code is known by, while it counts. Wrong, used, run out or from an earlier start: nobody is told which. */
-  const markOf = (code: string) => { const mark = hash(code); if (!door || door.until <= now() || !timingSafeEqual(Buffer.from(mark), Buffer.from(door.mark))) throw closed(); return mark; };
-  const stillOpen = (mark: string) => door !== null && door.until > now() && door.mark === mark;
+  const markOf = (code: string) => { const mark = hash(code); if (!door || !counts(door) || !timingSafeEqual(Buffer.from(mark), Buffer.from(door.mark))) throw closed(); return mark; };
+  const stillOpen = (mark: string) => counts(door) && door!.mark === mark;
   /** The address that opens the server for the workspace of whoever signs in there. What stands behind # is sent to nobody: the page takes it out of the address and gives it to this server alone. */
   const makeDoor = (): string | null => {
     if (!noHome()) return null;
@@ -480,7 +484,7 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
 
   const auth: Auth & Inner = {
     check,
-    async who(request, name, params) {
+    async who(request, name, params, ours = false) {
       if (name === 'signed') {
         const { t, w: [kind, id], u } = readSigned(params.what ?? '');
         if (u <= now()) throw gone();
@@ -499,6 +503,8 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
       // What only an owner or admin may see is not shown on the role of yesterday.
       const need: Need = name !== 'server' && (route.method === 'GET' || READS.has(name)) ? 'read' : 'work';
       if (token.startsWith('ea_')) {
+        // Not looked up, so nobody can try out here which keys there are.
+        if (!ours) throw signIn();
         const who = byKey(token);
         await check(who.person.id, need);
         const now = still(who);
@@ -529,7 +535,7 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
       await check(person, 'work');
       const had = grantGet.get(person, kind)?.id;
       try {
-        const answer = await withToken(person, kind, (access) => { last?.(); return deft.call(access, tool, args); });
+        const answer = await withToken(person, kind, (access) => deft.call(access, tool, args, last));
         // Deft lists at most 200 people. Somebody found by their name is known from then on.
         if (tool === 'member_list') { const { workspace, workspaceName } = byId.get(person)!; for (const one of answer as Told[]) save({ id: workspace, name: workspaceName }, one, now()); }
         return answer;
@@ -543,7 +549,7 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
       }
     },
     has: (person, kind) => grantGet.get(person, kind) !== undefined,
-    upload: (prepared, bytes) => deft.upload(prepared, bytes),
+    upload: (prepared, bytes, last) => deft.upload(prepared, bytes, last),
     begin({ purpose, browser, person, data }) {
       const state = secret(), at = now();
       db.prepare('DELETE FROM begun WHERE until < ?').run(at);
@@ -571,8 +577,8 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
         if (alsoFor && who?.is !== 'person') throw signIn();
         // Once the server has its workspace, a code says nothing any more.
         const mark = code && !alsoFor && noHome() ? markOf(code) : null;
-        const known = store.meta('deft client'), { goesBy } = await deft.where();
-        let client = known ? JSON.parse(known) as { api: string; redirect: string; id: string } : null;
+        const { goesBy } = await deft.where();
+        let client = clientNow();
         if (!client || client.api !== goesBy || client.redirect !== redirect) {
           client = { api: goesBy, redirect, id: await deft.register(redirect) };
           store.setMeta('deft client', JSON.stringify(client));

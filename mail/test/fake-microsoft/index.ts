@@ -189,6 +189,8 @@ export async function startFakeMicrosoft(options: { now?: () => number; back?: s
     ownMessageIds: false as false | 'put' | 'sent',
     /** The lines of our own get lost, as people write of finished mail that is given as it is. */
     losesLines: false,
+    /** It never says that it has all of a large file. */
+    neverWhole: false,
     /** Of a change it tells only what has changed. */
     tellsLittle: false,
     /** So many come together at the most, whatever is asked for. */
@@ -200,7 +202,7 @@ export async function startFakeMicrosoft(options: { now?: () => number; back?: s
     /** Everything gets a 5xx. */
     away: false,
     /** Runs before a call is answered: so somebody can change the mailbox between two pages of a list. */
-    meanwhile: null as ((name: string, query: URLSearchParams) => void) | null,
+    meanwhile: null as ((name: string, query: URLSearchParams) => void | Promise<void>) | null,
     /** This call is done, and its answer never comes: the line stays open for as long as somebody waits. */
     hold: null as { on: RegExp; then(): void } | null,
     counts: true,
@@ -264,7 +266,7 @@ export async function startFakeMicrosoft(options: { now?: () => number; back?: s
     const { words, raw } = one, iso = (at: number) => new Date(at).toISOString().replace(/\.\d+Z$/, 'Z'), line = (name: string) => header(raw!, name);
     return {
       id: one.id, changeKey: `CQAAABYA${one.version}`, parentFolderId: one.folder, isRead: one.read, isDraft: one.draft, flag: { flagStatus: one.flag }, receivedDateTime: iso(one.received), createdDateTime: iso(one.created), lastModifiedDateTime: iso(one.modified), sentDateTime: iso(one.received), internetMessageId: one.messageId,
-      subject: words ? words.subject : line('Subject') ?? '', from: words ? words.from : people(line('From'))[0], toRecipients: words ? words.to : people(line('To')), ccRecipients: words ? words.cc : people(line('Cc')), bccRecipients: words?.bcc ?? [], replyTo: words?.replyTo ?? [], hasAttachments: words ? words.files.some((file) => !file.inline) : /content-disposition:\s*attachment/i.test(Buffer.from(raw!).toString('latin1')),
+      subject: words ? words.subject : line('Subject') ?? '', ...(words ? { body: words.body } : {}), from: words ? words.from : people(line('From'))[0], toRecipients: words ? words.to : people(line('To')), ccRecipients: words ? words.cc : people(line('Cc')), bccRecipients: words?.bcc ?? [], replyTo: words?.replyTo ?? [], hasAttachments: words ? words.files.some((file) => !file.inline) : /content-disposition:\s*attachment/i.test(Buffer.from(raw!).toString('latin1')),
       // Of our own mail there are no lines of its way.
       ...(raw && !one.draft && one.folder !== null ? { internetMessageHeaders: lines(raw) } : {}),
     };
@@ -360,7 +362,7 @@ export async function startFakeMicrosoft(options: { now?: () => number; back?: s
       case 'POST mailFolders': return { name: 'folders.create', run: () => makeIn(box.root) };
       case 'POST mailFolders/:id/childFolders': return { name: 'folders.create', run: () => makeIn(folderOf(box, id!)) };
       case 'PATCH mailFolders/:id': return { name: 'folders.update', run: () => { const one = box.folders.get(id!); if (!one) throw missing(); box.renameFolder(one.id, json().displayName); return ok(folderSaid(one)); } };
-      case 'POST mailFolders/:id/move': return { name: 'folders.move', run: () => { const one = box.folders.get(id!); if (!one) throw missing(); box.moveFolder(one.id, folderOf(box, json().destinationId)); return ok(folderSaid(one), 201); } };
+      case 'POST mailFolders/:id/move': return { name: 'folders.move', run: () => { const one = box.folders.get(id!), to = folderOf(box, json().destinationId); if (!one) throw missing(); if ([...box.folders.values()].some((it) => it.parent === to && it.id !== one.id && it.name === one.name)) throw new No(409, 'ErrorFolderExists', 'A folder with the specified name already exists.'); box.moveFolder(one.id, to); return ok(folderSaid(one), 201); } };
       case 'DELETE mailFolders/:id': return { name: 'folders.delete', run: () => { if (!box.folders.has(id!)) throw missing(); box.dropFolder(id!); return { status: 204 }; } };
       case 'GET mailFolders/:id/messages': return { name: 'messages.list', run: () => ok(list(asked, box.newest().filter((one) => one.folder === folderOf(box, id!)))) };
       case 'GET mailFolders/:id/messages/delta': return { name: 'messages.delta', run: () => ok(delta(asked, folderOf(box, id!))) };
@@ -393,6 +395,7 @@ export async function startFakeMicrosoft(options: { now?: () => number; back?: s
         try { fits(box, one); } catch (error) { box.destroy(one.id); throw error; }
         return ok(chosen(one, query), 201);
       } };
+      case 'GET messages/:id/attachments': return { name: 'attachments.list', run: () => ok({ value: (mail().words?.files ?? []).map(({ name }) => ({ id: randomUUID(), name })) }) };
       case 'POST messages/:id/attachments': return { name: 'attachments.create', run: () => { const one = draft(); one.words!.files.push(fileOf(json())); try { fits(box, one); } catch (error) { one.words!.files.pop(); throw error; } box.change(one, {}); return ok({ id: randomUUID() }, 201); } };
       case 'POST messages/:id/attachments/createUploadSession': return { name: 'attachments.session', run: () => {
         const one = draft(), { AttachmentItem: it } = json(), key = secret('upload');
@@ -417,7 +420,7 @@ export async function startFakeMicrosoft(options: { now?: () => number; back?: s
   const call = async (asked: Asked): Promise<Answer> => {
     try {
       const { name, run } = route(asked), at = now();
-      behaviour.meanwhile?.(name, asked.query);
+      await behaviour.meanwhile?.(name, asked.query);
       if (!/IdType="ImmutableId"/.test(String(asked.headers.prefer ?? '')) && name !== 'me') throw new Error(`${name} was asked without names that stay`);
       if (behaviour.away) throw new No(503, 'ServiceUnavailable', 'The service is not available.');
       if (!asked.box.hasMailbox && name !== 'me') throw new No(404, 'MailboxNotEnabledForRESTAPI', 'The mailbox is either inactive, soft-deleted, or is hosted on-premise.');
@@ -437,6 +440,7 @@ export async function startFakeMicrosoft(options: { now?: () => number; back?: s
     if (!range || Number(range[1]) !== have || Number(range[2]) !== have + body.length - 1 || Number(range[3]) !== one.size || body.length > REQUEST) return wrong(new No(416, 'ErrorInvalidRange', 'The specified byte range is invalid.'));
     one.got.push(body);
     if (have + body.length < one.size) return { status: 200, body: { ExpirationDateTime: '', nextExpectedRanges: [String(have + body.length)] } };
+    if (behaviour.neverWhole) return { status: 200, body: {} };
     uploads.delete(key);
     try { const mail = one.box.must(one.id); mail.words!.files.push({ ...one.file, bytes: Buffer.concat(one.got) }); one.box.change(mail, {}); } catch (error) { if (error instanceof No) return wrong(error); throw error; }
     return { status: 201, headers: { Location: `${at}/api/v2.0/Attachments('x')` } };

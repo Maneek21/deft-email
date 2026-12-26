@@ -71,12 +71,21 @@ test('one with a large file has its name only when all of it is there, and half 
   const error = await it.provider.saveDraft(null, await mime('One', 'd1', 4 * MB), never).catch((one: unknown) => one);
   expect(isNothingPut(error), 'surely nothing lies there').toBe(true);
   expect(it.box.drafts()).toEqual([]);
-  let seen: string | null | undefined;
-  it.microsoft.behaviour.meanwhile = (name) => { if (name === 'attachments.session') seen = [...it.box.drafts()[0]!.marks.keys()].find((mark) => mark.endsWith('DeftMailDraft')); };
+  let seen: string | null | undefined, half: string | undefined;
+  const isHalf = () => [...it.box.drafts()[0]!.marks].find(([mark]) => mark.endsWith('DeftMailHalf'))?.[1];
+  it.microsoft.behaviour.meanwhile = (name) => { if (name === 'attachments.session') { seen = [...it.box.drafts()[0]!.marks.keys()].find((mark) => mark.endsWith('DeftMailDraft')); half = isHalf(); } };
   const ref = await it.provider.saveDraft(null, await mime('One', 'd1', 4 * MB), never);
-  expect(seen).toBeUndefined();
+  expect([seen, half, isHalf()]).toEqual([undefined, '1', '0']);
   expect(await it.provider.findDraft('d1', never)).toBe(ref);
   expect(it.box.drafts()[0]!.words!.files[0]!.bytes.length).toBe(4 * MB);
+});
+test.each([['no other', false, '<d1@studio.example>'], ['the one from before', true, '<d1@studio.example>'], ['no other, also when Microsoft has given it another Message-ID', false, '<theirs@made-up.example>'], ['the one from before, also when Microsoft has given it another Message-ID', true, '<theirs@made-up.example>']])('the server ended before all of its files were there: nobody takes it for the draft, it goes away, and there is %s', async (_, before, messageId) => {
+  const whole = before ? await it.provider.saveDraft(null, await mime('One'), never) : null;
+  const words = { subject: 'Paper', body: { contentType: 'html' as const, content: '<p>Two</p>' }, to: [], cc: [], bcc: [], from: null, replyTo: [], headers: [{ name: 'X-Deft-Mail-Draft', value: 'd1' }], files: [] };
+  const id = it.box.put({ folder: it.box.known('drafts'), draft: true, read: true, messageId, words });
+  it.box.must(id).marks.set('String {5f1c1c0e-6a0f-4b7e-9d3b-2e8f0c9a7d41} Name DeftMailHalf', '1');
+  expect(await it.provider.findDraft('d1', never, ['<d1@studio.example>'])).toBe(whole);
+  expect(it.box.drafts().some((one) => one.id === id)).toBe(false);
 });
 test('the answer to a new one is lost: whoever keeps the copies finds it by its name', async () => {
   it.microsoft.behaviour.cut.push({ how: 'after', on: /POST .*\/messages$/ });

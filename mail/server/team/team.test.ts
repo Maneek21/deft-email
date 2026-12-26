@@ -109,7 +109,7 @@ describe('private notes', () => {
     const all = await Promise.all([1, 2, 3].map(() => it.note(it.maya, 'Once.', { key })));
     expect(new Set(all.map((answer) => answer.body.id)).size).toBe(1);
     expect((await it.note(it.maya, '   ')).body.error.code).toBe('no-text');
-    const agent = one.page(one.agent('u_maya', ['read', 'file', 'draft'], [it.id]).key);
+    const agent = one.inside(one.agent('u_maya', ['read', 'file', 'draft'], [it.id]).key);
     agent.server = it.maya.server;
     expect((await agent.ask('thread', { params: { id: it.thread } })).status).toBe(200);
     for (const answer of [await agent.ask('notes', { params: { id: it.thread } }), await it.note(agent, 'x')]) expect(answer.status).toBe(403);

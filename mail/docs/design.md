@@ -16,7 +16,7 @@ One process, one Deft, one workspace. It serves the page, `/api/*` and `/mcp`. A
 | `DEFT_EMAIL_KEY_FILE` or `DEFT_EMAIL_KEY` | The master key. Default file `.deft-email/master.key`. |
 | `DEFT_EMAIL_BACKUPS` | The folder for backups, on another disk. |
 | `DEFT_EMAIL_PRIVATE_HOSTS` | Mail servers inside your own network that may be used, by name, with commas between. Others must have a public address. |
-| `DEFT_API_URL` | Only when Deft's API has another address than its pages. On the computer of Deft itself it is found without this. With https, or `http://<service>:<port>` over a network of Docker on this machine. |
+| `DEFT_API_URL` | Only when Deft's API has another address than its pages. On the computer of Deft itself it is found without this. With https, or in the image of Email `http://<service>:<port>` over a network of Docker on this machine. |
 | `DEFT_EMAIL_GOOGLE_ID`, `…_SECRET`, `DEFT_EMAIL_MICROSOFT_ID`, `…_SECRET` | Your app at Google or Microsoft. On your own computer the one at Microsoft needs no secret. |
 
 `node --env-file=<file> dist/server/main.js` reads them from a file.
@@ -82,7 +82,7 @@ A person signs in at Deft (OAuth with PKCE). The secret of the sign-in works onc
 
 What Deft calls its tools stands in every sign-in, and Deft takes no other name. So the server asks Deft once what it goes by (`auth/where.ts`), and at its start the log says how that went. On one's own computer the pages and the API of a Deft have two addresses, and only the API says anything about itself. The pages name it to the browser, and it counts when it names the pages in turn.
 
-Plain http leaves this machine in no case. `DEFT_API_URL` may have the name of a service in a network of Docker, one word without a dot. Before each question that name is looked up, and only an address that is not public and lies in a network this machine is in itself is asked, and exactly that one. No router passes it on, so nobody between the two hears a token. Deft still has to say that it goes by `DEFT_URL`.
+Plain http does not leave this machine. In the image of Email, and nowhere else, `DEFT_API_URL` may have the name of a service in a network of Docker, one word without a dot. Before each question that name is looked up, and only an address that is not public and lies in a network this machine is in itself is asked, and exactly that one. No router passes it on, so nobody between the two hears a token. This holds for the networks that Docker makes inside of one machine, as with our compose files. Whoever puts the container into the network of the machine itself (`host`, `macvlan`) or into one over several machines (`overlay`) takes `https://` there. Deft still has to say that it goes by `DEFT_URL`.
 
 The page gets a session of 32 random bytes. The server keeps only its hash. It lasts 30 days from its last use. There are no cookies.
 
@@ -113,13 +113,13 @@ Who shares a mailbox says who sees it (`team`). The whole list is saved at once,
 
 A person can give a program a key of its own, for mailboxes that they manage, with the right to read, to sort and file, or to write drafts. The key is 32 random bytes, and the server keeps its hash. With each call it asks the same as for a page: whether Deft still lets the person in, and whether person and agent may do this here. Wrong keys are slowed down as sign-ins are, and no key, a wrong one and an ended one get the same answer.
 
-`/mcp` speaks the Model Context Protocol over HTTP without sessions: one message, one answer. A tool is a few requests to the routes of the page, made with the key. So an agent never gets further than a route lets it, and there is no route on which one can send, delete, put something into Deft or write a note. A page of another place on the web is refused by its `Origin`.
+`/mcp` speaks the Model Context Protocol over HTTP without sessions: one message, one answer. A tool is a few requests to the routes of the page, made with the key. So an agent never gets further than a route lets it, and there is no route on which one can send, delete, put something into Deft or write a note. Sent to a route itself a key opens nothing, so whatever an agent does is counted, marked and written down. A page of another place on the web is refused by its `Origin`.
 
 What a mail says comes from strangers, and some of it is written for assistants. It stands in one field with a name that says so. Out come the words that a person would see in the page: not what a style, a size, a colour like its paper or a place outside of the mail takes away, no comments, and none of the letters that have no shape. It is measured in a narrow, a middle and a wide window: what one of them shows comes out. The answer names what was left out, what only some windows show, and that a mail has looks which can not be worked out without a browser.
 
 An agent asks the person to send. The question hangs on the draft. The thread then stands on top of the inbox with a line of the agent, a new mail on top of the drafts, and the devices of the person hear it as they hear of mail. It is over when the person sends, says "Not now", throws the draft away or puts the thread away. From the first change by the person the draft is theirs.
 
-What an agent did is written down for its person, for ninety days, without a word of a mail. A key ends when its person ends it, signs out everywhere, is not let in any more or has no mailbox left in it, and with a restore.
+What an agent did, and what it was refused, is written down for its person, for ninety days, without a word of a mail. A key ends when its person ends it, signs out everywhere, is not let in any more or has no mailbox left in it, and with a restore.
 
 ## Deft
 
@@ -183,7 +183,7 @@ Outlook.com, Hotmail, Live and Microsoft 365 are read and sent with Microsoft Gr
 
 **Changes.** All folders are listed first, each with its point (`providers/graph/walk.ts`). Then, in every look, the inbox, Sent and the folders whose numbers have changed are asked what is new, and the others in turn, twenty in one look. "Removed from this folder" can mean moved, deleted or hidden. So it is never believed: the mail is asked for by its name, and the answer says where it lies now. When a point has run out, or a folder has gone with all its mail, everything is compared once. What a look has found counts as told only when the next look begins at the point after it.
 
-**Sending.** The mail is put into Drafts with our mark, its files follow, then it gets a second mark that says "told to go from here on", and then it is sent. After a stop in the middle a draft without the second mark was never told to go, and is taken away. One with it stays until somebody knows. Whatever comes back with 5xx, or not at all, after the last question is `unsure`.
+**Sending.** The mail is put into Drafts with our mark, its files follow, then it gets a second mark that says "told to go from here on", and then it is sent. After a stop in the middle a draft without the second mark was never told to go, and is taken away. One with it stays until somebody knows. Before any is taken away it is looked at once more, and its version goes along with the question: what somebody has sent from there by hand is theirs, and does not go once more. It is taken out of Drafts first and looked for in Sent after that, so nobody can send it in between. One that somebody has changed there goes into the bin with their words, and not for good. Whatever comes back with 5xx, or not at all, after the last question is `unsure`.
 
 **The sign-in.** One app of the person who runs the server, for personal and company accounts (`common`), with PKCE. On one's own computer it needs no secret ([public client](https://learn.microsoft.com/en-us/entra/identity-platform/msal-client-applications)). Each renewal brings a new refresh token, which is written down before the new access is used. When the secret of the app has run out, the mailbox is in trouble and not signed out: nobody has to sign in again after the new secret is there.
 

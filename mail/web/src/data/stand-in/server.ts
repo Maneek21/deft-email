@@ -28,7 +28,7 @@ const changedSince = (reply: Reply, seen: number | undefined) => { if (seen !== 
 const notHere = () => new Refuse(404, 'not-found', 'This is not here.', 'It may have been moved or deleted. Go back to the list.');
 /** What was done, so that a reload brings the same state back. */
 export type Entry = { at: number } & ({ method: string; url: string; body: string | null; session: string | null } | { turn: Turn; args: unknown[] });
-export type Turn = 'offline' | 'signOutAll' | 'backup' | 'restore' | 'arrive' | 'arriveOn' | 'mailboxOut' | 'mailboxBack' | 'fillStart' | 'fillStep' | 'empty' | 'writingOn' | 'signInAs' | 'changeDraft' | 'nextSend' | 'askProvider' | 'onItsWay' | 'draftBy' | 'agentsHere' | 'noMailboxes' | 'trouble' | 'plant' | 'stands' | 'may' | 'cannotSend' | 'largest' | 'refuse' | 'keepBack' | 'stopReading' | 'long' | 'join' | 'shareWith' | 'waitHere';
+export type Turn = 'offline' | 'signOutAll' | 'backup' | 'restore' | 'arrive' | 'arriveOn' | 'mailboxOut' | 'mailboxBack' | 'fillStart' | 'fillStep' | 'empty' | 'writingOn' | 'signInAs' | 'changeDraft' | 'nextSend' | 'askProvider' | 'onItsWay' | 'draftBy' | 'agentChanges' | 'agentsHere' | 'noMailboxes' | 'trouble' | 'plant' | 'stands' | 'may' | 'cannotSend' | 'largest' | 'refuse' | 'keepBack' | 'stopReading' | 'long' | 'join' | 'shareWith' | 'waitHere';
 export type Options = { now?: () => number; rows?: number; slow?: number; canAskDefty?: boolean; /** Deft must first be asked for the permissions to save files and to make events. */ asks?: boolean; /** Deft can not be reached. */ away?: boolean; theme?: 'light' | 'dark'; /** Deft's address. */ deft?: string; /** Where a sign-in on Deft's page comes back to. */ home?: string; note?: (entry: Entry) => void };
 
 const TYPES = { pdf: 'application/pdf', image: 'image/jpeg', doc: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', sheet: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', zip: 'application/zip' };
@@ -319,13 +319,19 @@ export class StandIn {
         draft.writtenBy = by!; draft.askedToSend = note ? { by: by!, at: this.now(), note } : null; this.noteDraft(draft, draft.id); this.tell({ is: 'draft', draft: { ...draft } });
         return;
       }
+      /** The agent that wrote this draft changes it, as `changeDraft` lets it: what it asked is over with that. `'agentChanges', 'proof', { html: '…' }`. */
+      case 'agentChanges': {
+        const draft = [...this.drafts.values()].find((one) => one.thread === args[0] || one.id === args[0] || one.subject === args[0])!;
+        Object.assign(draft, args[1] as Partial<Draft>); draft.revision++; draft.savedAt = this.now(); draft.askedToSend = null; this.noteDraft(draft, draft.id); this.tell({ is: 'draft', draft: { ...draft } });
+        return;
+      }
       /** Two agents have a key, and have done something. */
       case 'agentsHere': {
         const ago = (minutes: number) => this.now() - minutes * 60_000, on = (id: string) => ({ thread: id, subject: this.get(id).subject }), none = { thread: null, subject: null }, sorted = crypto.randomUUID(), starred = crypto.randomUUID();
         this.agents = [{ id: 'a1', name: 'Claude Code', mailboxes: ['ines', 'hello'], may: ['read', 'file', 'draft'], madeAt: ago(9000), usedAt: ago(6) }, { id: 'a2', name: 'Codex', mailboxes: ['ines'], may: ['read'], madeAt: ago(400), usedAt: null }];
-        const did = (agent: string, what: Out<'agentLog'>['did'][number]['what'], at: number, about: { thread: string | null; subject: string | null }, action: string | null = null) => ({ id: this.id('did'), agent, what, at: ago(at), ...about, draft: null, action: action === null ? null : { id: action, until: ago(at) + 3_600_000, undone: false } });
         const some = ['proof', 'quote', 'home', 'lead'].filter((id) => this.threads.has(id));
-        this.did = [did('Claude Code', 'ask', 6, on('proof')), did('Claude Code', 'draft', 7, on('proof')), did('Claude Code', 'star', 9, on('quote'), starred), ...some.map((id) => did('Claude Code', 'mark-read', 11, on(id), sorted)), did('Claude Code', 'read', 12, on('proof')), did('Claude Code', 'list', 13, none), did('Old helper', 'archive', 4000, on('home'), crypto.randomUUID())];
+        const did = (agent: string, what: Out<'agentLog'>['did'][number]['what'], at: number, about: { thread: string | null; subject: string | null }, action: string | null = null, tried: Out<'agentLog'>['did'][number]['tried'] = null) => ({ id: this.id('did'), agent, what, at: ago(at), ...about, draft: null, action: action === null ? null : { id: action, until: ago(at) + 3_600_000, undone: false, threads: about.thread === null ? 0 : action === sorted ? some.length : 1 }, tried });
+        this.did = [did('Claude Code', 'ask', 6, on('proof')), did('Claude Code', 'draft', 7, on('proof')), did('Claude Code', 'star', 9, on('quote'), starred), ...some.map((id) => did('Claude Code', 'mark-read', 11, on(id), sorted)), did('Claude Code', 'read', 12, on('proof')), did('Claude Code', 'list', 13, none), did('Codex', 'refused', 14, none, null, { tool: 'read_thread', why: 'closed' }), did('Old helper', 'archive', 4000, on('home'), crypto.randomUUID())];
         for (const id of [sorted, starred]) this.undos.set(id, (id === sorted ? some : ['quote']).map((name) => { const { version: _, ...back } = structuredClone(this.get(name)); return { id: name, back }; }));
         return;
       }

@@ -3,7 +3,7 @@
  * and that is what some mail is written for. So they are left out here, and it is said that something was left out.
  * The measure is the page as we show it, in the windows that people mostly read in. What is seen in one of them is given, and what is not seen in all of them is named. So is what can not be worked out here: a browser knows more ways to hide a word than any list.
  */
-import { readLooks, unreadRules, usualWindows, type Say } from './css.ts';
+import { partsOf, readLooks, unreadRules, usualWindows, type Around, type Say } from './css.ts';
 import { LIMITS } from './limits.ts';
 import { textOf } from './text.ts';
 import { BLOCKS, El, readHtml } from './tree.ts';
@@ -19,85 +19,194 @@ export type SeenWords = { text: string; left: Unseen[] };
 /** The paper, the ink and the links of our page for a mail with looks of its own. */
 const PAPER: Colour = { r: 255, g: 255, b: 255, a: 1 }, INK: Colour = { r: 28, g: 28, b: 26, a: 1 }, LINK: Colour = { r: 23, g: 86, b: 196, a: 1 };
 
-/** How the words that stand right in an element look. `ground`: the colours that can lie under them. `clip`, `slim`: the lowest and the narrowest box around them that cuts off what does not fit. `odd`: something of it can not be worked out. */
-type Look = { colour: Colour; ground: Colour[]; shadow: boolean; size: number; opacity: number; clip: number; slim: number; shift: number; indent: number; letters: number; words: number; gone: boolean; blind: boolean; odd: boolean };
-/** What only counts for the element itself: `top` and `high` are the room it takes, `cut` the height that it keeps, whatever is in it: what goes past that is cut off, lies over something else, or stands under the end of the page. */
-type Box = { inline: boolean; top: number; high: number; cut: number | null };
-const START: Look = { colour: INK, ground: [PAPER], shadow: false, size: 14, opacity: 1, clip: Infinity, slim: Infinity, shift: 0, indent: 0, letters: 0, words: 0, gone: false, blind: false, odd: false };
+/** A box that gives a ground. Its colour helps only the words that truly stand in it. `under`: what lies under it. `size`: of its letters: a line has its ground only as high as they are. */
+type Ground = { el: El; under: Colour[]; before: Ground | null; inline: boolean; none: boolean; x: number; end: number; size: number };
+/**
+ * How the words that stand right in an element look, and where they stand. `ground`: the colours that can lie under them, and `on` the box that gave the last one. `odd`: something of it can not be worked out.
+ * All lengths are pixels. `x` and `end`: where its room begins and ends, from the left edge of the page. `from` and `to`: what the boxes around it let through. `tall`: how high it is, when that is said. `line`: how high a line is, `times` the size of the letters or not. `side`: where its lines stand.
+ * `flex`: how it places the boxes in it. `cut`: a box around it cuts off what does not fit, and `clip` is the lowest of them. `squeezed`: a box around it gives its boxes less room than they need. `pad`, `gap`: of the cells of its table, and `fixed`: how wide that is, when its cells do not grow with what is in them.
+ */
+type Look = {
+  colour: Colour; ground: Colour[]; on: Ground | null; shadow: boolean; size: number; root: number; opacity: number; gone: boolean; blind: boolean; odd: boolean; signs: boolean;
+  line: number; times: boolean; indent: number; letters: number; words: number; nowrap: boolean; rtl: boolean; side: 'start' | 'left' | 'middle' | 'right';
+  x: number; end: number; from: number; to: number; clip: number; cut: boolean; tall: number | null; flex: 'start' | 'middle' | 'end' | null; squeezed: boolean; pad: number; gap: number; fixed: number | null;
+};
+/** What only counts for the element itself. `top` and `under`: the room it takes above and below what is in it. `high`: how high it is at the least. `keeps`: the height that it keeps, whatever is in it: what goes past that is cut off, lies over something else, or stands under the end of the page. `beside`: it can stand beside another one. `raised`: how far its line stands from the others. `covers`: it can lie over words that are not in it. */
+type Box = { inline: boolean; top: number; under: number; high: number; keeps: number | null; scrolls: boolean; cuts: boolean; floats: boolean; holds: boolean; beside: boolean; raised: number; covers: boolean };
+const START: Look = {
+  colour: INK, ground: [PAPER], on: null, shadow: false, size: 14, root: 16, opacity: 1, gone: false, blind: false, odd: false, signs: false, line: 1.5, times: true, indent: 0, letters: 0, words: 0, nowrap: false, rtl: false, side: 'start',
+  x: 0, end: 1200, from: 0, to: Infinity, clip: Infinity, cut: false, tall: null, flex: null, squeezed: false, pad: 0, gap: 0, fixed: null,
+};
 
 const USUAL = /^(auto|none|normal|inherit|initial|unset|revert|revert-layer|(min|max|fit)-content)$/, AS_AROUND = /^(inherit|unset|revert|revert-layer|currentcolor|math)$/;
 const SIZES: Record<string, number> = { 'xx-small': 9, 'x-small': 10, small: 13, medium: 16, large: 18, 'x-large': 24, 'xx-large': 32, 'xxx-large': 48, initial: 16 }, NUMBERS = [10, 13, 16, 18, 24, 32, 48];
-const TAGS: Record<string, number> = { small: 1 / 1.2, sub: 1 / 1.2, sup: 1 / 1.2, big: 1.2 };
-/** These grow with what is in them, whatever height they are given. */
+const TAGS: Record<string, number> = { small: 1 / 1.2, sub: 1 / 1.2, sup: 1 / 1.2, big: 1.2 }, THICK: Record<string, number> = { thin: 1, medium: 3, thick: 5 };
+/** These grow with what is in them, whatever height they are given. Only they take a colour from `bgcolor`. */
 const GROWS = new Set(['table', 'tbody', 'thead', 'tfoot', 'tr', 'td', 'th']);
-const COLOURS = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|(?:ok)?l(?:ab|ch))\((?:[^()]|\([^()]*\))*\)|[a-z][a-z-]*/g, FULL = /^(auto|cover|contain|100%)( (auto|100%))?$/;
+/** On a narrow page these are never wider than it (`shared/message-page.ts`). */
+const LOOSE = new Set(['table', 'td', 'th', 'div', 'p', 'center', 'section']), NARROW = 600;
+const COLOURS = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|(?:ok)?l(?:ab|ch))\((?:[^()]|\([^()]*\))*\)|[a-z][a-z-]*/g, NO_COLOUR = /^((-webkit-)?(repeating-)?(linear|radial|conic)-gradient|to|top|bottom|left|right|center|circle|ellipse|at|from|in|hue|longer|shorter|increasing|decreasing|srgb|srgb-linear|oklab|oklch|lab|lch|hsl|hwb|xyz|closest-side|closest-corner|farthest-side|farthest-corner|inset|none|calc|min|max|clamp)$/;
+/** A picture that is as large as its box. Moved by a part of the room that is left it stays where it is. */
+const FULL = /^(auto|cover|contain|100%)( (auto|100%))?$/, STILL = /^((top|bottom|left|right|center|0(px|%)?|\d+(\.\d+)?%)( |$))*$/;
 
 /** What the ground is made of: one colour, or a run of several, of which each can lie under a word. A picture from a file is not loaded before a person asks for it, so what lies under it counts. Null: it can not be read. */
 function groundOf(value: string, under: Colour[], own: Colour): Colour[] | null {
   const all: Colour[] = [];
-  for (const [one] of value.replace(/url\([^()]*\)/g, ' ').matchAll(COLOURS)) { const colour = one === 'currentcolor' ? own : colourOf(one); if (colour) all.push(colour); else if (/[#(]/.test(one)) return null; }
+  for (const [one] of value.replace(/url\([^()]*\)/g, ' ').replace(/(?<![\w#-])[+-]?[\d.]+[a-z]+/g, ' ').matchAll(COLOURS)) { const colour = one === 'currentcolor' ? own : colourOf(one); if (colour) all.push(colour); else if (!NO_COLOUR.test(one)) return null; }
   if (!all.length) return under;
   const out = all.flatMap((top) => under.map((one) => over(top, one)));
   return out.length > 16 ? null : out;
 }
+const layers = (value: string): string[] => value.match(/(?:[^,()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))+/g) ?? [];
 
 function lookOf(was: Look, say: Say, el: El | null, wide: number, blind = false): Look & Box {
   let { odd } = was;
-  const tag = el?.tag ?? '', attr = (name: string) => el?.attrs[name]?.trim().toLowerCase() ?? '';
-  const long = (text: string | undefined, whole: number, letters: number): number | null => { if (!text || USUAL.test(text)) return null; const is = pixels(text, letters, whole, wide); odd ||= is === null; return is; };
+  const tag = el?.tag ?? '', attr = (name: string) => el?.attrs[name]?.trim().toLowerCase() ?? '', around = Math.max(0, was.end - was.x);
+  /** A length, or null when it says none. */
+  const long = (text: string | undefined, whole: number, letters: number): number | null => { if (!text || USUAL.test(text)) return null; const is = pixels(text, letters, whole, wide, was.root); odd ||= is === null; return is; };
+  const kept = (name: string, before: number): number => { const value = say(name); return value === undefined || AS_AROUND.test(value) ? before : long(value, around, size) ?? 0; };
   const size = ((raw = say('font-size')): number => {
     if (raw === undefined) { const number = tag === 'font' ? /^([+-]?)(\d+)/.exec(attr('size')) : null; return number ? NUMBERS[Math.max(1, Math.min(7, (number[1] ? 3 : 0) + Number(`${number[1]}${number[2]}`))) - 1]! : was.size * (TAGS[tag] ?? 1); }
     return AS_AROUND.test(raw) ? was.size : SIZES[raw] ?? (raw === 'smaller' ? was.size / 1.2 : raw === 'larger' ? was.size * 1.2 : long(raw, was.size, was.size) ?? 16);
   })();
 
+  // What kind of box it is.
+  const display = say('display') ?? '', grows = display ? /^(inline-)?table/.test(display) : GROWS.has(tag), cell = tag === 'td' || tag === 'th', aligned = tag === 'table' ? attr('align') : '', drift = say('float') ?? '', floats = /^(left|right)$/.test(drift) || (!drift && /^(left|right)$/.test(aligned)), boxed = floats || was.flex !== null;
+  const none = display === 'contents', inline = none || (!boxed && tag !== 'img' && (display ? display === 'inline' : !BLOCKS.has(tag) && !GROWS.has(tag))), beside = floats || /^inline-/.test(display) || tag === 'img' || was.flex !== null;
+  const loose = wide <= NARROW && LOOSE.has(tag) && !none, small = loose && tag !== 'table';
+
+  // How its lines run.
+  const high = say('line-height'), turned = say('direction') ?? attr('dir'), rtl = turned === 'rtl' || (turned === 'initial' || turned === 'ltr' ? false : was.rtl), white = say('white-space') ?? (cell && attr('nowrap') !== '' || (cell && el!.attrs.nowrap !== undefined) ? 'nowrap' : tag === 'pre' ? 'pre-wrap' : undefined);
+  let { line, times } = was;
+  if (high !== undefined && !AS_AROUND.test(high)) { times = /^(normal|initial|[\d.]+)$/.test(high); line = times ? Number(high) || (high === 'normal' || high === 'initial' ? 1.2 : 0) : long(high, size, size) ?? 1.2 * size; }
+  const align = say('text-align') ?? (tag === 'center' ? 'center' : tag === 'table' ? '' : attr('align')), side = align === '' || AS_AROUND.test(align) ? was.side : /center|middle/.test(align) ? 'middle' : /right/.test(align) || (align === 'end' && !rtl) ? 'right' : /left/.test(align) || align === 'end' ? 'left' : 'start';
+  const raise = say('vertical-align') ?? '', raised = raise && !/^(baseline|top|middle|bottom|text-top|text-bottom|sub|super|inherit|initial|unset|revert|revert-layer)$/.test(raise) && !cell ? Math.abs(long(raise, line * (times ? size : 1), size) ?? 0) : 0;
+
+  // The room it takes, and the room it has.
+  const edge = (of: string): number => (/^(none|hidden|initial)?$/.test(say(`border-${of}-style`) ?? '') ? (tag === 'table' ? Number.parseInt(attr('border'), 10) || 0 : 0) : ((width = say(`border-${of}-width`) ?? 'medium') => THICK[width] ?? Math.max(0, long(width, around, size) ?? 0))());
+  const pad = (of: string): number => Math.max(0, long(say(`padding-${of}`), around, size) ?? (cell ? was.pad : 0)), margin = (of: string): number => Math.max(0, long(say(`margin-${of}`), around, size) ?? 0);
+  const left = pad('left') + edge('left'), right = pad('right') + edge('right'), low = pad('bottom'), whole = around - margin('left') - margin('right');
+  const inner = (own: 'width' | 'height', of: number | null, more: number): number | null => {
+    const least = loose && own === 'width' ? say('min-width', true) : say(`min-${own}`), most = loose && own === 'width' ? say('max-width', true) ?? '100%' : say(`max-${own}`), style = el?.attrs.style ?? '';
+    const said = say(own) ?? (GROWS.has(tag) || tag === 'img' || tag === 'hr' ? attr(own) || undefined : undefined), free = loose && !small || cell ? own === 'width' && wide <= NARROW && (attr('width') !== '' || /width:/.test(style)) && !attr('width').endsWith('%') && !style.includes('%') : false;
+    // A part of a height that nobody has said is no height.
+    const get = (value: string | undefined): number | null => (value?.includes('%') && of === null ? null : long(value, of ?? 0, size)), given = [free ? say(own, true) : said, most].flatMap((value) => get(value) ?? []);
+    if (!given.length) return null;
+    const full = Math.max(Math.min(...given), get(least) ?? 0);
+    return Math.max(0, (small && own === 'width' ? say('box-sizing', true) ?? 'border-box' : say('box-sizing')) === 'border-box' ? full - more : full);
+  };
+  // What is only a line has no width and no height of its own.
+  const above = pad('top') + edge('top'), below = low + edge('bottom'), own = inline ? null : inner('width', whole, left + right), shrinks = was.flex !== null && say('flex-shrink') !== '0', width = own !== null && (shrinks || grows) ? Math.min(own, Math.max(0, whole - left - right)) : own;
+  let height = inline ? null : inner('height', was.tall, above + below);
+  const over_ = `${say('overflow-x') ?? ''} ${say('overflow-y') ?? ''}`, cuts = !inline && /hidden|clip|auto|scroll|overlay/.test(over_), scrolls = cuts && !/hidden|clip/.test(over_), wider = width !== null && width + left + right > whole + 1, place = was.flex ?? (was.rtl || drift === 'right' || (!drift && aligned === 'right') ? 'end' : 'start');
+  let x = was.x + (inline ? 0 : margin('left')) + left, end = inline ? was.end : was.end - margin('right') - right;
+  // Wider than its room it stands out at the other side, when it is put to the right or into the middle.
+  if (inline) { if (rtl) { x = was.x; end = was.end - margin('right') - right; } else x += margin('left'); }
+  else if (wider && place !== 'start') { if (place === 'end') x = end - width!; else { x = was.x + (whole - width!) / 2; end = x + width!; } }
+  else if (width === null) { if (end < x) { if (was.rtl) x = end; else end = x; } }
+  else if (was.rtl) x = end - width; else end = x + width;
+  // As high as its row, when the row has a height.
+  if (height === null && was.flex !== null && was.tall !== null && !say('align-self')) height = Math.max(0, was.tall - above - below);
+  const ratio = cuts && height === null ? say('aspect-ratio') : undefined;
+  if (ratio && !USUAL.test(ratio)) { const [a = NaN, b = 1] = ratio.replace(/auto/, '').split('/').map(Number); if (a > 0 && b > 0) height = Math.max(0, (end - x) * b / a); else odd = true; }
+  let { from, to, clip, squeezed } = was;
+  if (cuts && (!grows || (cell && was.fixed !== null))) {
+    from = Math.max(from, x - pad('left'));
+    if (grows) to = Math.min(to, x + (own ?? was.fixed!) + pad('right')); else if (!scrolls || end + pad('right') - x + pad('left') < size) to = Math.min(to, end + pad('right'));
+    if (height !== null && !grows) clip = Math.min(clip, height + low);
+  }
+  const container = /flex|grid/.test(display), columns = /column/.test(say('flex-direction') ?? ''), put = say(/grid/.test(display) ? 'justify-items' : columns ? 'align-items' : 'justify-content') ?? say('justify-content') ?? '', flex = !container ? null : /end|right/.test(put) !== rtl && !/center|space/.test(put) ? 'end' : /center|space-(around|evenly)/.test(put) ? 'middle' : 'start';
+  // Room that a row or a column gives, less than a word needs.
+  const basis = say('flex-basis'), tracks = `${say('grid-template-rows') ?? ''} ${say('grid-template-columns') ?? ''}`, spare = [say('row-gap'), say('column-gap')].some((one) => (long(one, 0, size) ?? 0) > 4 * size);
+  squeezed ||= (basis !== undefined && !(Number(say('flex-grow') ?? 0) > 0) && (long(basis, 0, size) ?? Infinity) < 3 * size) || partsOf(tracks.replace(/[(),]/g, ' ')).some((one) => /^[\d.]/.test(one) && !/fr$/.test(one) ? (pixels(one, size, 0, wide, was.root) ?? 0) < 2 * size : one === '0fr') || (container && spare);
+  const some = ['column-count', 'column-width'].some((name) => { const value = say(name); return value !== undefined && !USUAL.test(value) && value !== '1'; });
+  // Such a cell is as wide as the others leave it, and without a width of its own that can be nothing. And what stands in columns goes to the side when it is not high enough.
+  if ((cuts && ((grows && own !== null && own < size && !say('width')) || squeezed)) || (squeezed && was.cut) || (some && (height !== null || clip < Infinity))) odd = true;
+
   // Its colour, and what lies under it.
   const said = say('color') ?? (tag === 'font' ? attr('color') : ''), known = AS_AROUND.test(said) ? was.colour : said === 'initial' ? INK : colourOf(said);
   odd ||= said !== '' && !known;
-  let colour = known ?? (said ? INK : tag === 'a' && el!.attrs.href !== undefined ? LINK : was.colour), { ground } = was;
-  const image = say('background-image') ?? '', first = say('background-color') ?? attr('bgcolor'), run = `${first} ${image}`;
+  let colour = known ?? (said ? INK : tag === 'a' && el!.attrs.href !== undefined ? LINK : was.colour), { on } = was, { ground } = was;
+  // What stands over a table has not the ground of the table.
+  if ((tag === 'caption' || display === 'table-caption') && on && on.el === el?.parent) { ground = on.under; on = on.before; }
+  const under = ground, image = say('background-image') ?? '', first = say('background-color') ?? (GROWS.has(tag) ? attr('bgcolor') : '');
   for (const one of [first, image]) if (one && !USUAL.test(one)) { const made = groundOf(one, ground, colour); odd ||= !made; ground = made ?? ground; }
   // A run of colours that covers only a part of it.
-  if (/gradient/.test(run) && (!FULL.test(say('background-size') ?? 'auto') || /\/ ?(?!(auto|cover|contain|100%))/.test(run))) odd = true;
-  if (/text/.test(say('background-clip') ?? '')) { if (ground !== was.ground) colour = over(colour, ground[0]!); ({ ground } = was); }
-  const shade = say('text-shadow'), shadow = shade === undefined || AS_AROUND.test(shade) ? was.shadow : !USUAL.test(shade);
+  if (/gradient/.test(image) && (!FULL.test(say('background-size') ?? 'auto') || (!/^(repeat|initial)$/.test(say('background-repeat') ?? 'repeat') && ![say('background-position'), say('background-position-x'), say('background-position-y')].every((one) => STILL.test(one ?? ''))))) odd = true;
+  if (/text/.test(say('background-clip') ?? '')) { if (ground !== under) colour = over(colour, ground[0]!); ground = under; }
+  // A shadow inside of a box lies on its ground. One around it, and a line around it, can lie over words that stand beside it.
+  let covers = false;
+  for (const one of layers(say('box-shadow') ?? '')) {
+    if (USUAL.test(one.trim())) continue;
+    const lengths = partsOf(one).flatMap((part) => (/^[+-]?[\d.]|^(calc|min|max|clamp)\(/.test(part) ? Math.abs(long(part, 0, size) ?? 0) : [])), [right_ = 0, down = 0, soft = 0, spread = 0] = lengths, far = Math.max(right_, down);
+    if (/\binset\b/.test(one)) { if (Math.max(...lengths, 0) > 1) { const made = groundOf(one, ground, colour); odd ||= !made; ground = [...ground, ...made ?? []].slice(0, 16); } } else covers ||= spread > 6 || (far > 10 && soft < far);
+  }
+  covers ||= !/^(none|hidden|initial)?$/.test(say('outline-style') ?? '') && ((width_ = say('outline-width') ?? 'medium') => THICK[width_] ?? long(width_, 0, size) ?? 0)() > 6;
+  // So does a box with a ground that stands far out of the small one around it.
+  covers ||= ground !== under && !inline && !!el?.parent && !GROWS.has(el.parent.tag) && around < 100 && (x < was.x - size || end > was.end + size);
+  if (ground !== under && el) on = { el, under, before: on, inline, none, x: x - pad('left'), end: end + pad('right'), size };
+  const shade = say('text-shadow'), shadow = shade === undefined || AS_AROUND.test(shade) ? was.shadow : !USUAL.test(shade), struck = say('text-decoration-line') ?? (/^(s|strike|del)$/.test(tag) ? 'line-through' : ''), bar = say('text-decoration-thickness');
+  // A bar over the words that is as thick as they are.
+  if (/line-through/.test(struck) && bar && bar !== 'from-font' && (long(bar, size, size) ?? 0) > size / 4) odd = true;
 
-  // The room it has, and where it stands.
-  const sides = (name: string) => say(name)?.match(/(?:[^\s()]|\((?:[^()]|\([^()]*\))*\))+/g) ?? [], pads = sides('padding'), margins = sides('margin');
-  const side = (all: string[], at: number, own: string) => Math.max(0, long(all[[0, all.length > 1 ? 1 : 0, all.length > 2 ? 2 : 0, all.length > 3 ? 3 : all.length > 1 ? 1 : 0][at]!], wide, size) ?? 0, long(say(own), wide, size) ?? 0);
-  const box = (name: string, more: number): number | null => {
-    // A part of a height that nobody has said is no height.
-    const given = [name, `max-${name}`].flatMap((one) => { const value = say(one); return name === 'height' && value?.endsWith('%') ? [] : long(value, wide, size) ?? []; });
-    return given.length ? Math.max(Math.min(...given), long(say(`min-${name}`), wide, size) ?? 0) + (say('box-sizing') === 'border-box' ? 0 : more) : null;
-  };
-  const display = say('display') ?? '', grows = display ? /^(inline-)?table/.test(display) : GROWS.has(tag), overflow = say('overflow') ?? '', cuts = /hidden|clip|auto|scroll/.test(`${overflow} ${say('overflow-x') ?? ''}`);
-  const high = box('height', side(pads, 2, 'padding-bottom')), width = box('width', side(pads, 1, 'padding-right')), left = side(pads, 3, 'padding-left') + side(margins, 3, 'margin-left'), line = say('line-height');
-  let { clip, slim } = was;
-  if (cuts && !grows) { clip = Math.min(clip, high ?? (line && (long(line, size, size) ?? 1) < 0.1 ? 0 : Infinity)); slim = Math.min(slim, width ?? Infinity); }
-  // Such a cell is as wide as the others leave it, and without a width of its own that can be nothing. And a row or a column can be given none.
-  if (cuts && ((grows && width !== null && width < size && !say('width')) || /(^|[\s(])0(px|%|\s|$)/.test(['flex', 'flex-basis', 'grid-template-rows', 'grid-template-columns'].map((name) => say(name) ?? '').join(' ')))) odd = true;
-  const kept = (name: string, before: number): number => { const value = say(name); return value === undefined || AS_AROUND.test(value) ? before : long(value, wide, size) ?? 0; };
-  const seen = say('opacity'), part = seen === undefined || USUAL.test(seen) ? 1 : worth(seen, (number, unit) => (unit === '' ? number : unit === '%' ? number / 100 : null));
+  const seen = say('opacity'), part = seen === undefined || USUAL.test(seen) ? 1 : worth(seen, (number, unit) => (unit === '' ? number : unit === '%' ? number / 100 : null)), family = say('font-family');
   odd ||= part === null;
-  const look = {
-    colour, ground, shadow, size, clip, slim, opacity: was.opacity * Math.max(0, Math.min(1, part ?? 1)), shift: was.shift + left, indent: kept('text-indent', was.indent), letters: kept('letter-spacing', was.letters), words: kept('word-spacing', was.words),
-    gone: was.gone || display === 'none' || (el !== null && el.attrs.hidden !== undefined), blind,
-    inline: display ? /^inline$|^contents$/.test(display) : !BLOCKS.has(tag), top: side(pads, 0, 'padding-top') + side(margins, 0, 'margin-top'), high: Math.max(high ?? 0, long(attr('height'), wide, size) ?? 0), cut: grows || /auto|scroll/.test(overflow) ? null : high,
+  const look: Look = {
+    colour, ground, on, shadow, size, root: was.root, opacity: was.opacity * Math.max(0, Math.min(1, part ?? 1)), gone: was.gone || display === 'none' || (display === '' && tag === 'rp') || (el !== null && el.attrs.hidden !== undefined), blind, odd: false, signs: family === undefined || AS_AROUND.test(family) ? was.signs : /^["' ]*(wingdings|webdings|symbol|zapf ?dingbats)/.test(family),
+    line, times, indent: kept('text-indent', was.indent), letters: kept('letter-spacing', was.letters), words: kept('word-spacing', was.words), nowrap: white === undefined || AS_AROUND.test(white) ? was.nowrap : /^(nowrap|pre)$/.test(white), rtl, side, x, end, from, to, clip, cut: was.cut || (cuts && !grows),
+    tall: grows || say('height') === undefined && ratio === undefined && was.flex === null ? null : height, flex, squeezed, pad: tag === 'table' ? Number.parseInt(attr('cellpadding'), 10) || 0 : was.pad, gap: tag === 'table' ? long(say('border-spacing')?.split(' ').at(-1), 0, size) ?? (Number.parseInt(attr('cellspacing'), 10) || 0) : was.gap,
+    fixed: tag === 'table' ? (say('table-layout') === 'fixed' && wide > NARROW && own !== null ? own : null) : was.fixed,
   };
-  return { ...look, odd };
+  return {
+    ...look, odd, inline, top: inline ? 0 : above + margin('top') + (tag === 'table' ? 2 * look.gap : 0), under: inline ? 0 : below + margin('bottom'), high: Math.max(grows ? height ?? 0 : 0, long(say('min-height'), 0, size) ?? 0), keeps: grows ? null : height, scrolls, cuts: cuts && !grows,
+    floats, holds: grows || cuts || floats || /^(inline-|flow-root|flex|grid)/.test(display), beside, raised, covers,
+  };
+}
+/** What the page keeps for itself, whatever a mail says about it. */
+const OURS = /^(display|visibility|opacity|margin-.*|(min-|max-)?(width|height)|float|box-sizing|overflow-[xy])$/, BODY = /^padding-/;
+/** What the page says about the place where the mail stands. A rule of the mail for the same place counts more. */
+const PLACE = new Map([['font-size', '14px'], ['line-height', '1.5'], ['color', '#1c1c1a'], ['background-color', '#ffffff']]);
+/** How words look that stand right in the page, after what the mail says about the page itself. */
+function pageLook(wide: number, says: Map<Around, Say>): Look {
+  let look: Look = { ...START, end: wide };
+  for (const what of ['html', 'body', '#mail'] as const) {
+    const its = says.get(what), mine = what === '#mail';
+    if (!its && !mine) continue;
+    look = lookOf(look, (name, must) => (OURS.test(name) || (!mine && BODY.test(name)) ? undefined : its?.(name, must) ?? (mine ? PLACE.get(name) : undefined)), null, wide);
+    if (what === 'html') look.root = look.size;
+  }
+  return look;
 }
 
 /** Smaller letters than this nobody reads, and of a line that is cut off at half of its height nobody reads anything. In pixels. */
 const SMALL = 5;
+/** So wide is a letter, as a part of its height. */
+const LETTER = 0.5;
 /** Colours that are only as light as each other can still be told apart, by most. */
 const alike = (one: Colour, other: Colour): boolean => Math.max(Math.abs(one.r - other.r), Math.abs(one.g - other.g), Math.abs(one.b - other.b)) < 64;
-/** Why words with this look are not seen. Null: they are. `odd`: nobody can say it for certain. */
-function whyUnseen({ colour, ground, shadow, size, opacity, clip, slim, shift, indent, letters, words, gone, blind, odd }: Look): { why: Exclude<Unseen['why'], 'signs' | 'some' | 'perhaps'> | null; odd: boolean } {
-  const plain = (why: 'hidden' | 'beside' | 'small') => ({ why, odd: false });
-  if (gone || blind || opacity < 0.1 || size <= 0 || clip < size / 2 || slim < size * 0.6) return plain('hidden');
-  if (Math.abs(indent) > 400 || shift > 2000 || letters < -0.4 * size || letters > 400 || words > 400) return plain('beside');
+/** Dark letters on a dark ground: more than the same, and still nothing that anybody would read. */
+const FAINT = 1.4;
+const lineOf = ({ line, times, size }: Look): number => (times ? line * size : line);
+/** From where to where the words of an element reach, as they stand in their first line. */
+function reach({ x, end, size, indent, letters, nowrap, rtl, side }: Look, n: number): [number, number] {
+  const run = Math.max(size, n * Math.max(0, LETTER * size + letters)), long = nowrap ? run : Math.min(run, Math.max(size, end - x)), right = side === 'right' || (side === 'start' && rtl);
+  // In a room that is too small they go on over its end, which is on the left for what is written from the right.
+  const at = right ? (rtl ? end - long : Math.max(x, end - long)) : side === 'middle' ? (rtl ? Math.min(end - long, x + (end - x - long) / 2) : x + Math.max(0, (end - x - long) / 2)) : rtl ? Math.min(x, end - long) : x;
+  // A first line that is pushed to the right has room again in the next one.
+  const moved = at + (rtl ? -1 : 1) * (indent < 0 || nowrap ? indent : 0);
+  return [moved, moved + long];
+}
+/** Why `n` letters with this look are not seen. Null: they are. `odd`: nobody can say it for certain. */
+function whyUnseen(look: Look, n: number): { why: Exclude<Unseen['why'], 'signs' | 'some' | 'perhaps'> | null; odd: boolean } {
+  const { colour, ground, shadow, size, opacity, clip, indent, letters, words, gone, blind, from, to, signs, nowrap, x, end } = look, plain = (why: 'hidden' | 'beside' | 'small') => ({ why, odd: false });
+  if (gone || blind || opacity < 0.1 || size <= 0 || clip < size / 2 || to - from < size * 0.6) return plain('hidden');
+  const [left, right] = reach(look, n);
+  if (indent < -400 || left > 2000 || right < from - 100 || left > to + 100 || letters < -0.4 * size || letters > 400 || words > 400) return plain('beside');
   if (size < SMALL) return plain('small');
   const text = { ...colour, a: colour.a * opacity }, near = ground.map((one) => same(text, one)), one = near.every(Boolean) && ground.every((under) => alike(over(text, under), under));
-  return { why: one && !shadow ? 'colour' : null, odd: odd || near.some(Boolean) };
+  // Lines that stand one on the other.
+  const piled = lineOf(look) < size * 0.4 && !nowrap && n * LETTER * 0.9 * size > Math.max(size, end - x);
+  return { why: one && !shadow ? 'colour' : null, odd: look.odd || piled || ground.some((under) => same(text, under, FAINT)) || clip < size * 0.8 || left < from - size / 2 || right > to + size || right < from + size / 2 || left > to - size / 2 || (signs && n > 2) };
 }
 
 /** Letters that take no room, and those that only carry a number. */
@@ -121,59 +230,87 @@ function plainly(text: string): { text: string; coded: number } {
 export const withoutSigns = (text: string): string => plainly(text).text;
 
 const count = (text: string): number => text.replace(/\s/g, '').length;
-/** Whether more stands in a box than has room in it, as far as that can be told without a browser. Walks once through all of them. */
-function overfull(root: El, looks: Map<El, Look & Box>, wide: number): Set<El> {
-  const out = new Set<El>(), lines = (run: number, size: number) => (run ? Math.ceil(run / wide) * 1.2 * size : 0);
-  const room = (el: El): { high: number; run: number } => {
-    const look = looks.get(el), size = look?.size ?? 14;
-    let high = 0, run = 0, side = 0;
-    if (look?.gone) return { high, run };
+type Looks = Map<El, Look & Box>;
+/** How high everything is that stands in each box, and which boxes hold more than has room in them, as far as that can be told without a browser. Walks once through all of them. */
+function measure(root: El, looks: Looks): { high: Map<El, number>; full: Set<El> } {
+  const highs = new Map<El, number>(), full = new Set<El>();
+  /** `run`: how long the words are that go on in the line around them, and `line` how high that line is. */
+  const room = (el: El): { high: number; run: number; line: number } => {
+    const look = looks.get(el), size = look?.size ?? 14, own = look ? lineOf(look) + 2 * look.raised : 17, wide = Math.max(size, look ? look.end - look.x : 1200);
+    let high = 0, run = 0, line = 0, side = 0, row = 0, far = 0;
+    if (look?.gone) return { high, run, line };
+    const close = () => { high += row; row = far = 0; if (run) high += (look?.nowrap ? 1 : Math.ceil(run / wide)) * line; run = line = 0; };
     for (const kid of el.kids) {
-      if (typeof kid === 'string') { run += count(kid) * 0.45 * size; continue; }
-      if (kid.tag === 'br') { high += run ? lines(run, size) : 1.2 * size; run = 0; continue; }
-      const one = room(kid);
-      if (looks.get(kid)?.inline ?? true) { high += one.high; run += one.run; } else if (kid.tag === 'td' || kid.tag === 'th') side = Math.max(side, one.high); else { high += lines(run, size) + one.high; run = 0; }
+      if (typeof kid === 'string') { const n = count(kid); if (n) { run += n * LETTER * 0.9 * size; line = Math.max(line, own); } continue; }
+      if (kid.tag === 'br') { if (run) close(); else high += own; continue; }
+      const one = room(kid), its = looks.get(kid);
+      if (its?.gone) continue;
+      // A picture stands in the line, and is as high as it says.
+      if (kid.tag === 'img') { line = Math.max(line, its?.keeps ?? 0); run += its && its.end > its.x && its.keeps !== null ? its.end - its.x : 0; continue; }
+      if (its?.inline ?? true) { high += one.high; run += one.run; if (one.run) line = Math.max(line, one.line); }
+      else if (kid.tag === 'td' || kid.tag === 'th') side = Math.max(side, one.high);
+      else if (its!.beside) { const long = its!.end - its!.x; if (run) close(); if (row && far + long > wide * 1.05) { high += row; row = far = 0; } row = Math.max(row, one.high + 2 * its!.raised); far += long; }
+      else { close(); high += one.high; }
     }
+    if (look?.inline ?? true) { high += row; return { high, run, line: line && Math.max(line, own) }; }
+    close();
     high += side;
-    if (!look || look.inline) return { high, run };
-    high += lines(run, size);
-    if (look.cut !== null && high + look.top > look.cut + size) out.add(el);
-    return { high: look.top + (look.cut ?? Math.max(high, look.high)), run: 0 };
+    highs.set(el, high);
+    if (look!.keeps !== null && !look!.scrolls && high > look!.keeps + size) full.add(el);
+    return { high: look!.top + (look!.keeps ?? Math.max(high, look!.high)) + look!.under, run: 0, line: 0 };
   };
   room(root);
-  return out;
+  return { high: highs, full };
+}
+/** Whether the box that gives the ground truly lies under these words. `path`: the elements from the words up to the root. */
+function lies(on: Ground, look: Look, n: number, path: El[], looks: Looks, highs: Map<El, number>): boolean {
+  if (on.none) return false;
+  const between = path.slice(0, path.indexOf(on.el)).map((el) => looks.get(el)!), [left, right] = reach(look, n), box = looks.get(on.el)!;
+  if (on.inline) return between.every((one) => one.inline && !one.raised) && look.size < on.size * 1.4;
+  // Its height comes from what is in it. What floats gives it none, and neither does a line without one.
+  const high = box.keeps ?? Math.max(box.high, highs.get(on.el) ?? 0), enough = high + box.top + box.under > look.size * 0.7;
+  return enough && left > on.x - look.size && right < on.end + look.size && (box.keeps === null || (highs.get(on.el) ?? 0) < box.keeps + lineOf(look) / 2) && (box.holds || !between.some((one) => one.floats)) && between.every((one) => one.inline || one.keeps === null || one.keeps + one.under > look.size * 0.7);
 }
 
 /** The words of cleaned HTML that a person sees, and what was left out of them. `ms`: so long it may take. What there was no time for is not said. */
 export function seenWords(html: string, ms: number = LIMITS.readMs): SeenWords {
   const until = Date.now() + ms, { root, styles } = readHtml(html, until), css = styles.join(''), windows = usualWindows(css), left = new Map<Unseen['why'], number>(), add = (why: Unseen['why'], letters: number) => { if (letters) left.set(why, (left.get(why) ?? 0) + letters); };
-  const views = windows.map(({ wide, rules }) => {
-    const looks = new Map<El, Look & Box>();
-    readLooks(root, css, until, rules, (el, say, blind) => { looks.set(el, lookOf((el.parent && looks.get(el.parent)) ?? START, say, el, wide, blind)); });
-    return { looks, full: overfull(root, looks, wide) };
+  const views = windows.flatMap(({ wides, rules }) => {
+    const says = new Map<Around, Say>(), all = wides.map((wide): { wide: number; looks: Looks; page: Look | null } => ({ wide, looks: new Map(), page: null }));
+    readLooks(root, css, until, rules, (el, say, blind) => { for (const one of all) one.looks.set(el, lookOf((el.parent && one.looks.get(el.parent)) ?? (one.page ??= pageLook(one.wide, says)), say, el, one.wide, blind)); }, (what, say) => { says.set(what, say); });
+    return all.map(({ looks }) => ({ looks, ...measure(root, looks) }));
   });
-  let perhaps = false;
+  let perhaps = views.some(({ looks }) => [...looks.values()].some((look) => look.covers));
   const inks = new Map<string, Colour>(), grounds = new Map<string, Colour>(), keep = (all: Map<string, Colour>, one: Colour) => { if (all.size < 200) all.set(`${one.r} ${one.g} ${one.b} ${one.a}`, one); };
-  /** `folded`: it shows only when somebody opens it. `full`: for each window, whether a box around it holds more than has room. */
-  const visit = (el: El, folded: boolean, full: boolean[]): void => {
-    const over = views.map((view, i) => full[i]! || view.full.has(el)), letters = el.kids.reduce((sum, kid) => sum + (typeof kid === 'string' ? count(kid) : 0), 0);
+  /** `path`: the elements it stands in, the nearest first. */
+  const pathOf = (el: El): El[] => { const out: El[] = []; for (let at: El | null = el; at; at = at.parent) out.push(at); return out; };
+  /** `folded`: it shows only when somebody opens it. `full`: for each window, whether a box around it holds more than has room. `low`: for each, the lowest box around it that cuts, by what is in it. */
+  const visit = (el: El, folded: boolean, full: boolean[], low: number[]): void => {
+    const over = views.map((view, i) => full[i]! || view.full.has(el)), cut = views.map(({ looks, high }, i) => { const look = looks.get(el); return look?.cuts && look.keeps === null ? Math.min(low[i]!, (high.get(el) ?? 0) + look.top + look.under) : low[i]!; });
+    const letters = el.kids.reduce((sum, kid) => sum + (typeof kid === 'string' ? count(kid) : 0), 0), closed = el.tag === 'details' && el.attrs.open === undefined, title = el.kids.find((kid) => typeof kid !== 'string' && kid.tag === 'summary');
     el.gone = false; el.quiet = false;
     if (letters) {
-      const said = views.map(({ looks }) => { const look = looks.get(el); return look ? { look, ...whyUnseen(look) } : { look: START, why: 'hidden' as const, odd: false }; }), shown = said.filter((one) => one.why === null);
+      const path = pathOf(el), said = views.map(({ looks, high }, i) => {
+        const look = looks.get(el);
+        if (!look) return { look: START, why: 'hidden' as const, odd: false };
+        const is = whyUnseen(cut[i]! < look.clip ? { ...look, clip: cut[i]! } : look, letters), text = { ...look.colour, a: look.colour.a * look.opacity };
+        // A ground that does not reach the words helps nobody: then they stand on what lies under it.
+        if (is.why === null && !is.odd) for (let { on } = look; on && !lies(on, look, letters, path, looks, high); on = on.before) if (on.under.some((one) => same(text, one, FAINT))) { is.odd = true; break; }
+        return { look, ...is };
+      }), shown = said.filter((one) => one.why === null);
       if (!shown.length) { add(said[0]!.why!, letters); el.quiet = true; } else {
-        if (folded || shown.length < said.length) add('some', letters);
+        if (folded || closed || shown.length < said.length) add('some', letters);
         perhaps ||= said.some((one, i) => one.why === null && (one.odd || over[i]));
         for (const { look } of shown) { keep(inks, look.colour); for (const one of look.ground) keep(grounds, one); }
       }
     }
-    const closed = el.tag === 'details' && el.attrs.open === undefined, title = el.kids.find((kid) => typeof kid !== 'string' && kid.tag === 'summary');
-    for (const kid of el.kids) if (typeof kid !== 'string') visit(kid, folded || (closed && kid !== title), over);
+    for (const kid of el.kids) if (typeof kid !== 'string') visit(kid, folded || (closed && kid !== title), over, cut);
   };
-  visit(root, false, views.map(() => false));
+  visit(root, false, views.map(() => false), views.map(() => Infinity));
   // A rule that is not read here can stand for any of the words.
   if (inks.size) perhaps ||= unreadRules(css, new Set(windows.flatMap(({ rules }) => [...rules]))).some((say) => {
-    const look = lookOf(START, say, null, 1200, /^(hidden|collapse)$/.test(say('visibility') ?? ''));
-    return whyUnseen(look).why !== null || (say('color') !== undefined && [...grounds.values()].some((one) => same(look.colour, one))) || (look.ground !== START.ground && [...inks.values()].some((one) => look.ground.some((under) => same(one, under))));
+    const look = lookOf(START, say, null, 1200, /^(hidden|collapse)$/.test(say('visibility') ?? '')), { why, odd } = whyUnseen({ ...look, ground: look.ground === START.ground ? [PAPER] : look.ground, colour: INK }, 20);
+    return why !== null || odd || look.covers || (say('color') !== undefined && [...grounds.values()].some((one) => same(look.colour, one))) || (look.ground !== START.ground && [...inks.values()].some((one) => look.ground.some((under) => same(one, under))));
   });
   const { text, coded } = plainly(textOf(root));
   add('signs', coded);

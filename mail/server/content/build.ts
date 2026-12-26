@@ -1,5 +1,6 @@
 /** Building a mail: from a draft to the bytes that go out. */
 import MailComposer, { type MailComposerAttachment } from 'nodemailer/lib/mail-composer';
+import { picturesIn } from '../../shared/pictures.ts';
 import type { Address, DraftBody } from '../../shared/types.ts';
 import { domainOf, emailKey, hostName, looksLikeEmail } from './addresses.ts';
 import { markSeen } from './css.ts';
@@ -97,12 +98,12 @@ export async function buildMail(mail: MailToBuild): Promise<BuiltMail> {
   }
   const words = text;
   // Only pictures that stand in an address go along. A name of a file among the words is only words.
-  const inText = new Set(cleaner.shown);
+  const inText = new Set(cleaner.shown), seen = picturesIn(html);
   if (answered && (draft.quote !== false || draft.mode === 'forward') && !hasClass(page, QUOTE_CLASS)) {
     // The whole mail goes along only when the person has it among the files.
     const quote = quoteBlock(answered, draft.mode === 'forward' ? 'forward' : 'reply', mail.zone ?? 'UTC', draft.files.find((one) => one.id === ORIGINAL)?.name);
     html += `<br>${quote.html}`; text += `\n\n${quote.text}`;
-    for (const id of answered.shown) inText.add(id);
+    for (const id of answered.shown) { inText.add(id); seen.add(id); }
   }
 
   // A picture in the text travels as a part with a name, and the text points to that name.
@@ -114,7 +115,7 @@ export async function buildMail(mail: MailToBuild): Promise<BuiltMail> {
     attachments.push({ ...asPart(file), cid: cidOf(id, mail), contentDisposition: 'inline' });
   }
   for (const one of draft.files) {
-    if (inText.has(one.id)) continue;
+    if (seen.has(one.id)) continue;
     const file = fileOf(one.id);
     if (!file) throw gone(`The file ${one.name}`);
     attachments.push(asPart({ ...file, name: one.name || file.name }));

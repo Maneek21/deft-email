@@ -42,7 +42,7 @@ describe('the thread', () => {
     await agent.must('change_draft', { draft, revision: body.revision, text: 'Yes, at two' });
     await agent.must('ask_to_send', { draft, note: 'Now with the time.' });
     expect((await list(maya)).threads[0].asks.note).toBe('Now with the time.');
-    expect((await one.page(agent.key).ask('notNow', { server: maya.server, params: { id: draft } })).status).toBe(403);
+    expect((await one.inside(agent.key).ask('notNow', { server: maya.server, params: { id: draft } })).status).toBe(403);
   });
   test.each([['archive', { do: 'move', to: 'archive' }], ['bin', { do: 'move', to: 'bin' }], ['snooze', { do: 'snooze', until: Date.now() + 9e7 }], ['the rest', { do: 'group', group: 'rest' }]])('whoever puts it away (%s) is done with the question, and an undo brings it back', async (_, what) => {
     const { maya, thread, draft } = await drafted('Please', 'inbox'), done = await act(maya, thread, what), asked = async () => (await maya.ask('drafts')).body.drafts.find((one_: any) => one_.id === draft).askedToSend?.note ?? null;
@@ -122,6 +122,37 @@ describe('a device while no page is open', () => {
     await agent.must('ask_to_send', { draft, note: 'again' });
     await quiet();
     expect(browser.got.filter((it) => 'title' in it.said)).toHaveLength(1);
+  });
+  test('is told once for each draft also when the agent asks again after many days, and when the draft came back out of a mail that was taken back', async () => {
+    const { maya, mailbox, agent } = await drafted('x', 'archive', false), browser = service.browser(), HOUR = 3_600_000;
+    await on(maya, browser);
+    const { draft, revision } = await agent.must('write_draft', { key: uuid(), kind: 'new', mailbox, to: ['a@b.example'], subject: 'New', text: 'x' }), asks = () => agent.must('ask_to_send', { draft, note: 'x' });
+    await asks(); await got(browser);
+    // It names the draft, so that the page can take it away.
+    expect(browser.got[0]!.said).toMatchObject({ threads: [], where: 'drafts', drafts: [draft] });
+    const days = async (n: number) => { one.clock.ahead += n * 24 * HOUR; await one.signIn('u_maya', maya); one.deps.inside.emit('said'); await quiet(); };
+    await days(4);
+    await asks(); await quiet();
+    // Sent for later, taken back after some days, and asked about once more.
+    const { body: out } = await maya.ask('send', { params: { id: draft }, in: { revision, key: uuid(), at: one.now() + 9 * 24 * HOUR } });
+    await days(5);
+    expect((await maya.ask('takeBack', { params: { id: out.id } })).status).toBe(200);
+    await asks(); await quiet();
+    expect(browser.got.filter((it) => 'title' in it.said)).toHaveLength(1);
+    // With the draft its row goes too.
+    await maya.ask('dropDraft', { params: { id: draft } });
+    await days(4);
+    expect(one.store.db.prepare("SELECT count(*) FROM push_mail WHERE mail LIKE 'draft:%'").pluck().get()).toBe(0);
+  });
+  test('is told of a question that came again after one that was taken back before anybody heard of it', async () => {
+    const { maya, thread, agent, draft } = await drafted('x', 'archive', false), browser = service.browser(), { revision } = (await maya.ask('drafts')).body.drafts.find((it: any) => it.id === draft);
+    await on(maya, browser);
+    await agent.must('ask_to_send', { draft, note: 'x' });
+    await agent.must('change_draft', { draft, revision, text: 'Yes, at two' });
+    await quiet();
+    expect(browser.got).toEqual([]);
+    await agent.must('ask_to_send', { draft, note: 'Now it is ready' });
+    expect((await got(browser))[0]!.said).toMatchObject({ tag: thread, title: 'Helper asks you to send a mail' });
   });
   test('says nothing of it when nothing may be said, and in quiet hours it waits', async () => {
     const { maya, mailbox, thread, agent, draft } = await drafted('x', 'archive', false), browser = service.browser(), zone = 'UTC', hour = (ms: number) => new Date(one.now() + ms).toISOString().slice(11, 16);

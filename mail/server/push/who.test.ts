@@ -162,7 +162,7 @@ describe('who may hear of it', () => {
     for (const secret of [browser.endpoint, new URL(browser.endpoint).pathname, browser.keys.auth, browser.keys.p256dh]) expect(JSON.stringify(told)).not.toContain(secret);
     expect(await devices(jonas)).toEqual([]);
     for (const [name, asking] of [['changeDevice', { params: { id: body.id }, in: { says: 'who' } }], ['dropDevice', { params: { id: body.id } }]] as const) expect((await jonas.ask(name, asking)).body.error.code).toBe('not-found');
-    const agent = one.page(one.agent('u_maya', ['read', 'file', 'draft'], [id]).key);
+    const agent = one.inside(one.agent('u_maya', ['read', 'file', 'draft'], [id]).key);
     agent.server = maya.server;
     for (const [name, asking] of [['devices', {}], ['deviceKey', {}], ['addDevice', { in: { name: 'x', endpoint: browser.endpoint, keys: browser.keys, clears: false, ...choice() } }], ['dropDevice', { params: { id: body.id } }]] as const) expect([name, (await agent.ask(name, asking)).body.error.code]).toEqual([name, 'not-allowed']);
     // Nor do they lie in the open where the file is.

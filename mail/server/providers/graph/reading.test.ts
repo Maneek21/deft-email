@@ -5,6 +5,8 @@ import { NotNow, SignedOut } from '../provider.ts';
 import { AT_ONCE } from '../../../test/fake-microsoft/index.ts';
 import type { GraphProvider } from './provider.ts';
 import { PATIENCE } from './reading.ts';
+import { Hours } from '../gmail/test/world.ts';
+import { Meter } from './meter.ts';
 import { desk, never, quick, type Desk } from './test/world.ts';
 
 const MB = 1024 * 1024, MINUTE = 60_000, DAY = 86_400_000;
@@ -35,6 +37,15 @@ describe('the mailbox', () => {
     it.box.deliver({ subject: 'In it', folder: deep }); it.box.moveFolder(work, it.box.known('deleteditems'));
     expect((await all()).got).toMatchObject([{ place: 'bin', labels: [] }]);
     expect((await it.provider.check(never)).labels).toEqual([]);
+  });
+  test('a folder in the bin goes away while everything is listed: what lies beside it in the bin stays', async () => {
+    const bin = it.box.known('deleteditems'), deep = it.box.makeFolder('Old', bin);
+    it.box.deliver({ subject: 'Beside it', folder: bin }); it.box.deliver({ subject: 'In it', folder: deep });
+    let lists = 0;
+    // Its list comes last.
+    it.microsoft.behaviour.meanwhile = (name) => { if (name === 'messages.delta' && ++lists === 6) it.box.dropFolder(deep); };
+    expect((await all()).got.map(subject)).toEqual(['Beside it']);
+    expect(lists).toBeGreaterThanOrEqual(6);
   });
   test('of a large mailbox the newest are there before the list of everything is, and new mail does not wait for it either', async () => {
     PATIENCE.ms = 0;
@@ -166,6 +177,28 @@ describe('what has changed', () => {
     await it.provider.labels(never);
     if (!two.lost) expect((await since(state)).labels).toBeUndefined();
   });
+  test.each([['goes', true], ['one of its mails goes', false]])('a folder is thrown away, and %s for good before anybody has come to it: so does its mail', async (_, whole) => {
+    const work = it.box.makeFolder('Work'), ref = it.box.deliver({ subject: 'Filed', folder: work, at: Date.now() - DAY }), began = await start();
+    await all();
+    const { state } = await since(began);
+    // As much new mail as is worked off in one look, and the inbox goes first.
+    for (let i = 0; i < 100; i++) it.box.deliver({ subject: `New ${i}` });
+    it.box.moveFolder(work, it.box.known('deleteditems'));
+    const one = await it.provider.changes(state, never);
+    expect([one.lost, one.more, about(one.changes, ref)]).toEqual([false, true, []]);
+    if (whole) it.box.dropFolder(work); else it.box.destroy(ref);
+    const two = await since(one.state!);
+    expect(two.lost || about(two.changes, ref).some((it) => it.is === 'gone')).toBe(true);
+  });
+  test('a folder is thrown away, and one of its mails goes for good before the next look: that one is gone, the other lies in the bin', async () => {
+    const work = it.box.makeFolder('Work'), refs = ['One', 'Two'].map((name) => it.box.deliver({ subject: name, folder: work, at: Date.now() - DAY })), began = await start();
+    await all();
+    const { state } = await since(began);
+    it.box.moveFolder(work, it.box.known('deleteditems'));
+    it.box.destroy(refs[0]!);
+    const next = await since(state);
+    expect(next.lost ? 'compared' : [about(next.changes, refs[0]!), about(next.changes, refs[1]!)]).toMatchObject([[{ is: 'gone' }], [{ is: 'changed', place: 'bin' }]]);
+  });
   test('a folder lies in the bin for the moment in which the folders are asked for, and is back before the next look', async () => {
     const work = it.box.makeFolder('Work');
     it.box.deliver({ folder: work });
@@ -263,6 +296,32 @@ describe('how much is asked', () => {
     it.microsoft.behaviour.say.push({ status: 429, headers: { 'Retry-After': '7' }, on: /messages\.value/ }, { status: 503, headers: { 'Retry-After': '3' }, on: /messages\.value/ });
     expect((await all()).got).toHaveLength(10);
   });
+  test('a day without a number to count from is counted from now', async () => {
+    it.microsoft.behaviour.say.push({ status: 429, headers: { 'Retry-After': new Date(Date.now() + 10 * MINUTE).toUTCString(), Date: '' } });
+    const { waitMs } = await it.provider.check(never).then(() => ({ waitMs: 0 }), (error: { waitMs: number }) => error);
+    expect(waitMs).toBeGreaterThan(9 * MINUTE); expect(waitMs).toBeLessThanOrEqual(10 * MINUTE);
+  });
+  test('a mailbox that fills never stands still for long, and there is always room for a person', async () => {
+    let running = 0;
+    const time = new Hours(() => false), meter = new Meter(time), went: number[] = [], COUNT = 25_000;
+    try {
+      let left = COUNT, longest = 0;
+      const fill = async () => { while (left-- > 0) { const asked = time.at; await meter.turn('fill', never, async () => { expect(++running).toBeLessThanOrEqual(3); longest = Math.max(longest, time.at - asked); went.push(time.at); await new Promise<void>((done) => { time.after(80, done); }); running--; }); } };
+      await Promise.all([fill(), fill(), fill()]);
+      expect(longest).toBeLessThan(10_000);
+      for (let i = 9000; i < COUNT; i += 100) expect(went[i]! - went[i - 9000]!).toBeGreaterThanOrEqual(10 * MINUTE);
+      // More than 11 in a second, where Microsoft lets nobody have more than 16.
+      expect((went.at(-1)! - went[0]!) / 1000).toBeLessThan(COUNT / 11);
+    } finally { time.stop(); }
+  });
+  test('when persons have used up what is left, filling does not wait in here for minutes: it hears how long it is, and a person still goes', async () => {
+    const time = new Hours(() => false), meter = new Meter(time), now = async () => {};
+    try {
+      for (let i = 0; i < 9000; i++) await meter.turn('person', never, now);
+      await expect(meter.turn('fill', never, now)).rejects.toMatchObject({ waitMs: expect.toSatisfy((ms: number) => ms > 9 * MINUTE && ms <= 10 * MINUTE + 1000) });
+      await meter.turn('person', never, now);
+    } finally { time.stop(); }
+  });
   test('a long pause is said to whoever asks, and nobody asks again before it is over', async () => {
     it.microsoft.behaviour.say.push({ status: 429, headers: { 'Retry-After': '600' } });
     await expect(it.provider.check(never)).rejects.toMatchObject({ waitMs: 600_000 });
@@ -270,6 +329,25 @@ describe('how much is asked', () => {
     const asked = it.box.calls.length;
     await expect(it.provider.page(null, 5, never)).rejects.toThrow('wait');
     expect(it.box.calls.length).toBe(asked);
+  });
+  test('a pause of hours is as long as Microsoft says', async () => {
+    it.microsoft.behaviour.say.push({ status: 429, headers: { 'Retry-After': '7200' } });
+    await expect(it.provider.check(never)).rejects.toMatchObject({ waitMs: 7_200_000 });
+  });
+  test('whoever waits for a place hears of a pause too: nothing more is asked', async () => {
+    const refs = Array.from({ length: 5 }, (_, i) => it.box.deliver({ subject: `Mail ${i}` }));
+    await it.provider.check(never);
+    const before = it.box.calls.length;
+    Object.assign(it.microsoft.behaviour, { slowMs: 60, say: Array.from({ length: 4 }, () => ({ status: 429, headers: { 'Retry-After': '600' } })) });
+    expect(await Promise.all(refs.map((ref) => it.provider.raw(ref, never).then(() => 'came', (error: { waitMs?: number }) => (error.waitMs ?? 0) > 590_000)))).toEqual([true, true, true, true, true]);
+    expect(it.box.calls.length - before).toBe(AT_ONCE);
+  });
+  test('the page where one signs in asks to wait: it is not asked again before that is over', async () => {
+    it.microsoft.behaviour.renew.push({ status: 429, error: 'temporarily_unavailable' });
+    const asked = () => it.microsoft.heard.filter((one) => one.path.endsWith('/token')).length;
+    await expect(it.provider.check(never)).rejects.toMatchObject({ waitMs: 60_000 });
+    await expect(it.provider.check(never)).rejects.toThrow('wait');
+    expect(asked()).toBe(1);
   });
   test('the sign-in is over: every question says so', async () => {
     const state = await start();
@@ -319,6 +397,29 @@ describe('what a person does', () => {
     it.box.destroy(ref);
     expect(await it.provider.dropLabel(work.ref, never)).toEqual({ ok: true });
     expect(await names()).toEqual(['North', 'Work', 'Work/Clients']);
+    // Once more with the same name, of which one lies in the bin by now.
+    const again = await it.provider.makeLabel('North/2026', never);
+    expect(await it.provider.dropLabel(again.ref, never)).toEqual({ ok: true });
+    expect(await names()).toEqual(['North', 'Work', 'Work/Clients']);
+  });
+  test('a folder goes into another one where its old name is taken, under a new name', async () => {
+    const work = await it.provider.makeLabel('Work', never);
+    await it.provider.makeLabel('Clients/Work', never);
+    expect(await it.provider.renameLabel(work.ref, 'Clients/Partners', never)).toEqual({ ref: work.ref, name: 'Clients/Partners' });
+  });
+  test.each([['', false], [', also when one of that name is in there already', true]])('a mail that comes into a folder in the moment in which that is deleted lies in the bin with it%s', async (_, other) => {
+    const work = await it.provider.makeLabel('Work', never);
+    if (other) it.box.makeFolder('Work', it.box.known('deleteditems'));
+    let ref = '';
+    it.microsoft.behaviour.meanwhile = (name) => { if (/^folders\.(move|delete)$/.test(name)) ref ||= it.box.deliver({ subject: 'Just now', folder: work.ref }); };
+    expect(await it.provider.dropLabel(work.ref, never)).toEqual({ ok: true });
+    expect(it.box.mails()).toMatchObject([{ ref, place: 'bin' }]);
+  });
+  test('a folder that was thrown away in Outlook takes no more mail', async () => {
+    const work = await it.provider.makeLabel('Work', never), ref = it.box.deliver({ subject: 'Waits' });
+    it.box.moveFolder(work.ref, it.box.known('deleteditems'));
+    expect(await it.provider.apply([ref], { place: 'archive', addLabels: [work.ref] }, never)).toMatchObject([{ ok: false, text: 'This folder is not there any more.' }]);
+    expect(it.box.mails()).toMatchObject([{ ref, place: 'inbox' }]);
   });
 });
 
@@ -342,4 +443,6 @@ test('search: words, people, times, marks and places, the newest first', async (
   expect(await find('paper newer_than:10d older_than:36h')).toEqual([mine, paper]);
   expect(await find('newer_than:36h -in:spam')).toEqual([filed]);
   expect(await find('in:anywhere')).toEqual([]);
+  const both = put('Cash AND NOT cheque');
+  expect(await find('"Cash AND NOT cheque"')).toEqual([both]);
 });

@@ -7,6 +7,8 @@ const PAPER = 'Paper samples for the spring book', PROOF = 'Proof of the cover',
 const agents = (way: Way) => way.page.getByRole('region', { name: 'Agents' }).or(way.page.locator('section[aria-labelledby="set-agents"]')).first(), log = (way: Way) => way.page.locator('.agent-log');
 /** Out of the settings, with the key as it stands there to be copied. */
 async function letIn(way: Way, name: string, rights = RIGHTS): Promise<Assistant> {
+  // As in a browser of a person, who presses Copy: the key is with them then, and the window closes.
+  await way.page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await way.settings();
   await way.press(way.button('Add an agent', agents(way)));
   const form = way.page.getByRole('dialog', { name: 'Add an agent' }), box = (label: string) => form.getByRole('checkbox', { name: new RegExp(`^${label}`) });
