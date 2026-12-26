@@ -70,8 +70,8 @@ export class Meter {
       if (!rank) return;
       while (this.#spent[0] && this.#spent[0].at + SPAN <= now) this.#spent.shift();
       const first = this.#rows[rank][0]!, at = this.#when(first, rank, now);
-      // A file that must wait for minutes does not stand in the way of everything else.
-      if (first.bytes && at - now > PATIENCE) { this.#rows[rank].shift(); first.no(slow(at - now)); continue; }
+      // A file that must wait for minutes does not stand in the way of everything else. Nor does anybody wait in here for longer than filling ever has to: other mailboxes may be waiting for this one to come to its end.
+      if (at - now > (first.bytes ? PATIENCE : EVENLY)) { this.#rows[rank].shift(); first.no(slow(at - now)); continue; }
       if (at > now) { this.#ring = this.time.after(at - now, () => { this.#ring = null; this.#look(); }); return; }
       this.#rows[rank].shift();
       const last = this.#spent.at(-1);
