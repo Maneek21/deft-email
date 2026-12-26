@@ -69,6 +69,7 @@ export class GmailProvider implements MailProvider {
 
   apply(refs: Ref[], change: Change, signal: AbortSignal): Promise<ChangeResult[]> { return apply(this.#api, refs, change, signal); }
   send(mail: FrozenMail, signal: AbortSignal): Promise<SendResult> { return send(this.#api, (stop) => sendAs(this.#api, stop), mail, signal); }
+  get rests(): number { return this.#api.rests; }
   findSent(what: Wanted, since: number, signal: AbortSignal) { return findSent(this.#api, this.#heads, what, since, signal); }
   saveDraft(before: Ref | null, mime: Uint8Array, signal: AbortSignal, threadRef: string | null = null): Promise<Ref> { return this.#drafts.save(before, mime, threadRef, signal); }
   readDraft(ref: Ref, signal: AbortSignal) { return this.#drafts.read(ref, signal); }

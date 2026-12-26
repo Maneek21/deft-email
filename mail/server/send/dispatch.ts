@@ -103,7 +103,7 @@ async function frozen(deps: Deps, row: OutgoingRow): Promise<FrozenMail | null> 
 const WAITS: OutgoingRow['state'][] = ['held', 'scheduled', 'queued'];
 async function dispatch(deps: Deps, row: OutgoingRow, signal: AbortSignal, pause: (ms: number) => Promise<void>, rests: Rests): Promise<void> {
   const { store, auth, access } = deps, { db, now } = store;
-  const wait = (ms: number, text: string, fix: string) => { if (db.prepare("UPDATE outgoing SET state = 'queued', next_at = ?, waits_since = ?, text = ?, fix = ? WHERE id = ? AND closed_at IS NULL AND state IN ('held', 'scheduled', 'queued')").run(now() + ms, now(), text, fix, row.id).changes) tellOutgoing(deps, row.id); };
+  const wait = (ms: number, text: string, fix: string) => { if (db.prepare("UPDATE outgoing SET state = 'queued', next_at = ?, waits_since = ?, text = ?, fix = ? WHERE id = ? AND closed_at IS NULL AND state IN ('held', 'scheduled', 'queued') AND goes_at <= ?").run(now() + ms, now(), text, fix, row.id, now()).changes) tellOutgoing(deps, row.id); };
   if (row.kind === 'mail' && !await cleared(deps, row, signal, wait)) return;
   // Read first, so that nothing takes time between the yes of Deft, the look at the rights and the mail.
   const mail = await frozen(deps, row);
@@ -167,7 +167,7 @@ async function dispatch(deps: Deps, row: OutgoingRow, signal: AbortSignal, pause
 
 /**
  * A copy of the draft may still lie in Drafts, and somebody may have sent it from there. So it is taken away before the mail goes, or it is known what became of it. When that can not be asked, a mail that has waited waits on.
- * One that was sent a moment ago goes: in these seconds the copy may lie there. One that has waited for an hour of its own and is told to go now is not that. Not when it lies in another mailbox that does not answer: it may have been sent from there long ago, so its draft comes back and warns, unless the person was told so and is sure. After a day nothing goes any more, so nothing has to be looked at, and the steps after this one say so to the person.
+ * One that was sent a moment ago goes: in these seconds the copy may lie there. One that has waited for an hour of its own and is told to go now is not that, and neither is one whose provider asks us to wait. Not when it lies in another mailbox that does not answer: it may have been sent from there long ago, so its draft comes back and warns, unless the person was told so and is sure. After a day nothing goes any more, so nothing has to be looked at, and the steps after this one say so to the person.
  */
 async function cleared(deps: Deps, row: OutgoingRow, signal: AbortSignal, wait: (ms: number, text: string, fix: string) => void): Promise<boolean> {
   const late = deps.store.now() - row.goes_at;
@@ -185,11 +185,15 @@ async function cleared(deps: Deps, row: OutgoingRow, signal: AbortSignal, wait: 
       refuse(deps, row.id, `A copy of this lies in the Drafts of ${email}, which can not be opened now, and nobody can say whether it was sent from there. So this did not go.`, 'Look in Sent of that mailbox. If it was not sent, send it again.', ['held'], () => { warn.run(MAY_HAVE_GONE, row.draft); });
       return false;
     }
-    if (just || error instanceof Refusal || error instanceof DeftAway || error instanceof SignedOut) return true;
-    wait(why instanceof SlowDown ? why.waitMs : closed ? 5 * MINUTE : MINUTE / 2, closed ? COPY_SHUT : COPY_WAITS, closed ? `It lies in ${email}. Sign in there again. Or look in Sent of that mailbox, press “Stop and edit” and send it once more.` : 'It goes out by itself when your mail provider answers.');
+    // Who asks us to wait would not take this mail now either, so its copy is looked at first after all.
+    const rests = why instanceof SlowDown ? why.waitMs : stop.aborted ? restsOf(deps, row.mailbox) : 0;
+    if ((just && !rests) || error instanceof Refusal || error instanceof DeftAway || error instanceof SignedOut) return true;
+    wait(rests ? rests : closed ? 5 * MINUTE : MINUTE / 2, closed ? COPY_SHUT : COPY_WAITS, closed ? `It lies in ${email}. Sign in there again. Or look in Sent of that mailbox, press “Stop and edit” and send it once more.` : 'It goes out by itself when your mail provider answers.');
     return false;
   }
 }
+
+const restsOf = (deps: Deps, mailbox: string): number => { try { return deps.providers.of(mailbox).rests ?? 0; } catch { return 0; } };
 
 /** Writes down what the provider said, all of it at once. */
 function write(deps: Deps, id: string, provider: MailProvider, result: SendResult, { size, waitMs, heard, way }: { size: number; waitMs: number; heard: boolean; way: number }, rests: Rests): void {

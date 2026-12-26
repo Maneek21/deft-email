@@ -299,6 +299,44 @@ test('words that were left when the page was put away do not come back over what
     it.close(); it = new Browser();
   }
 });
+test('words that the store refuses are left however often the page is put away, and go as soon as the store has them', async () => {
+  let one = await it.open();
+  await it.offline();
+  let room = full('writing');
+  const id = write(one);
+  await until(() => one.mail.atRisk() === 1);
+  one.mail.leaveWords();
+  one.mail.leaveWords();
+  room();
+  // It comes back, and there is room again.
+  await until(() => one.mail.atRisk() === 0);
+  expect(it.kept.has(WORDS)).toBe(false);
+  room = full('writing');
+  one.mail.drafts.write(id, { html: '<div>Written later.</div>' });
+  await until(() => one.mail.atRisk() === 1);
+  one.mail.leaveWords();
+  one.mail.leaveWords();
+  it.kill(one);
+  room();
+  one = await it.open();
+  await settle();
+  expect(texts(one)).toEqual(['Written later.']);
+});
+test('of two drafts that were left only the one that the store does not have stays', async () => {
+  const one = await it.open(), copy = inside(one.mail).copy!, real = copy.keepWriting.bind(copy);
+  await it.offline();
+  write(one, { subject: 'Kept' });
+  const id = write(one), go = new Promise(() => {});
+  await until(async () => (await it.store(one)).writing.filter((x) => x.unsaved).length === 2);
+  copy.keepWriting = ((...given: Parameters<typeof real>) => (given[0].id === id ? go : real(...given))) as typeof real;
+  one.mail.drafts.write(one.mail.drafts.list().find((x) => x.body.subject === 'Kept')!.id, { html: '<div>Taken.</div>' });
+  one.mail.drafts.write(id, { html: '<div>Not taken.</div>' });
+  one.mail.leaveWords();
+  const left = () => (Object.values(JSON.parse(it.kept.get(WORDS) ?? '{}')) as { all: { body: { html: string } }[] }[]).flatMap((x) => x.all.map((y) => y.body.html));
+  expect(left().sort()).toEqual(['<div>Not taken.</div>', '<div>Taken.</div>']);
+  await until(() => left().length === 1);
+  expect(left()).toEqual(['<div>Not taken.</div>']);
+});
 test('in the moment in which the session is gone another tab can see that this device is locked', async () => {
   const one = await it.open(), gone = it.kept.delete.bind(it.kept);
   let locked: boolean | null = null;

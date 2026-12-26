@@ -240,7 +240,7 @@ describe.each(['folders', 'labels'] as const)('in a mailbox with %s', (style) =>
     goesOn('Changed there.');
     const { ref } = (await provider().readDraft!(copy(draft.id)!.ref!, new AbortController().signal))!, dispatched = (await it.send(draft)).body;
     // As it stood there before: the place of the last look, and no name.
-    await it.one.restart(() => { const db = openWorkspace(workspacePath(it.one.config.data), vault(masterKey(it.one.config, () => {}))); try { db.prepare('UPDATE draft_copies SET ref = ?').run(ref); db.exec('ALTER TABLE draft_copies DROP COLUMN owners; ALTER TABLE draft_copies DROP COLUMN seen; ALTER TABLE draft_copies DROP COLUMN name; ALTER TABLE draft_copies DROP COLUMN theirs'); db.prepare("UPDATE meta SET value = value - 2 WHERE key = 'form of send'").run(); } finally { db.close(); } });
+    await it.one.restart(() => { const db = openWorkspace(workspacePath(it.one.config.data), vault(masterKey(it.one.config, () => {}))); try { db.prepare('UPDATE draft_copies SET ref = ?').run(ref); db.exec('ALTER TABLE draft_copies DROP COLUMN owners; ALTER TABLE draft_copies DROP COLUMN seen; ALTER TABLE draft_copies DROP COLUMN name; ALTER TABLE draft_copies DROP COLUMN theirs'); db.prepare("UPDATE meta SET value = value - 3 WHERE key = 'form of send'").run(); } finally { db.close(); } });
     const maya = await it.one.signIn('u_maya');
     it.go();
     const own: Draft = await until(async () => { const [one] = (await maya.ask('drafts')).body.drafts; return one; }, 'what they wrote was deleted');
@@ -385,6 +385,20 @@ test('in a mailbox with folders, what somebody made of the copy is sent from the
   await until(async () => (await alone()).mayHaveGone === SENT_ELSEWHERE, 'the draft does not warn');
   expect(await it.state(out.id, 'on-hold')).toMatchObject({ hold: 'restored' });
   expect(words(await alone())).toBe('Changed here.');
+});
+
+test.each(['folders', 'labels'] as const)('in a mailbox with %s, what somebody made of the copy is sent from there right before we take it away, and Sent does not answer in that moment: it is asked again, the draft warns and the mail is held', async (style) => {
+  it = await start(style);
+  const first = await copied();
+  goesOn('Changed there.');
+  const out = (await it.send(first, later())).body, own = await alone();
+  expect(copy(own.id)).toMatchObject({ name: first.id });
+  before('dropDraft', () => { sendThere(); });
+  before('findSent', () => { throw new Error('the line was cut'); });
+  await it.save(own, { html: '<p>Changed here.</p>' });
+  await until(async () => { it.go(1000); return (await alone()).mayHaveGone === SENT_ELSEWHERE; }, 'the draft does not warn');
+  expect(await it.state(out.id, 'on-hold')).toMatchObject({ hold: 'restored' });
+  expect([words(await alone()), text()]).toEqual(['Changed here.', []]);
 });
 
 test('what we put into Sent on the word of the person is no proof, also when the provider files its copies itself', async () => {

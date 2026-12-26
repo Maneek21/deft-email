@@ -378,7 +378,7 @@ test('send later: a sensible time, the list, another time, and back to writing',
   await page.getByLabel('Another time').fill('2026-12-10T09:30');
   await page.getByRole('dialog').getByRole('button', { name: 'Change' }).click();
   await expect(page.locator('.message').last()).toContainText('Goes out Thu, Dec 10, 9:30 AM');
-  expect((await asked(page, /\/send$/)).map((one) => one.body!.at)).toEqual([Date.parse('2026-12-09T08:00+01:00'), Date.parse('2026-12-10T09:30+01:00')]);
+  expect((await asked(page, /\/(send|hour)$/)).map((one) => one.body!.at)).toEqual([Date.parse('2026-12-09T08:00+01:00'), Date.parse('2026-12-10T09:30+01:00')]);
   await page.locator('.message').last().getByRole('button', { name: 'Stop and edit' }).click();
   await expect(editor(page)).toHaveText('Good morning.');
 });

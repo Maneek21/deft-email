@@ -9,6 +9,7 @@ import { mime } from '../providers/fake/index.ts';
 import { restore } from '../store/restore.ts';
 import { QUIET } from './copies.ts';
 import { GRACE } from './dispatch.ts';
+import { SlowDown } from '../providers/provider.ts';
 import { copyInSent } from './ours.ts';
 import type { OutgoingRow } from './outgoing.ts';
 import { newest, quiet, start, type It } from './test/start.ts';
@@ -242,6 +243,42 @@ test('a mail that is sent at once does not go while its copy lies in another mai
   }
   expect(other.box.went).toEqual([]);
   vi.restoreAllMocks();
+});
+
+test('a mail that is sent at once waits when its provider asks for a pause, also when it says so without a word, and its copy is looked at before it goes', async () => {
+  const real = AbortSignal.timeout.bind(AbortSignal);
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => real(ms === 10_000 ? 50 : ms));
+  for (const quietly of [false, true]) {
+    if (quietly) await it.one.stop();
+    it = await start('labels');
+    const draft = await copied(), provider = it.one.deps.providers.of(it.mailbox), { dropDraft } = provider;
+    provider.dropDraft = quietly ? (_ref, signal) => new Promise<never>((_done, fail) => { signal.addEventListener('abort', () => { fail(signal.reason as Error); }, { once: true }); }) : async () => { throw new SlowDown(15_000); };
+    if (quietly) Object.assign(provider, { rests: 15_000 });
+    const out = (await it.send(draft)).body;
+    it.go();
+    expect(await it.state(out.id, 'queued')).toMatchObject({ text: expect.stringContaining('Drafts') });
+    // In this pause somebody sends the copy from there.
+    sendThere();
+    Object.assign(provider, { dropDraft, rests: 0 });
+    it.go(16_000);
+    await it.state(out.id, 'on-hold');
+    expect(it.box.went).toEqual([]);
+  }
+  vi.restoreAllMocks();
+});
+
+test('a mail whose hour has come waits for its provider, and the person gives it another hour meanwhile: it stands there with that hour', async () => {
+  it = await start('labels');
+  const draft = await copied(), provider = it.one.deps.providers.of(it.mailbox);
+  provider.dropDraft = provider.readDraft = async () => { throw new Error('the line was cut'); };
+  const out = (await it.send(draft, later())).body, at = it.one.now() + 24 * HOUR;
+  let asked = false;
+  provider.dropDraft = provider.readDraft = async () => { if (!asked) { asked = true; await it.maya.ask('hour', { params: { id: out.id }, in: { at } }); } throw new Error('the line was cut'); };
+  it.one.clock.ahead += 3 * HOUR;
+  it.one.deps.inside.emit('outgoing', it.mailbox);
+  await until(() => asked, 'nobody looked at the copy');
+  await quiet();
+  expect(await it.out(out.id)).toMatchObject({ state: 'scheduled', goesAt: at });
 });
 
 test('a mailbox is disconnected while nobody can look at the copies in it: what goes on in another one waits for the person, and says why', async () => {

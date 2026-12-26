@@ -78,6 +78,7 @@ export class Api {
   readonly #line: Line; readonly #key: Key; readonly #meter: Meter;
   constructor(line: Line, key: Key, meter: Meter) { this.#line = line; this.#key = key; this.#meter = meter; }
   get time(): Clock { return this.#meter.time; }
+  get rests(): number { return this.#meter.rests; }
 
   /** One call. It is asked again when the line breaks or Google is busy. */
   async ask<T>(call: Call, rank: Rank, signal: AbortSignal): Promise<T> {

@@ -1,6 +1,7 @@
 /** The disk is gone, and the server is set back to its last copy. What was done since then is not in it, and nothing of that may be done a second time. */
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import type { FakeMailbox } from '../../../server/providers/fake/index.ts';
 import { timeOf } from '../../../server/store/backup.ts';
 import { restore } from '../../../server/store/restore.ts';
 import { expect, outgoing, test, until } from './hands.ts';
@@ -36,6 +37,10 @@ test('set back to a copy: the list is as at the provider, what may have gone out
   await way.openWritten(PAPER);
   await way.press(way.button('Send now', page.locator('main')));
   await way.gone(2);
+  // Somebody deletes it in Sent. What lies there would answer for itself later.
+  await until(() => one.store.db.prepare("SELECT 1 FROM outgoing WHERE subject = ? AND copy = 'filed'").get(`Re: ${PAPER}`), 'it does not lie in Sent');
+  const box = way.maya.box as FakeMailbox;
+  box.removeElsewhere(box.mails('sent').find((mail) => Buffer.from(mail.raw).includes(`Subject: Re: ${PAPER}`))!.ref);
   await way.goTo('Inbox');
   await way.open(PROOF);
   await way.act('archive');

@@ -154,7 +154,7 @@ export class Mail {
     this.line = { up: world.online(), since: world.now(), why: 'device' };
     this.wire = { fetch: (...args) => world.fetch(...args), ...(world.upload ? { upload: world.upload } : {}), session: () => this.session?.session ?? null, heard: (trouble, session) => { if (session === (this.session?.session ?? null)) this.heard(trouble); } };
     const host: DraftHost = {
-      call: (name, ask) => this.call(name, ask), busy: (id, own = false) => this.uploads.of(id).some((one) => !own || one.by === undefined || one.by === this.name), tab: this.name, open: () => this.open_(),
+      call: (name, ask) => this.call(name, ask), busy: (id, others) => this.uploads.of(id).some((one) => one.by === undefined || one.by === this.name || !others?.has(one.by)), took: () => this.takeLeft(), tab: this.name, open: () => this.open_(),
       keep: async (one, saw, aside, from) => await this.copy?.keepWriting(one, this.name, saw, aside, from) ?? { is: 'not' },
       forget: (id, mark) => { void this.copy?.dropWriting(id, mark); this.uploads.forget(id); },
       hear: async (draft) => await this.copy?.hearWriting(draft, this.me?.server ?? '') ?? null,
@@ -215,14 +215,16 @@ export class Mail {
   field(take: () => void): () => void { this.fields.add(take); return () => { this.fields.delete(take); }; }
   /** The page goes in this moment, and with it what the store has not taken yet. */
   leaveWords() {
-    const who = this.session?.who, all = who ? this.drafts.pending() : [], mine = this.left = {};
-    if (!who) return;
-    this.keeper.leaveWords(nameOf(who), this.name, all);
-    // It was only put away and lives on. As soon as the store has them nothing of them stays here: at the next start they would be older than what was written since.
-    if (all.length) void this.drafts.kept_(all).then((kept) => { if (kept && this.left === mine) this.keeper.leaveWords(nameOf(who), this.name, []); });
+    const who = this.session?.who;
+    if (who) this.keeper.leaveWords(nameOf(who), this.name, this.left = this.drafts.pending());
   }
-  /** Names what was left last. */
-  private left: object = {};
+  /** What was left last, as long as the store does not have it. */
+  private left: Writing[] = [];
+  /** The page was only put away and lives on. What the store has by now does not stay here: at the next start it would be older than what was written since. */
+  private takeLeft() {
+    const who = this.session?.who, all = this.drafts.pending().map((one) => one.id), still = this.left.filter((one) => all.includes(this.drafts.all.now(one.id)));
+    if (who && still.length < this.left.length) this.keeper.leaveWords(nameOf(who), this.name, this.left = still);
+  }
 
   // ── Coming in ───────────────────────────────────────────────────
   /** Who is signed in on this device, before anything is asked. */
@@ -366,7 +368,7 @@ export class Mail {
     if (life === this.life && !this.written) { this.written = true; this.changed(); }
   }
   private readDrafts(): Promise<void> {
-    const { life } = this, asked = this.drafts.asking(), run = this.call('drafts').then(({ drafts }) => { if (life !== this.life) return; this.drafts.toldAll(drafts, asked); this.drafted = true; this.changed(); }).finally(() => { if (this.drafting === run) this.drafting = null; });
+    const { life } = this, asked = this.drafts.asking(), run = this.call('drafts').then(({ drafts }) => { if (life !== this.life) return; this.drafts.toldAll(drafts, asked); if (this.drafting === run) this.drafted = true; this.changed(); }).finally(() => { if (this.drafting === run) this.drafting = null; });
     return this.drafting = run;
   }
   /** Waits for the first list of drafts. */
@@ -398,7 +400,7 @@ export class Mail {
     this.forgetMail(); this.drafts.clear(); this.uploads.clear();
     for (const one of [this.befores, this.answers, this.keeping, this.boxes, this.unkept, this.aside, this.fails, this.asked_, this.labelled]) one.clear();
     this.loading.clear();
-    this.shows = new Set(); this.waiting = []; this.unsure = []; this.me = null; this.event = null; this.current = null; this.running = new Set(); this.tries = { mail: 0, deft: 0 }; this.tooOld = this.drafts.locked = false; this.written = false;
+    this.shows = new Set(); this.left = []; this.waiting = []; this.unsure = []; this.me = null; this.event = null; this.current = null; this.running = new Set(); this.tries = { mail: 0, deft: 0 }; this.tooOld = this.drafts.locked = false; this.written = false;
     this.filling = this.restoring = false; this.trimmedAt = 0; this.pulses = this.choosing = 0; this.stale = false;
   }
   unsent() { return this.drafts.unsent() + this.waiting.length; }
@@ -534,7 +536,7 @@ export class Mail {
     if (down) { this.stale = true; this.beat_(); }
     // The thread on the screen was opened without a line: what stands beside it is asked for now.
     // Meanwhile somebody can have made another version of a draft that waits to be sent: the list is read anew before it goes.
-    else { this.drafted = false; clearTimeout(this.pulse); this.pulses = 0; this.stream?.now(); const { life } = this; queueMicrotask(() => { if (life !== this.life) return; void this.run(); this.drafts.saveAll(); this.uploads.run(); if (this.current && this.unasked.has(this.current)) void this.beside(this.current); if (this.current && this.missing.get(this.current)?.silent) this.tryAgain(this.current); }); }
+    else { this.drafted = false; this.drafting = null; clearTimeout(this.pulse); this.pulses = 0; this.stream?.now(); const { life } = this; queueMicrotask(() => { if (life !== this.life) return; void this.run(); this.drafts.saveAll(); this.uploads.run(); if (this.current && this.unasked.has(this.current)) void this.beside(this.current); if (this.current && this.missing.get(this.current)?.silent) this.tryAgain(this.current); }); }
     this.changed();
   }
   /** One request that was slow or failed says little. So the page asks by itself until there is an answer. */

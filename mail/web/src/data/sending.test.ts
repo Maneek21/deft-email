@@ -474,6 +474,22 @@ test('a send that waited since the last visit goes out only after the first list
   expect(sent()).toEqual([]);
   again.go();
   await until(() => out(open.one).length === 1);
+  // A list that was asked for before the line was cut says nothing about what came since.
+  it.close(); it = new Browser();
+  const slow = await written(), plain = it.server.fetch, answers: (() => void)[] = [];
+  it.server.fetch = async (url, init) => { const answer = await plain(url, init); if (/drafts$/.test(String(url)) && (init?.method ?? 'GET') === 'GET') await new Promise<void>((go) => { answers.push(go); }); return answer; };
+  void (slow.one.mail as unknown as { readDrafts: () => Promise<void> }).readDrafts();
+  await until(() => answers.length === 1);
+  await it.offline();
+  void slow.one.mail.send(slow.id);
+  await settle();
+  await it.offline(false);
+  await until(() => answers.length === 2);
+  answers[0]!();
+  await settle(80);
+  expect(sent()).toEqual([]);
+  answers[1]!();
+  await until(() => out(slow.one).length === 1);
   // When that list can not be had it is asked for again, and the mail goes then.
   it.close(); it = new Browser();
   const next = await written();

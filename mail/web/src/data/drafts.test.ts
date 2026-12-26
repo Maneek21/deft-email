@@ -427,8 +427,23 @@ test('a draft that has gone is kept for a file that was added in this tab, and n
   await two.mail.catchUp();
   expect(two.mail.uploads.of(draft)).toHaveLength(1);
   for (const { mail } of [one, two]) mail.drafts.gone(draft);
-  expect([texts(one).length, texts(two).length]).toEqual([1, 0]);
+  await until(() => texts(two).length === 0);
+  expect(texts(one).length).toBe(1);
   slow.go();
+});
+test('a draft that has gone is kept for a file of a tab that is closed: nobody else brings it up', async () => {
+  const one = await it.open(), id = write(one);
+  await saved(one, id);
+  const two = await it.open(), draft = plans()[0]!.id;
+  await until(() => texts(two).length === 1);
+  await it.offline();
+  one.mail.uploads.add(id, [file('one.pdf')]);
+  await until(async () => (await it.store(two)).files.length === 1);
+  await two.mail.catchUp();
+  it.kill(one);
+  two.mail.drafts.gone(draft);
+  await settle();
+  expect([texts(two), (await it.store(two)).files.map((x) => x.name)]).toEqual([['Here it is.'], ['one.pdf']]);
 });
 
 test('a file that waits belongs to the tab it was added in: the other one brings it up only when that tab is closed, and never again', async () => {

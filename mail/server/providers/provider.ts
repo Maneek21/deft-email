@@ -146,6 +146,8 @@ export interface MailProvider {
   close(): Promise<void>;
   /** The labels or folders as they are now, over a line that is open. Without a new sign-in, unlike `check`. */
   labels?(signal: AbortSignal): Promise<{ ref: string; name: string; color: string | null }[]>;
+  /** How long this provider still wants to be left alone, in milliseconds. */
+  readonly rests?: number;
   /** The largest finished mail it takes, in bytes, as far as it has said so by now. */
   readonly largest?: number | null;
 }

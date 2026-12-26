@@ -41,7 +41,8 @@ ALTER TABLE draft_copies ADD COLUMN theirs TEXT;
 UPDATE draft_copies SET ref = NULL, seek = 1 WHERE ref IS NOT NULL;`;
 export const copyOwners = `
 -- The drafts whose copy lay here before somebody went on with it, as a list. The mail of each may still wait. Until ours is written there.
-ALTER TABLE draft_copies ADD COLUMN owners TEXT;
+ALTER TABLE draft_copies ADD COLUMN owners TEXT;`;
+export const copySeen = `
 -- When we last knew that nobody had sent it from there: it lay there, or nothing did yet. Sent is looked through from then on, so that a full one can still be answered for.
 ALTER TABLE draft_copies ADD COLUMN seen INTEGER;`;
 /** `ref` names a version whose words are here: one we wrote, or one that was taken in. One that was only read stands nowhere, so nobody takes it for ours. */
@@ -301,10 +302,18 @@ async function put(at: At, id: string): Promise<void> {
   // The server may have stopped right after the copy was taken. Then it lies there, and only the provider knows where.
   const before = copyRow(deps, id);
   if (before && (before.ref !== null || isOpen(before))) await takeIn(at, id);
-  const row = here(), copy = copyRow(deps, id);
-  if (!row || row.revision <= (copy?.revision ?? 0)) return;
+  const row = here(), old = copyRow(deps, id);
+  if (!row || row.revision <= (old?.revision ?? 0)) return;
   const bytes = await asMail(deps, row), wrote = looksLike(await readParts(bytes));
   if (!here()) return;
+  // A provider knows the one before by its name. One that goes by another name is taken away by us, before ours is there: as long as it is not known what became of it, its place and whose it was stay written down. When it went by itself in this moment, somebody may have sent it.
+  if (old?.name && old.ref !== null) {
+    const is = await provider.dropDraft?.(old.ref, signal);
+    if (is === 'changed') throw new Error('somebody changes the copy of a draft right now');
+    isAway(at, old, is === 'gone' ? await whereItWent(at, old) : null, 'stays');
+    if (!here()) return;
+  }
+  const copy = copyRow(deps, id);
   // Noted first: when the server stops right after the copy was taken, it knows its own words again.
   write(at, (db) => db.prepare(`INSERT INTO draft_copies (draft, mailbox, revision, wrote, wrote_revision, seen) VALUES (?, ?, 0, ?, ?, ?)
     ON CONFLICT DO UPDATE SET wrote = excluded.wrote, wrote_revision = excluded.wrote_revision, seen = iif(ref IS NULL AND wrote IS NULL AND seek = 0, excluded.seen, seen)`).run(id, row.mailbox, wrote, row.revision, deps.store.now()));
@@ -312,13 +321,8 @@ async function put(at: At, id: string): Promise<void> {
     // Surely nothing was put there, and nothing lay there before: then nobody can have sent it from there.
     if (isNothingPut(error) && (copy?.ref ?? null) === null) write(at, (db) => db.prepare('UPDATE draft_copies SET wrote = NULL, wrote_revision = NULL WHERE draft = ? AND ref IS NULL').run(id));
     throw error;
-  }), keep = (mark: string | null, why: Why | null = null) => write(at, (db) => {
-    db.prepare('UPDATE draft_copies SET mailbox = ?, revision = ?, ref = ?, mark = ?, name = NULL, theirs = NULL, owners = NULL, seek = 0, seen = ? WHERE draft = ?').run(row.mailbox, row.revision, ref, mark, began, id);
-    return why && isGone(at, why);
-  })?.();
-  // A provider knows the one before by its name. One that goes by another name is taken away by us. When it went by itself in this moment, somebody may have sent it.
-  const went = copy?.name && copy.ref !== null && await provider.dropDraft?.(copy.ref, signal) === 'gone' ? await whereItWent(at, copy) : null;
-  keep(null, went);
+  }), keep = (mark: string | null) => { write(at, (db) => db.prepare('UPDATE draft_copies SET mailbox = ?, revision = ?, ref = ?, mark = ?, name = NULL, theirs = NULL, owners = NULL, seek = 0, seen = ? WHERE draft = ?').run(row.mailbox, row.revision, ref, mark, began, id)); };
+  keep(null);
   // Some servers write a mail anew when they take it. What counts later is whether it still looks as they gave it back now. What somebody has changed by now is not that.
   const mark = await provider.readDraft!(ref, signal).then(async (now) => (now?.ref === ref ? looksLike(await readParts(now.raw)) : null)).catch(() => null);
   if (mark) keep(mark);
