@@ -186,7 +186,7 @@ export function Rows({ items, flat, marks }: { items: Item[]; flat: boolean; mar
   useEffect(() => {
     const active = document.activeElement;
     // In a frame of Deft the keyboard can be in Deft, outside of this page: new mail does not take it from there.
-    if (current && document.hasFocus() && (active === document.body || active?.matches('.rows [data-main]'))) scroll.current?.querySelector<HTMLElement>('.row[data-current="true"] [data-main]')?.focus({ preventScroll: true });
+    if (current && (!framed || document.hasFocus()) && (active === document.body || active?.matches('.rows [data-main]'))) scroll.current?.querySelector<HTMLElement>('.row[data-current="true"] [data-main]')?.focus({ preventScroll: true });
   }, [current, range]);
 
   const group = !flat && range.y ? items.slice(0, range.first + 1).findLast((one) => one.kind === 'head') : undefined, drafts = useMemo(() => new Set(drafted.split(' ')), [drafted]);
