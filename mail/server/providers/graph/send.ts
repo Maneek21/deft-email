@@ -14,7 +14,7 @@ import type { Folders } from './folders.ts';
 import { Broken } from './line.ts';
 import { marks, MARKS, headBytes, timeOf, type Mail } from './mails.ts';
 import { pause } from './meter.ts';
-import { marked, Went, type Outbox } from './outbox.ts';
+import { marked, Went, type Outbox, type Put } from './outbox.ts';
 
 type Nothing = Extract<SendResult, { is: 'nothing-went' }>;
 const nothing = (code: string, text: string, fix: string, later = false): Nothing => ({ is: 'nothing-went', code, text, fix, later });
@@ -46,14 +46,15 @@ export async function send({ api, folders, outbox, sendAs, largest }: { api: Api
   if (wrong || never.size === mail.to.length) return nothing('bad-address', `Mail can not be sent to ${wrong?.email ?? [...never][0]}.`, 'Correct the address, then send it again.');
   const people = (is: 'accepted' | 'unsure') => mail.to.map((email) => (never.has(email) ? { email, is: 'refused' as const, text: 'No mail server can take this address.' } : { email, is, text: null }));
 
-  let id: Ref;
-  try { ({ id } = await outbox.put(mail.copy, { operation: mail.operation, draft: mail.draft }, mail.to.filter((email) => !never.has(email)), signal)); } catch (error) {
+  let there: Put;
+  try { there = await outbox.put(mail.copy, { operation: mail.operation, draft: mail.draft }, mail.to.filter((email) => !never.has(email)), signal); } catch (error) {
     // Somebody has sent it from there by hand, and to whom, we have not heard. So nobody is named here.
     if (error instanceof Went) return { is: 'answered', ref: error.id, people: [] };
     return early(error, signal, largest);
   }
+  const { id } = there;
   /** Certainly nothing went. The mail in Drafts goes away again, so that nobody sends it from there. */
-  const back = () => outbox.back(id, mail.operation);
+  const back = () => outbox.back(there, mail.operation);
   /** Its place is known all the same. As long as it is a draft nobody here takes it for a mail, and once it lies in Sent it has gone. */
   const unsure: SendResult = { is: 'answered', ref: id, people: people('unsure') };
   let said: Said;

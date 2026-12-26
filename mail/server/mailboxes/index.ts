@@ -119,9 +119,12 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
     async guess({ who, in: { email }, request }) {
       typed.set(who.person.id, email.trim());
       let known: ReturnType<typeof forPage>;
+      const house = (provider: string, way: 'google' | 'microsoft'): typeof known => ({ provider, way, alsoPassword: false, steps: [], servers: null });
       // One that is here goes on in the way it came in, whatever its address looks like by now.
       const here = deps.access.mailboxes(who, 'manage').map((id) => deps.store.mailbox(id)).find((one) => one?.email.toLowerCase() === email.trim().toLowerCase())?.kind;
-      try { known = here === 'graph' ? { provider: 'Microsoft', way: 'microsoft', alsoPassword: false, steps: [], servers: null } : here === 'gmail' && deps.config.google ? { provider: 'Google', way: 'google', alsoPassword: false, steps: [], servers: null } : forPage(await guess(email, outside(deps.config.net), AbortSignal.any([request.signal, deps.stopping, AbortSignal.timeout(15_000)]))); } catch (error) { throw inWords(error); }
+      const own = here === 'graph' ? house('Microsoft', 'microsoft') : here === 'gmail' && deps.config.google ? house('Google', 'google') : null;
+      // Where the address says too that it is at Google, an app password is the other way in.
+      try { known = own?.way === 'microsoft' ? own : forPage(await guess(email, outside(deps.config.net), AbortSignal.any([request.signal, deps.stopping, AbortSignal.timeout(15_000)]))); if (own && known.way !== own.way) known = own; } catch (error) { if (!own) throw inWords(error); known = own; }
       if (known.way === 'microsoft' && here === 'imap') return { ...known, provider: email.trim().split('@').at(-1)!, way: 'servers', alsoPassword: false, steps: [] };
       // A way that does not work on this server is not offered.
       if (known.way === 'google' && !deps.config.google) return { ...known, way: 'password', alsoPassword: false };

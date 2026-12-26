@@ -177,7 +177,7 @@ describe('what has changed', () => {
     await it.provider.labels(never);
     if (!two.lost) expect((await since(state)).labels).toBeUndefined();
   });
-  test('a folder is thrown away, and goes for good before anybody has come to it: so does its mail', async () => {
+  test.each([['goes', true], ['one of its mails goes', false]])('a folder is thrown away, and %s for good before anybody has come to it: so does its mail', async (_, whole) => {
     const work = it.box.makeFolder('Work'), ref = it.box.deliver({ subject: 'Filed', folder: work, at: Date.now() - DAY }), began = await start();
     await all();
     const { state } = await since(began);
@@ -186,7 +186,7 @@ describe('what has changed', () => {
     it.box.moveFolder(work, it.box.known('deleteditems'));
     const one = await it.provider.changes(state, never);
     expect([one.lost, one.more, about(one.changes, ref)]).toEqual([false, true, []]);
-    it.box.dropFolder(work);
+    if (whole) it.box.dropFolder(work); else it.box.destroy(ref);
     const two = await since(one.state!);
     expect(two.lost || about(two.changes, ref).some((it) => it.is === 'gone')).toBe(true);
   });
