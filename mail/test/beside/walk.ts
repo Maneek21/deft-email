@@ -273,8 +273,10 @@ try {
     if (box.went.length !== before + 1) throw new Error('the stop did not wait for the mail');
     await hanne.page.goto('about:blank');
     await openMail(hanne.page, 'After the night');
-    await expect(hanne.page.locator('.thread')).toContainText('This one is on its way.');
-    await expect(hanne.page.locator('.thread')).not.toContainText(/Nobody knows|Waits to go out|not know/i);
+    await expect(hanne.page.locator('.mail-frame').last().contentFrame().getByText('This one is on its way.')).toBeVisible();
+    // Nothing stands under it that waits, went wrong or is not known.
+    await expect(hanne.page.locator('.delivery')).toHaveCount(0);
+    await expect(hanne.page.locator('.notice.failed')).toHaveCount(0);
     await film.rest(() => sleep(20_000));
     expect(box.went.slice(before).map((one) => one.to)).toEqual([[bea.email]]);
   });
