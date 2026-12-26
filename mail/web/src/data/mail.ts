@@ -155,7 +155,7 @@ export class Mail {
     this.wire = { fetch: (...args) => world.fetch(...args), ...(world.upload ? { upload: world.upload } : {}), session: () => this.session?.session ?? null, heard: (trouble, session) => { if (session === (this.session?.session ?? null)) this.heard(trouble); } };
     const host: DraftHost = {
       call: (name, ask) => this.call(name, ask), busy: (id, others) => this.uploads.of(id).some((one) => one.by === undefined || one.by === this.name || !others?.has(one.by)), took: () => this.takeLeft(), tab: this.name, open: () => this.open_(),
-      keep: async (one, saw, aside, from) => await this.copy?.keepWriting(one, this.name, saw, aside, from) ?? { is: 'not' },
+      keep: async (one, saw, aside, from, own) => await this.copy?.keepWriting(one, this.name, saw, aside, from, own) ?? { is: 'not' },
       forget: (id, mark) => { void this.copy?.dropWriting(id, mark); this.uploads.forget(id); },
       hear: async (draft) => await this.copy?.hearWriting(draft, this.me?.server ?? '') ?? null,
       throw: async (one, until) => { await this.copy?.throwWriting(one, until); }, bring: async (one) => { await this.copy?.bringWriting(one); },
@@ -298,7 +298,7 @@ export class Mail {
     for (const [, all] of late) for (const one of all) void this.drafts.late(one);
     // They lie there as words of this page now, until the store or the server has them.
     if (late.length) this.leaveWords(late.map(([tab]) => tab));
-    for (const one of kept.writing) for (const [up, file] of Object.entries(one.names ?? {})) this.uploads.names.set(up, file);
+    for (const one of [...kept.writing, ...this.drafts.all.values()]) for (const [up, file] of Object.entries(one.names ?? {})) this.uploads.names.set(up, file);
     const written = new Set(kept.writing.map((one) => one.id));
     this.uploads.recall(kept.files.filter((one) => written.has(one.draft) || this.drafts.all.has(one.draft)));
     this.tooOld = this.drafts.locked = kept.tooOld;

@@ -16,7 +16,7 @@ export type DraftHost = {
   /** Never answers when the session has ended meanwhile. */
   call: <K extends Name>(name: K, ask: Ask<K>) => Promise<Out<K>>;
   /** Writes down what this tab holds, and says what lay there. See `keepWriting`. */
-  keep: (one: Writing, saw: string | undefined, aside: string, from: string) => Promise<Put>;
+  keep: (one: Writing, saw: string | undefined, aside: string, from: string, own: boolean) => Promise<Put>;
   /** It was sent, or the server does not have it any more. */
   forget: (id: string, mark: string | undefined) => void;
   /** Lays what the server says under what lies in the store. */
@@ -72,6 +72,8 @@ export class Drafts {
   troubled = new Set<string>();
   /** This device could not keep it either. */
   private loose = new Set<string>();
+  /** Taken up from a tab that was closed, and not in the store yet. */
+  private found = new Set<string>();
   private again: ReturnType<typeof setTimeout> | undefined;
   /** The mark of what this tab last saw in the store, and the name a second version would get. */
   private saw = new Map<string, string | undefined>();
@@ -96,8 +98,8 @@ export class Drafts {
   /** What the server does not have yet, by its ids here. */
   unsaved(): string[] { return [...this.all.values()].filter((one) => this.open_(one)).map((one) => one.id); }
   unsent() { return this.unsaved().length; }
-  /** Written in this tab, begun in it, or still brought into the store by it. What other tabs wrote lies there. */
-  isMine(id: string) { const one = this.all.get(id); return Boolean(one && (this.own(one) || this.brings(one) || this.host.busy(id))); }
+  /** Written in this tab, or begun in it. What other tabs wrote lies in the store. */
+  isMine(id: string) { const one = this.all.get(id); return Boolean(one && (this.own(one) || this.host.busy(id))); }
   /** What is kept nowhere but in this page. */
   atRisk(): string[] { return [...this.all.values()].filter((one) => one.unsaved && this.loose.has(one.id)).map((one) => one.id); }
   /** How the writing is kept: by the server, on its way there, only on this device, or not at all beyond this page. */
@@ -117,9 +119,8 @@ export class Drafts {
   tidy(id: string) { const body = this.all.get(id)?.body, files = body?.files?.filter((one) => !one.inline || body.html?.includes(`mail-file:${one.id}`)); if (files && files.length < body!.files!.length) this.write(id, { files }); }
   ofThread(thread: string) { return this.locked ? undefined : [...this.all.values()].find((one) => one.body.thread === thread); }
   byDraft(id: string) { return [...this.all.values()].find((one) => one.draft?.id === id); }
-  private own(one: Writing) { return one.unsaved && one.by === this.host.tab; }
-  /** The store does not have these words yet, and this tab has them. They can be those of a tab that was closed. */
-  private brings(one: Writing) { return one.unsaved && (this.keeping.has(one.id) || this.loose.has(one.id)); }
+  /** Words of this tab. Those of a tab that was closed are, too, until the store has them: nobody else has them. */
+  private own(one: Writing) { return one.unsaved && (one.by === this.host.tab || this.found.has(one.id)); }
 
   // ── On this device ──────────────────────────────────────────────
   put(one: Writing, from = one.id): Promise<void> {
@@ -136,7 +137,7 @@ export class Drafts {
     this.seats.set(to, this.seat(from));
     this.all.delete(from); this.all.names.set(from, to);
     for (const all of [this.timers, this.saving, this.saw, this.keeping, this.asides] as Map<string, unknown>[]) if (all.has(from)) { all.set(to, all.get(from)); all.delete(from); }
-    for (const all of [this.troubled, this.loose]) if (all.delete(from)) all.add(to);
+    for (const all of [this.troubled, this.loose, this.found]) if (all.delete(from)) all.add(to);
     for (const [id, one] of this.all) if (one.of === from) this.all.set(id, { ...one, of: to });
     this.host.renamed(from, to);
   }
@@ -144,7 +145,7 @@ export class Drafts {
     // The same name for every write until it is known: two writes in a row do not make two versions.
     const { life } = this, aside = this.asides.get(one.id) ?? crypto.randomUUID();
     this.asides.set(one.id, aside);
-    const run = this.host.keep(one, saw, aside, from).then((put) => { if (life === this.life) this.kept(one, put); });
+    const run = this.host.keep(one, saw, aside, from, this.own(one)).then((put) => { if (life === this.life) this.kept(one, put); });
     this.keeping.set(one.id, run);
     void run.finally(() => { for (const [id, other] of this.keeping) if (other === run) this.keeping.delete(id); if (life === this.life) this.host.took(); });
     return run;
@@ -152,6 +153,7 @@ export class Drafts {
   private kept(one: Writing, put: Put) {
     const now = this.all.get(one.id), still = now?.at === one.at;
     if (!now) return;
+    if (put.is !== 'not' || !now.unsaved) this.found.delete(now.id);
     if (put.is === 'not') {
       // It stays in this page, and is tried again until the browser takes it.
       if (now.unsaved && !this.loose.has(now.id)) { this.loose.add(now.id); this.host.changed(); }
@@ -206,21 +208,22 @@ export class Drafts {
     }
   }
   /** What this tab is still bringing into the store, also what that did not take until now. */
-  pending(): Writing[] { return [...this.all.values()].filter((one) => this.brings(one)); }
+  pending(): Writing[] { return [...this.all.values()].filter((one) => one.unsaved && (this.keeping.has(one.id) || this.loose.has(one.id))); }
   /** Words of a tab that was closed before the store had them. When somebody else has written there since, they are another version. What the same tab has written after them is newer. */
   late(one: Writing): Promise<void> {
     const there = this.all.get(one.id) ?? this.all.get(one.key);
     if (there?.mark === one.mark || (there?.by === one.by && there!.at >= one.at) || this.leaving.has(one.key)) return Promise.resolve();
     const now = there?.draft ? hear(one, there.draft, one.server) : one;
-    if (there && ((there.unsaved && there.by !== one.by) || (now.draft?.revision ?? 0) < (there.draft?.revision ?? 0))) { const key = crypto.randomUUID(), { draft: _, going: __, ...words } = one; return this.put({ ...words, id: key, key, asked: false, draft: null, of: firstOf(there) }); }
+    if (there && ((there.unsaved && there.by !== one.by) || (now.draft?.revision ?? 0) < (there.draft?.revision ?? 0))) { const key = crypto.randomUUID(), { draft: _, going: __, ...words } = one; this.found.add(key); return this.put({ ...words, id: key, key, asked: false, draft: null, of: firstOf(there) }); }
+    this.found.add(there?.id ?? one.id);
     // The server gave the draft its id in the last moment of that tab, and the store does not know it yet: it lies there under its old name, and these are its words.
     return this.put(there?.draft ? { ...now, id: there.id } : one, there?.id);
   }
-  /** What the other tabs have written since. Nothing that was written in this one is replaced, nor what it still brings into the store: that is held against what lies there when it gets there. */
+  /** What the other tabs have written since. Nothing that was written in this one is replaced. */
   look(there: Writing[]) {
     for (const one of there) {
       const here = this.all.get(one.id) ?? this.all.get(one.key);
-      if (this.thrown.has(one.id) || (one.draft && this.leaving.has(one.draft.id)) || (here && (this.own(here) || this.brings(here)))) continue;
+      if (this.thrown.has(one.id) || (one.draft && this.leaving.has(one.draft.id)) || (here && this.own(here))) continue;
       if (one.thrown !== undefined) { if (here) this.leave(here.id); continue; }
       if (here && here.mark === one.mark && here.unsaved === one.unsaved && (here.draft?.revision ?? 0) >= (one.draft?.revision ?? 0)) continue;
       if (here && (here.draft?.revision ?? 0) > (one.draft?.revision ?? 0) && !one.unsaved) continue;
@@ -230,7 +233,7 @@ export class Drafts {
     }
     const names = new Set(there.map((one) => one.id));
     // Written in another tab, and gone from there: it was sent or thrown away.
-    for (const one of [...this.all.values()]) if (one.unsaved && !this.own(one) && !names.has(one.id) && !this.brings(one)) this.leave(one.id);
+    for (const one of [...this.all.values()]) if (one.unsaved && !this.own(one) && !names.has(one.id) && !this.loose.has(one.id) && !this.keeping.has(one.id)) this.leave(one.id);
     this.host.changed();
   }
 
@@ -319,9 +322,10 @@ export class Drafts {
     if (this.all.has(id)) return;
     this.all.set(id, one); this.saw.set(id, one.mark);
     if (one.draft) this.last.set(one.draft.id, { at: ++this.clock, here: true });
+    if (one.unsaved) this.found.add(id);
     void this.host.bring(one);
     // The server gave it an id while it was gone.
-    if (one.draft && one.draft.id !== id) void this.put({ ...one, id: one.draft.id }, id);
+    if (one.draft && one.draft.id !== id) void this.put({ ...one, id: one.draft.id }, id); else if (one.unsaved) void this.keep(one);
     this.host.changed();
     if (one.unsaved) this.soon(this.all.now(id));
   }
@@ -333,14 +337,14 @@ export class Drafts {
   /** The session ends: what was thrown away goes now. */
   async dropNow(): Promise<void> { await Promise.all([...this.thrown.keys()].map((id) => this.end(id))); }
   /** Off this page. What lies in the store is not touched. */
-  leave(id: string) { const one = this.all.get(id); if (!one) return; this.notSoon(one.id); if (one.draft) this.last.set(one.draft.id, { at: ++this.clock, here: false }); this.all.delete(one.id); this.troubled.delete(one.id); this.loose.delete(one.id); this.saw.delete(one.id); this.asides.delete(one.id); this.host.changed(); }
+  leave(id: string) { const one = this.all.get(id); if (!one) return; this.notSoon(one.id); if (one.draft) this.last.set(one.draft.id, { at: ++this.clock, here: false }); this.all.delete(one.id); this.troubled.delete(one.id); const late = this.loose.delete(one.id); this.found.delete(one.id); this.saw.delete(one.id); this.asides.delete(one.id); this.host.changed(); if (late) this.host.took(); }
   /** It was sent, or the server does not have it any more. */
   forget(id: string) { const one = this.all.get(id); if (!one) return this.host.forget(this.all.now(id), ''); this.leave(one.id); this.host.forget(one.id, one.mark); }
 
   // ── What the server says ────────────────────────────────────────
   /** The server says how a draft is now. What is written here and not saved yet is never replaced. */
   told(draft: Draft) {
-    const { tab } = this.host, server = this.host.server(), key = draft.key ?? draft.id, thrown = [...this.thrown.values()].find((x) => x.one.draft?.id === draft.id || x.one.key === key);
+    const server = this.host.server(), key = draft.key ?? draft.id, thrown = [...this.thrown.values()].find((x) => x.one.draft?.id === draft.id || x.one.key === key);
     if (thrown) { if (!thrown.one.draft) { thrown.one = hear(thrown.one, draft, server); this.leaving.add(draft.id); } return; }
     if (this.leaving.has(draft.id)) return;
     // It was thrown away before its first save had an answer, so nobody could say which one it is.
@@ -350,7 +354,7 @@ export class Drafts {
     const now = hear(mine, draft, server);
     if (mine && now.draft!.revision < draft.revision) this.news.set(draft.id, draft); else this.news.delete(draft.id);
     this.last.set(draft.id, { at: ++this.clock, here: true });
-    if (now.unsaved && now.by === tab) { if (now !== mine) void this.put(now, mine!.id); return; }
+    if (now.unsaved && mine && this.own(mine)) { if (now !== mine) void this.put(now, mine.id); return; }
     if (now !== mine) {
       if (mine && mine.id !== now.id) this.rename(mine.id, now.id);
       this.all.set(now.id, now); this.saw.set(now.id, now.mark);
@@ -420,7 +424,7 @@ export class Drafts {
   clear() {
     this.life++;
     this.timers.forEach((one) => clearTimeout(one.timer)); this.thrown.forEach((one) => clearTimeout(one.timer)); clearTimeout(this.again);
-    for (const one of [this.timers, this.thrown, this.all, this.all.names, this.saving, this.last, this.troubled, this.loose, this.leaving, this.saw, this.asides, this.keeping, this.news, this.seats]) one.clear();
+    for (const one of [this.timers, this.thrown, this.all, this.all.names, this.saving, this.last, this.troubled, this.loose, this.found, this.leaving, this.saw, this.asides, this.keeping, this.news, this.seats]) one.clear();
     this.partings = [];
   }
 }
