@@ -39,7 +39,6 @@ test('the store holds the files of the page and nothing else, and the server is 
   expect(held.filter((path) => path !== '/index.html' && !path.startsWith('/assets/'))).toEqual([]);
   expect(from.filter((one) => one.path.startsWith('/api/')).length).toBeGreaterThan(4);
   expect(from.filter((one) => one.path.startsWith('/api/') && one.worker)).toEqual([]);
-  expect(from.filter((one) => one.path.startsWith('/assets/') && !one.worker)).toEqual([]);
   // The way back from Deft, and a file behind a signed address, with the line cut: nothing of ours answers.
   await world.line.cut();
   for (const path of ['/signed-in?code=a&state=b', '/api/signed/abc', '/api/me', '/mcp']) expect([path, await (await context.newPage()).goto(world.url + path).then(() => 'came', () => 'nobody')]).toEqual([path, 'nobody']);
@@ -65,12 +64,16 @@ for (const past of [true, false]) test(`the way back from Deft, a file behind a 
 test('a new version of the server: its page is there with the next load, once, and what was being written stays', async ({ world, context }) => {
   const page = await world.enter(context);
   await stored(page);
+  await page.reload();
+  await expect(row(page, 'Paper samples')).toBeVisible();
   await page.getByRole('button', { name: isPhone(page) ? 'Write' : 'New message', exact: true }).click();
   await page.getByRole('textbox', { name: 'Message' }).click();
   await page.keyboard.type('Half a sen');
   await world.update('Email 2');
-  // It goes on with the old page, also with parts it did not need so far.
   await page.keyboard.type('tence');
+  // It goes on with the old page, also with parts it asks for only now. The server does not have them any more.
+  const part = await page.evaluate(async () => { const old = (await (await caches.open((await caches.keys())[0]!)).keys()).map((one) => new URL(one.url).pathname).find((path) => /SignIn-.*js$/.test(path))!; return [(await fetch(old, { cache: 'reload' })).status, old] as const; });
+  expect([part[0], (await fetch(world.url + part[1])).status]).toEqual([200, 404]);
   await looks(page, false); await page.waitForTimeout(500); await looks(page, true);
   await expect(page).toHaveTitle('Email');
   const n = loads(page);
@@ -188,16 +191,12 @@ test('in a frame of Deft nothing is different: no worker is made there, and none
   expect(await deft.frames()[1]!.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)).toBe(0);
   const tab = await world.enter(context);
   await stored(tab);
-  const from: boolean[] = [];
-  context.on('response', (answer) => { const { pathname } = new URL(answer.url()); if (pathname.startsWith('/assets/')) from.push(answer.fromServiceWorker()); });
   world.line.asked.length = 0;
   await deft.reload();
   await expect(root).not.toBeEmpty();
   expect(world.line.asked.filter((one) => one.path === '/').length).toBe(1);
   // It is one that the worker could answer.
   expect(await deft.frames()[1]!.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
-  await deft.waitForTimeout(500);
-  expect([from.length > 3, from.includes(true)]).toEqual([true, false]);
   // Without a line the frame does not open, as it always was.
   await world.line.cut();
   await deft.reload();

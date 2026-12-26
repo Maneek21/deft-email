@@ -7,7 +7,7 @@ export type {};
 declare const self: ServiceWorkerGlobalScope;
 
 /** Both are written by the build (files.ts): the mark of the page this worker belongs to, and its files. */
-const MARK = '__PAGE_MARK__', FILES = new Set('__PAGE_FILES__'.split(' '));
+const MARK = '__PAGE_MARK__', FILES = '__PAGE_FILES__'.split(' ');
 const OURS = 'deft-email page ', MINE = OURS + MARK, PAGE = '/index.html';
 /** So long the server has for its answer before the page opens from here. */
 const PATIENCE = 3000;
@@ -20,9 +20,11 @@ async function fill(): Promise<void> {
   // The server got a newer page in this very moment: then its worker comes next.
   if (!page.ok || !(await page.clone().text()).includes(MARK)) throw new Error('this is another page');
   const store = await caches.open(MINE);
-  // A proxy that wants a sign-in answers everything with a page of its own.
-  await Promise.all([...FILES].map(async (file) => { const answer = await fetch(file); if (!answer.ok || /html/.test(answer.headers.get('content-type') ?? '')) throw new Error('a file is not there'); await store.put(file, answer); }));
-  await store.put(PAGE, page);
+  try {
+    // A proxy that wants a sign-in answers everything with a page of its own.
+    await Promise.all(FILES.map(async (file) => { const answer = await fetch(file); if (!answer.ok || /html/.test(answer.headers.get('content-type') ?? '')) throw new Error('a file is not there'); await store.put(file, answer); }));
+    await store.put(PAGE, page);
+  } catch (error) { await caches.delete(MINE); throw error; }
 }
 /** The files of the page before stay as well: one that is still open asks for its parts when it needs them. */
 async function tidy(): Promise<void> {
@@ -30,11 +32,12 @@ async function tidy(): Promise<void> {
   await Promise.all(others.slice(0, -1).map((name) => caches.delete(name)));
 }
 
-/** What goes past this file, where the browser can do that. It is not even woken for it. */
+/** What the browser does without waking this file, where it can do that. So nothing is slower than without it. */
 const PAST = [
   ...['/api/*', '/mcp', '/signed-in'].map((pathname) => ({ condition: { urlPattern: { pathname } }, source: 'network' })),
-  // A page in a frame of Deft goes past it too. This file only hears of it, to leave its files alone as well.
-  { condition: { requestMode: 'navigate', requestDestination: 'iframe' }, source: 'race-network-and-fetch-handler' },
+  { condition: { requestMode: 'navigate', requestDestination: 'iframe' }, source: 'network' },
+  // From the store, and from the server what is not in it.
+  { condition: { urlPattern: { pathname: '/assets/*' } }, source: 'cache' },
 ];
 type Routed = { addRoutes?: (rules: typeof PAST) => Promise<void> };
 /** Null when this file was started anew since: then it is known only whether the browser has the word for it. */
@@ -54,14 +57,12 @@ self.addEventListener('activate', (event) => event.waitUntil(Promise.all([tidy()
 
 /** The inbox and a thread. The way back from Deft, a file of a mail and everything else is for the server alone. */
 const isPage = (path: string) => path === '/' || path === PAGE || path.startsWith('/t/');
-/** Pages of ours in a frame, as long as this worker is awake. After that `file` asks. */
-const framed = new Set<string>();
 self.addEventListener('fetch', (event) => {
   const { request } = event, url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
-  // In a frame of Deft the page comes as if this file was not there.
-  if (request.mode === 'navigate') { if (request.destination !== 'document') framed.add(event.resultingClientId); else if (isPage(url.pathname)) event.respondWith(open(event)); return; }
-  if (url.pathname.startsWith('/assets/') && !url.search && !framed.has(event.clientId)) event.respondWith(file(event));
+  // In a frame of Deft the page comes from the server, as if this file was not there.
+  if (request.mode === 'navigate') { if (request.destination === 'document' && isPage(url.pathname)) event.respondWith(open(event)); return; }
+  if (url.pathname.startsWith('/assets/') && !url.search) event.respondWith(file(request));
 });
 
 /** The server comes first, so nobody ever sees an old page while it answers. Mostly the browser has asked it already, before this file was awake (`ahead`). */
@@ -75,11 +76,8 @@ async function open(event: FetchEvent): Promise<Response> {
   } catch { /* no line */ }
   return await caches.match(PAGE, { cacheName: MINE }).catch(() => undefined) ?? asked;
 }
-/** A file has the mark of its content in its name, so the one here is the one that is asked for. */
-async function file({ request, clientId }: FetchEvent): Promise<Response> {
-  const [here, client] = await Promise.all([caches.match(request, { ignoreVary: true }), self.clients.get(clientId)]).catch(() => []);
-  return here && client?.frameType !== 'nested' ? here : fetch(request);
-}
+/** A file has the mark of its content in its name, so the one here is the one that is asked for, also by an older page that is still open. */
+const file = async (request: Request): Promise<Response> => await caches.match(request, { ignoreVary: true }).catch(() => undefined) ?? fetch(request);
 /** A page asks which one this worker belongs to. */
 self.addEventListener('message', (event) => { if ((event.data as { is?: unknown } | null)?.is === 'mark') event.ports[0]?.postMessage(MARK); });
 
