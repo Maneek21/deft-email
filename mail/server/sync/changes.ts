@@ -254,7 +254,7 @@ function store(here: Here, some: Ready[], old: boolean): Changed {
   const made = loud.filter((one) => one.late && one.told).map(({ at }) => at.thread);
   if (made.length) all.push({ threads: made, gone: [], arrived: made });
   arrived(deps, mailbox, loud.flatMap((one) => one.told ?? []));
-  const answers = new Set(come.flatMap(({ news, mine, shut, remote, at }) => (news && !mine && !shut && remote.place === 'inbox' && at.stays ? [at.thread] : [])));
+  const answers = new Set(come.flatMap(({ news, late, plain, mine, shut, remote, at }) => ((news || late) && !later.has(plain) && !mine && !shut && remote.place === 'inbox' && at.stays ? [at.thread] : [])));
   // Somebody answered: what sleeps in that thread wakes up. And a mail that should have woken while the mailbox was filled wakes now that it is here.
   if (ended.size) all.push(file.refresh([...ended]));
   if (answers.size) all.push(wake(deps, mailbox, [...answers]));
@@ -263,6 +263,15 @@ function store(here: Here, some: Ready[], old: boolean): Changed {
   if (waited.length) all.push(file.refresh(waited));
   if (old) all.push(wake(deps, mailbox));
   return told(here, all);
+}
+
+/** The same for a mail that waited for its text, when whoever opened it has brought that and no rule took it away: now it is told, and wakes what sleeps in its thread. */
+export function lateStays(deps: Pick<Deps, 'store' | 'events' | 'access'>, mailbox: string, ref: Ref, marks: Marks): Changed {
+  const mail = deps.store.mail(mailbox).byRef(ref);
+  if (mail?.place !== 'inbox') return NOTHING;
+  const tells = mail.unread && mail.at > deps.store.now() - DAY;
+  if (tells) arrived(deps, mailbox, [marks]);
+  return together([{ threads: [mail.thread], gone: [], arrived: tells ? [mail.thread] : [] }, wake(deps, mailbox, [mail.thread])]);
 }
 
 /** Groups what was touched, and tells the pages. */
