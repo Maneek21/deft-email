@@ -1,6 +1,6 @@
 /** The rules in the settings: the sentences in their order, what each has done this month, and everything one can do with them. */
 import '../styles/later.css';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { Label, Mailbox, Rule } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
@@ -30,16 +30,22 @@ export function Rules() {
 
 let moved = 0;
 function One({ rule, at, list, may, look, next }: { rule: Rule; at: number; list: Rule[]; may: boolean; look: () => Promise<void>; /** Its line is gone: the keyboard goes on from there. */ next: () => void }) {
-  const line = useRef<HTMLDivElement>(null), label = namedIn(useMail((m) => m.me?.labels ?? NONE), rule), says = inOne(sentence(rule, label)), after = (all: Rule[]) => all[all.findIndex((one) => one.id === rule.id) + 1]?.id ?? null;
+  const line = useRef<HTMLDivElement>(null), walks = useRef(false), label = namedIn(useMail((m) => m.me?.labels ?? NONE), rule), says = inOne(sentence(rule, label)), after = (all: Rule[]) => all[all.findIndex((one) => one.id === rule.id) + 1]?.id ?? null;
   const run = async (what: () => Promise<unknown>) => { try { await what(); await look(); return true; } catch (error) { toast(why(error)); return false; } };
   const put = (before: string | null) => mail.call('changeRule', { at: { id: rule.id }, in: { before } });
+  // At the end of the list the button that was pressed rests, so the keyboard goes to the other one. The stream can bring the new order before the answer does.
+  useLayoutEffect(() => {
+    if (!walks.current) return;
+    walks.current = false;
+    const [up, down] = line.current!.querySelectorAll<HTMLButtonElement>('[data-do="up"], [data-do="down"]'), here = document.activeElement as HTMLButtonElement | null;
+    if (!here || here === document.body as HTMLElement || here.disabled) (up?.disabled ? down : up)?.focus();
+  }, [at]);
   const move = async (by: -1 | 1) => {
+    walks.current = true;
     const was = after(list), before = by === -1 ? list[at - 1]!.id : list[at + 2]?.id ?? null;
-    if (!await run(() => put(before))) return;
+    if (!await run(() => put(before))) { walks.current = false; return; }
     dismiss(moved);
     moved = toast(`The rule moved ${by === -1 ? 'up' : 'down'}.`, { ms: 4000, undo: back(async () => { if (after(await rulesOf(rule.mailbox)) !== before) throw new Trouble('moved-since', 'Somebody has changed the order since.', null); await put(was); }) });
-    // At the end of the list the button that was pressed rests.
-    requestAnimationFrame(() => { const [up, down] = line.current?.querySelectorAll<HTMLButtonElement>('[data-do="up"], [data-do="down"]') ?? []; if (document.activeElement === document.body || (document.activeElement as HTMLButtonElement).disabled) (up?.disabled ? down : up)?.focus(); });
   };
   const turn = (on: boolean) => mail.call('changeRule', { at: { id: rule.id }, in: { on } });
   return <div ref={line} className="kept-rule" data-off={!rule.on || rule.gone || undefined}><p id={`says-${rule.id}`} className="grow">{says}</p>
