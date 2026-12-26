@@ -1,6 +1,6 @@
 /** The page opens without a line, from a store that holds its files and nothing else. A new version of the server brings its page at once, and where the worker is broken everything is as without it. */
 import type { BrowserContext } from '@playwright/test';
-import { expect, isPhone, loads, looks, row, stored, test, type World } from './world.ts';
+import { expect, isPhone, loads, looks, row, stored, test, visit, type World } from './world.ts';
 
 test('without a line the page opens with the mail that is kept on this device, at the list and at a thread', async ({ world, context }) => {
   const page = await world.enter(context);
@@ -58,7 +58,7 @@ for (const past of [true, false]) test(`the way back from Deft, a file behind a 
   await expect(row(page, 'Paper samples')).toBeVisible();
   expect(world.line.asked.filter((one) => one.path === '/').length).toBe(1);
   world.line.asked.length = 0;
-  await (await context.newPage()).goto(`${world.url}/api/signed/abc`);
+  await visit(await context.newPage(), `${world.url}/api/signed/abc`, world.line);
   expect(world.line.asked.filter((one) => one.path.startsWith('/api/signed')).length).toBe(1);
 });
 
@@ -195,7 +195,7 @@ async function around(world: World, context: BrowserContext) {
     addEventListener('message', ({ data, source }) => { if (source === frame.contentWindow && data.is === 'who') frame.contentWindow.postMessage({ app: 'deft-email', v: 1, is: 'now', person: 'u_maya', workspace: 'w_studio' }, '${world.url}'); });</script>` };
   const page = await context.newPage(), { session } = await world.one.signIn('u_maya'), deft = world.one.config.deft.url;
   await page.addInitScript(([kept, at]) => { if (location.origin === at && !localStorage.getItem('deft-email:session')) localStorage.setItem('deft-email:session', kept!); }, [JSON.stringify({ session, until: Date.now() + 86_400_000, who: { deft, person: 'u_maya', workspace: 'w_studio' }, name: 'Maya' }), world.url]);
-  await page.goto(`${deft}/around`);
+  await visit(page, `${deft}/around`, world.deft);
   await expect(page.frameLocator('iframe').locator('.row[data-row]', { hasText: 'Paper samples' })).toBeVisible();
   return page;
 }

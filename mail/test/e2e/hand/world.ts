@@ -23,12 +23,21 @@ export const test = base.extend<{ world: World }>({
     box.deliver({ from: { name: 'Oscar Lind', email: 'oscar@harbourprint.example' }, subject: 'Proof of the cover', text: 'Here is the proof.', unread: false });
     await one.live(id);
     await context.addInitScript(([kept, port]) => { if (window === top && location.port === port && !localStorage.getItem('deft-email:session')) localStorage.setItem('deft-email:session', kept!); }, [JSON.stringify({ session: maya.session, until: Date.now() + 90 * 86_400_000, who: null, name: '' }), String(port)]);
-    await use({ one, line: between, deft, url, folder, id, update: (title) => one.restart(() => update(folder, title)), enter: async (into) => { const page = await into.newPage(); await page.goto(url); await expect(row(page, 'Paper samples')).toBeVisible(); return page; } });
+    await use({ one, line: between, deft, url, folder, id, update: (title) => one.restart(() => update(folder, title)), enter: async (into) => { const page = await into.newPage(); await visit(page, url, between); await expect(row(page, 'Paper samples')).toBeVisible(); return page; } });
     for (const page of context.pages()) await page.goto('about:blank').catch(() => {});
     await between.stop(); await deft.stop(); await one.stop(); await small.stop();
     rmSync(join(folder, '..'), { recursive: true, force: true });
   },
 });
+/** The first load of a new page. Now and then Firefox does not begin with it: nobody is asked for anything, and it waits for ever. Then it is begun once more. A server that was asked has to answer. */
+export async function visit(page: Page, url: string, line: Line): Promise<void> {
+  const before = line.asked.length, load = page.goto(url).then(() => true);
+  load.catch(() => {});
+  const asked = async () => { for (let n = 0; n < 50 && line.asked.length === before; n++) await new Promise((go) => setTimeout(go, 100)); return line.asked.length > before; };
+  if (await Promise.race([load, asked()])) { await load; return; }
+  console.log(`Nobody was asked for ${url} in five seconds. It is loaded once more.`);
+  await page.goto(url);
+}
 export const row = (page: Page, subject: string) => page.locator('.row[data-row]', { hasText: subject });
 /** The worker has the page with this title, and it is the one that counts. */
 export const stored = (page: Page, title = 'Email') => expect.poll(() => page.evaluate(async () => {
