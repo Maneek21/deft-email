@@ -10,7 +10,7 @@ import { expect, isPhone, test as base } from '../site.ts';
 
 export { expect, isPhone };
 
-type World = { one: Rig; line: Line; /** Their Deft, which lies on the same site. */ deft: Line; url: string; folder: string; /** Another version of the server, with its page. */ update(title: string): Promise<void>; enter(context: BrowserContext): Promise<Page>; id: string };
+export type World = { one: Rig; line: Line; /** Their Deft, which lies on the same site. */ deft: Line; url: string; folder: string; /** Another version of the server, with its page. */ update(title: string): Promise<void>; enter(context: BrowserContext): Promise<Page>; id: string };
 export const test = base.extend<{ world: World }>({
   world: async ({ site, context }, use, info) => {
     const folder = join(mkdtempSync(join(tmpdir(), 'deft-email-line-')), 'page'), port = 5900 + info.parallelIndex, url = `http://127.0.0.1:${port}`;
@@ -31,7 +31,7 @@ export const row = (page: Page, subject: string) => page.locator('.row[data-row]
 /** The worker has the page with this title, and it is the one that counts. */
 export const stored = (page: Page, title = 'Email') => expect.poll(() => page.evaluate(async () => {
   const at = await navigator.serviceWorker.getRegistration(), names = await caches.keys();
-  if (!at?.active || at.installing || at.waiting) return null;
+  if (at?.active?.state !== 'activated' || at.installing || at.waiting) return null;
   for (const name of names.reverse()) { const one = await (await caches.open(name)).match('/index.html'); if (one) return /<title>(.*)<\/title>/.exec(await one.text())?.[1]; }
   return null;
 }), { timeout: 15_000 }).toBe(title);

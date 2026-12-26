@@ -1,7 +1,6 @@
 /** The page opens without a line, from a store that holds its files and nothing else. A new version of the server brings its page at once, and where the worker is broken everything is as without it. */
 import type { BrowserContext } from '@playwright/test';
-import type { Line } from './line.ts';
-import { expect, isPhone, loads, looks, row, stored, test } from './world.ts';
+import { expect, isPhone, loads, looks, row, stored, test, type World } from './world.ts';
 
 test('without a line the page opens with the mail that is kept on this device, at the list and at a thread', async ({ world, context }) => {
   const page = await world.enter(context);
@@ -73,7 +72,9 @@ test('a new version of the server: its page is there with the next load, once, a
   await page.keyboard.type('Half a sen');
   await world.update('Email 2');
   await page.keyboard.type('tence');
-  // It goes on with the old page, also with parts it asks for only now. The server does not have them any more.
+  // The worker of the new page is there already. It goes on with the old one, also with parts it asks for only now, which the server does not have any more.
+  await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())!.update(); });
+  await stored(page, 'Email 2');
   const part = await page.evaluate(async () => { const old = (await (await caches.open((await caches.keys())[0]!)).keys()).map((one) => new URL(one.url).pathname).find((path) => /SignIn-.*js$/.test(path))!; return [(await fetch(old, { cache: 'reload' })).status, old] as const; });
   expect([part[0], (await fetch(world.url + part[1])).status]).toEqual([200, 404]);
   await looks(page, false); await page.waitForTimeout(500); await looks(page, true);
@@ -89,8 +90,9 @@ test('a new version of the server: its page is there with the next load, once, a
   // Only the page before stays beside the new one.
   await world.update('Email 3');
   await page.reload();
+  await expect(page).toHaveTitle('Email 3');
   await stored(page, 'Email 3');
-  await expect.poll(() => page.evaluate(async () => (await caches.keys()).length)).toBe(2);
+  expect(await page.evaluate(async () => (await caches.keys()).length)).toBe(2);
 });
 
 test('an open page takes the new version by itself while nobody looks, at the same thread, and only once', async ({ world, context }) => {
@@ -116,8 +118,8 @@ test('an open page takes the new version by itself while nobody looks, at the sa
   await looks(page, true); await check(); await page.waitForTimeout(1500); await looks(page, false);
   await expect.poll(n).toBe(2);
   await page.waitForTimeout(3000);
-  await looks(page, true); await looks(page, false);
-  await page.waitForTimeout(1000);
+  // Two servers answer by turns, and one of them is older.
+  for (const title of ['Email 2', 'Email 3']) { await world.update(title); await looks(page, true); await check(); await page.waitForTimeout(1500); await looks(page, false); await page.waitForTimeout(1000); }
   expect(n()).toBe(2);
 });
 
@@ -170,31 +172,36 @@ test.describe('a worker that is broken or missing', () => {
     await page.reload();
     await expect(row(page, 'Paper samples')).toBeVisible();
   });
-  test('a file is missing while it is installed: the one before stays, whole', async ({ world, context }) => {
-    const page = await world.enter(context);
-    await stored(page);
-    await world.update('Email 2');
-    world.line.how.says = { what: /\/assets\/Rail-/, status: 404 };
-    await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())!.update().catch(() => {}); });
-    await page.waitForTimeout(1000);
-    await world.line.cut();
-    await page.reload();
-    await expect(page).toHaveTitle('Email');
-    await expect(row(page, 'Paper samples')).toBeVisible();
-  });
+  for (const [name, says] of [['is missing', { status: 404, text: 'Not here', type: 'text/plain' }], ['is a page of a proxy', { status: 200, text: '<html>Sign in to the network</html>' }]] as const) {
+    test(`one of its files ${name}: the one before stays, whole`, async ({ world, context }) => {
+      const page = await world.enter(context);
+      await stored(page);
+      await world.update('Email 2');
+      world.line.how.says = { what: /\/assets\/Rail-/, ...says };
+      await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())!.update().catch(() => {}); });
+      await page.waitForTimeout(1000);
+      await world.line.cut();
+      await page.reload();
+      await expect(page).toHaveTitle('Email');
+      await expect(row(page, 'Paper samples')).toBeVisible();
+    });
+  }
 });
 
-/** A page of Deft with Email in a frame. It lies on the same site, so the frame shares everything with a tab of Email. */
-async function around(world: { one: { config: { deft: { url: string } } }; deft: { how: Line['how'] }; url: string }, context: BrowserContext) {
-  world.deft.how.says = { what: /^\/around/, status: 200, text: `<!doctype html><title>Deft</title><iframe src="${world.url}/" style="width:900px;height:600px"></iframe>` };
-  const page = await context.newPage();
-  await page.goto(`${world.one.config.deft.url}/around`);
-  await expect(page.frameLocator('iframe').locator('#root')).not.toBeEmpty();
+/** A page of Deft with Email in a frame, where Maya is signed in. It lies on the same site, so the frame shares everything with a tab of Email. */
+async function around(world: World, context: BrowserContext) {
+  world.deft.how.says = { what: /^\/around/, status: 200, text: `<!doctype html><title>Deft</title><iframe src="${world.url}/" style="width:900px;height:600px"></iframe><script>
+    const frame = document.querySelector('iframe');
+    addEventListener('message', ({ data, source }) => { if (source === frame.contentWindow && data.is === 'who') frame.contentWindow.postMessage({ app: 'deft-email', v: 1, is: 'now', person: 'u_maya', workspace: 'w_studio' }, '${world.url}'); });</script>` };
+  const page = await context.newPage(), { session } = await world.one.signIn('u_maya'), deft = world.one.config.deft.url;
+  await page.addInitScript(([kept, at]) => { if (location.origin === at && !localStorage.getItem('deft-email:session')) localStorage.setItem('deft-email:session', kept!); }, [JSON.stringify({ session, until: Date.now() + 86_400_000, who: { deft, person: 'u_maya', workspace: 'w_studio' }, name: 'Maya' }), world.url]);
+  await page.goto(`${deft}/around`);
+  await expect(page.frameLocator('iframe').locator('.row[data-row]', { hasText: 'Paper samples' })).toBeVisible();
   return page;
 }
 test('in a frame of Deft no worker is made', async ({ world, context }) => {
   const deft = await around(world, context);
-  await deft.waitForTimeout(3000);
+  await deft.waitForTimeout(4000);
   expect(await deft.frames()[1]!.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)).toBe(0);
   expect(world.line.asked.filter((one) => one.path === '/worker.js')).toEqual([]);
 });
@@ -203,8 +210,9 @@ test('in a frame of Deft no worker answers that is there from a tab', async ({ w
   world.line.asked.length = 0;
   const deft = await around(world, context);
   expect(world.line.asked.filter((one) => one.path === '/').length).toBe(1);
-  // Chromium gives the frame the worker of the tab. The others give it none.
-  if (browserName === 'chromium') expect(await deft.frames()[1]!.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+  // Chromium gives the frame the worker of the tab. The others give it none, so there is nothing more to see.
+  if (browserName !== 'chromium') return;
+  expect(await deft.frames()[1]!.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
   // Without a line the frame does not open, as it always was.
   await world.line.cut();
   await deft.reload();

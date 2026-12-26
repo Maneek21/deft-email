@@ -41,10 +41,10 @@ function rests(): boolean {
   return document.visibilityState === 'hidden' && mail.phase === 'in' && mail.line.up && mail.atRisk() === 0 && mail.unsent() === 0 && s.writing === null && s.overlay === null && s.setup === null && s.search === null && s.asking === null && s.news === null && s.selected.size === 0
     && s.where === 'inbox' && s.box === null && s.label === null && !row?.unread;
 }
-/** The server has another page by now. It is loaded once, while nobody looks. Whatever comes of that, the same one is not loaded a second time by itself. */
+/** The server has another page by now. It is loaded once, while nobody looks. Whatever comes of that, none that was here is loaded a second time by itself, also when two servers answer by turns. */
 function renew(): void {
   if (!newer || !rests()) return;
-  try { if (sessionStorage.getItem(RENEWED) === newer) return; sessionStorage.setItem(RENEWED, newer); } catch { return; }
+  try { const had = sessionStorage.getItem(RENEWED)?.split(' ') ?? []; if (had.includes(newer)) return; sessionStorage.setItem(RENEWED, [...had, mark, newer].join(' ')); } catch { return; }
   const { current, opened } = get();
   if (current && (opened || !isPhone())) location.replace(`/t/${encodeURIComponent(current)}`); else location.reload();
 }

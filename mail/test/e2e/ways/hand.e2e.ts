@@ -90,11 +90,14 @@ test('whoever looks at the page gets no notice, and reading a mail anywhere take
   await told.shows();
   elsewhere(way, 'seen@made-up.example');
   await until(() => way.one.store.mail(way.maya.id).counts('inbox') && !way.one.store.mail(way.maya.id).list({ list: 'inbox', limit: 9 }).find((row) => row.subject === 'Seen at once')?.unread);
-  // Not looked at: it stands there until it is read in another mail program.
+  // Not looked at: it stands there until it is read in another mail program. The page says nothing beside it, although it is told to do that on other devices.
+  await way.caller.ask('settings', { in: { notify: 'all' } });
+  await way.page.evaluate(() => { const own: string[] = []; Object.assign(window, { own, Notification: new Proxy(Notification, { construct: (_, [title]) => { own.push(title as string); return {}; } }) }); });
   const other = await way.page.context().newPage();
   await other.bringToFront();
   way.maya.box.deliver({ from: OSCAR, subject: 'Read elsewhere', messageId: 'else@made-up.example' });
   await told.shows({ title: 'New mail', body: 'Open Email to read it.' });
+  expect(await way.page.evaluate(() => (window as unknown as { own: string[] }).own)).toEqual([]);
   elsewhere(way, 'else@made-up.example');
   await told.shows();
   // The same with no page open: then the server says so.
@@ -206,6 +209,15 @@ test('an address that is pressed in another program opens a new mail with everyt
   await next.page.reload();
   await expect(next.page.locator('.row[data-row]').first()).toBeVisible();
   expect((await way.caller.ask('drafts')).body.drafts.map((one: { subject: string }) => one.subject)).toEqual(['The grey paper & more']);
+  // Some systems give it to the window that is open already.
+  await next.page.evaluate((said) => { location.hash = `mailto=${said}`; }, encodeURIComponent('mailto:ivo@coastline.example?subject=One%20more'));
+  await expect(next.page.getByRole('textbox', { name: 'Subject' })).toHaveValue('One more');
+  expect(new URL(next.page.url()).hash).toBe('');
+  await next.saved();
+  await next.page.reload();
+  await expect(next.page.locator('.row[data-row]').first()).toBeVisible();
+  await next.page.waitForTimeout(500);
+  expect((await way.caller.ask('drafts')).body.drafts.map((one: { subject: string }) => one.subject).sort()).toEqual(['One more', 'The grey paper & more']);
   expect(way.went).toEqual([]);
   await next.page.close();
 });
@@ -251,7 +263,9 @@ test('the number of threads that need the person stands on the icon, also while 
   await until(() => needs() === before - 1);
   await expect.poll(badge).toBe(before === 1 ? 'none' : String(before - 1));
   await leave(way);
+  const worker = await told.worker();
+  await worker.evaluate(() => { Object.defineProperty(navigator, 'setAppBadge', { value: async (n: number) => { Object.assign(self, { badge: n }); } }); });
   way.maya.box.deliver({ from: OSCAR, subject: 'Which blue?', text: 'Hi Maya,\n\nwhich blue shall I take? Please answer today.\n\nOscar', messageId: 'which@made-up.example' });
   await told.shows({ title: 'New mail' });
-  expect(told.browser.got.at(-1)!.said.needs).toBe(needs());
+  expect(await worker.evaluate(() => (self as unknown as { badge: number }).badge)).toBe(needs());
 });
