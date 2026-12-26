@@ -76,8 +76,15 @@ test('the whole way: sign in in the new tab, answer, begin another mail, go to T
   await email.locator('.links a.chip', { hasText: 'Look at the samples' }).click();
   await expect(page).toHaveURL(`${DEFT}/tasks?task=${one.deft.tasks[0]!.id as string}`);
   await deft(page, 'Email');
-  // With a key that means a new tab the browser opens it in one.
-  if (!phone) { const beside = await opens(context, () => email.locator('.links a.chip').click({ modifiers: ['ControlOrMeta'] })); await expect(beside).toHaveURL(/\/tasks\?task=/); await beside.close(); }
+  // With a key that means a new tab the press is left to the browser, and Deft stays where it is. The tab itself is not waited for: now and then the browser of the tests opens it and never shows the page that has come.
+  if (!phone) {
+    const chip = email.locator('.links a.chip');
+    await expect(chip).toHaveAttribute('href', `${DEFT}/tasks?task=${one.deft.tasks[0]!.id as string}`);
+    await chip.evaluate(() => { addEventListener('click', (event) => { (window as unknown as { left: boolean }).left = !event.defaultPrevented; event.preventDefault(); }, { once: true }); });
+    await chip.click({ modifiers: ['ControlOrMeta'] });
+    expect(await chip.evaluate(() => (window as unknown as { left?: boolean }).left)).toBe(true);
+    await expect(page).toHaveURL(`${DEFT}/apps/at/email`);
+  }
 
   const { session } = (await kept(email))!;
   expect(await lives(place, session)).toBe(true);
