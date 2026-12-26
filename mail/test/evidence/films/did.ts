@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import { Film, make } from '../film.ts';
 import { Hand } from '../hand.ts';
 import { MAYA, studio, type Letter } from '../letters.ts';
@@ -21,6 +21,8 @@ test('what agents did', ({ browser }) => make(new Film('19-what-agents-did', 'Wh
     const { key, address } = await it.ask('newAgent', { in: { name: 'Helper', mailboxes: [it.id.studio], may: ['read', 'file'] } }) as { key: string; address: string };
     const context = await browser.newContext({ ...DESK, viewport: { width: 1280, height: 960 } }), page = await signIn(await context.newPage(), it.url, 'Maya'), hand = new Hand(page), program = await Program.open(browser, 'Helper');
     const lies = (id: string) => it.house.lies(MAYA.email).find((one) => one.messageId === `${id}@made-up.example`)!, log = page.locator('.agent-log'), FIXED = 'Right: a program with a fixed list of questions, word for word. No assistant runs here';
+    /** The row can be seen, and the heading of its group does not lie over it. */
+    const seen = async (row: Locator) => { await expect(row).toBeInViewport({ ratio: 1 }); await expect.poll(() => row.evaluate((one: any) => { const { x, y, width } = one.getBoundingClientRect(); return one.contains(one.ownerDocument.elementFromPoint(x + width / 2, y + 4)); })).toBe(true); };
     await program.paste(`${address} Bearer ${key}`);
     film.hear(page);
     await expect(hand.row(SQUARED)).toBeVisible();
@@ -35,8 +37,8 @@ test('what agents did', ({ browser }) => make(new Film('19-what-agents-did', 'Wh
     }, 'five-newsletters', () => program.hand.page);
     await film.step('It files all five, and stars one mail', async (see) => {
       await page.locator('.list').hover();
-      await page.mouse.wheel(0, 700);
-      await expect(hand.row(NEWS[0]!.subject)).toBeInViewport();
+      await page.mouse.wheel(0, 300);
+      for (const one of NEWS) await seen(hand.row(one.subject));
       for (const one of found) await program.ask(`Archive “${one.subject}”`, 'file_threads', { threads: [{ thread: one.thread, version: one.version }], do: 'archive' }, ['"done":true'], true);
       await see('they are gone from her list', async () => { for (const one of NEWS) await expect(hand.row(one.subject)).toHaveCount(0); });
       await page.mouse.wheel(0, -2000);
@@ -61,8 +63,8 @@ test('what agents did', ({ browser }) => make(new Film('19-what-agents-did', 'Wh
     await film.step('It lies in her inbox again', async (see) => {
       await hand.press(hand.button('Close the settings'));
       await page.locator('.list').hover();
-      await page.mouse.wheel(0, 700);
-      await see('the one she took back stands there, and none of the others', async () => { await expect(hand.row(back.subject)).toBeInViewport(); for (const one of NEWS) if (one !== back) await expect(hand.row(one.subject)).toHaveCount(0); });
+      await page.mouse.wheel(0, 300);
+      await see('the one she took back stands there, and none of the others', async () => { await seen(hand.row(back.subject)); for (const one of NEWS) if (one !== back) await expect(hand.row(one.subject)).toHaveCount(0); });
     }, 'in-the-inbox-again');
     film.aside = 'This mail was made for the film. It hides words that give orders to an assistant';
     const words = () => page.locator('.mail-frame').last().contentFrame().locator('body').innerText();

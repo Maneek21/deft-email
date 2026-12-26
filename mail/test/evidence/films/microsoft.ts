@@ -8,7 +8,7 @@ import { showMicrosoft } from '../window.ts';
 import { DESK, signIn, until } from '../world.ts';
 
 /** The words of a mail of ours, line by line, without the one that it answers. */
-const plain = (html: string) => html.replace(/<blockquote[^]*$/, '').replace(/\r?\n/g, '').replace(/<br\s*\/?><\/div>|<\/div>|<br\s*\/?>/g, '\n').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').trim();
+const plain = (html: string) => html.replace(/<blockquote[^]*$/, '').replace(/\r?\n/g, '').replace(/<br\s*\/?><\/div>|<\/div>|<br\s*\/?>/g, '\n').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\n*On [^\n]* wrote:\s*$/, '').trim();
 const MOVE = 'Can we move Thursday to 14:00?', LUNCH = 'Lunch on Thursday', PAPER = 'Paper samples for the spring book', ANSWER = '14:00 is fine. See you on Thursday.';
 test('a mailbox at Microsoft', ({ browser }) => make(new Film('20-a-mailbox-at-microsoft', 'A mailbox at Microsoft', browser), async (film) => {
   const it = await besideMicrosoft(5922);
