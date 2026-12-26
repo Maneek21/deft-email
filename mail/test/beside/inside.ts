@@ -208,7 +208,7 @@ try {
       lines = await typed();
       const guide = /```sh\n( {3}git clone[\s\S]+?)```/.exec(readFileSync(join(MAIL, 'README.md'), 'utf8').split('## Email inside Deft')[1]!)![1]!.trimEnd().split('\n').map((line) => line.trim().replace('the-id-of-your-workspace', me.org.id));
       await see('the lines are those of the guide of Email, with the id of this workspace', () => expect(lines).toEqual(guide));
-      await seeInDeft('every line has its margin in the box', 'apps/web/src/components/apps/address-app-setup.tsx: the box of the lines is too narrow for the one with the id of the workspace', async () => { expect(await page.getByRole('region', { name: 'What to type on your server' }).evaluate(async (el) => { await document.fonts.ready; return el.scrollWidth - el.clientWidth; })).toBe(0); });
+      await seeInDeft('every line has its margin in the box', 'apps/web/src/components/apps/address-app-setup.tsx: the box of the lines is too narrow for the one with the id of the workspace', async () => { expect(await page.getByRole('region', { name: 'What to type on your server' }).evaluate(async (el) => { await document.fonts.ready; const text = document.createRange(); text.selectNodeContents(el); return Math.round(el.getBoundingClientRect().right - text.getBoundingClientRect().right); }), 'points between the longest line and the edge').toBeGreaterThanOrEqual(10); });
     });
     await step('They were typed on the server. "Check" asks whether Email answers', page, async () => {
       await film!.rest(() => startAs(lines));
@@ -449,7 +449,7 @@ try {
     await menu(page, 'Email').click();
     await expect(signIn(page)).toBeVisible();
     await enter(page);
-    await see('her mail is there', () => expect(row(email, TABLE)).toBeVisible());
+    await see('her mail is there', async () => { await expect(row(email, TABLE)).toBeVisible(); await expect(email.getByText('Everything else can wait.')).toBeVisible(); });
     await see('and none of the other one', () => expect(row(email, PROOF)).toHaveCount(0));
     await see('no page of Email has ever shown her a word of the other one, or the other way round', () => expect(seen).toEqual([]));
   });
@@ -562,6 +562,7 @@ try {
   await step('It is gone from Settings', page, async () => { await dialog.getByRole('button', { name: 'Remove' }).click(); await see('Deft says so', async () => { await expect(card(page).getByText('Email is removed.')).toBeVisible(); await expect(card(page)).toContainText('Not added yet'); }); });
   await step('And where somebody had it open it closes', hand, async () => {
     await see('the phone says that it is not here any more', async () => { await expect(hand.getByRole('heading', { name: 'This app is not here' })).toBeVisible(); await expect(hand.locator('iframe')).toHaveCount(0); });
+    await picture('This app is not here any more');
     await hand.getByRole('button', { name: 'Open navigation' }).tap();
     await see('its row in the menu is gone', async () => { await expect(onPhone('Notifications')).toBeInViewport(); await expect(onPhone('Email')).toHaveCount(0); });
   });
