@@ -102,7 +102,7 @@ export async function end(d: Drafts, id: string): Promise<void> {
   // Another version that only this device has took files of this one along. The server must have it first.
   for (const one of [...d.all.values()]) if (!one.draft && one.of === first && one.body.files?.length) await d.save(one.id).catch(() => {});
   if (over()) return;
-  const { one } = thrown, draft = one.draft?.id ?? null, may = await d.host.end(id, draft);
+  const { one } = thrown, draft = one.draft?.id ?? null, may = await d.host.end(id, draft, thrown.other);
   if (over()) return;
   d.thrown.delete(id);
   // Looked at only now: somebody can go on with it in another tab, or another version still names this draft of the server.

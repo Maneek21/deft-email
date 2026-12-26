@@ -23,7 +23,7 @@ export type DraftHost = {
   hear: (draft: Draft) => Promise<Writing | null>;
   throw: (one: Writing, until: number) => Promise<void>; bring: (one: Writing) => Promise<void>;
   /** The time to undo is over. False: somebody goes on with it, or needs this draft of the server. */
-  end: (id: string, draft: string | null) => Promise<boolean | null>;
+  end: (id: string, draft: string | null, other: boolean) => Promise<boolean | null>;
   /** Shows what other tabs have written since. */
   look: () => void;
   /** Its files rest while it is thrown away, and go on when it is back. */
@@ -58,7 +58,7 @@ class Led extends Map<string, Writing> {
   override get(id: string) { return super.get(this.now(id)); }
   override has(id: string) { return super.has(this.now(id)); }
 }
-type Thrown = { one: Writing; timer: ReturnType<typeof setTimeout> | undefined };
+type Thrown = { one: Writing; timer: ReturnType<typeof setTimeout> | undefined; /** Another page threw it away. */ other: boolean };
 
 export class Drafts {
   readonly all = new Led();
@@ -182,6 +182,7 @@ export class Drafts {
     this.seats.set(other.id, this.seat(id)); this.seats.set(id, crypto.randomUUID());
     this.partings.push([id, other.id]);
     this.notSoon(id); this.troubled.delete(id);
+    if (this.found.delete(id)) this.found.add(other.id);
     if (first) { if (first.id !== id) this.rename(id, first.id); this.all.set(first.id, first); this.saw.set(first.id, first.mark); } else this.all.delete(id);
     this.all.set(other.id, other); this.saw.set(other.id, other.mark);
     void this.keep(other);
@@ -197,7 +198,7 @@ export class Drafts {
       if (one.thrown !== undefined) {
         // The page where it was thrown away is gone, or its time to undo runs there.
         const { thrown, ...rest } = one;
-        this.toss(rest, Math.max(0, Math.min(LONGEST, thrown - this.host.now())));
+        this.toss(rest, Math.max(0, Math.min(LONGEST, thrown - this.host.now())), true);
         continue;
       }
       const id = one.draft?.id ?? one.id, here = this.all.get(id);
@@ -305,8 +306,8 @@ export class Drafts {
     this.host.changed();
     return () => { if (this.thrown.get(one.id) !== thrown) return false; this.bring(one.id); return true; };
   }
-  private toss(one: Writing, wait: number): Thrown {
-    const thrown: Thrown = { one, timer: undefined };
+  private toss(one: Writing, wait: number, other = false): Thrown {
+    const thrown: Thrown = { one, timer: undefined, other };
     this.thrown.set(one.id, thrown);
     if (one.draft) this.leaving.add(one.draft.id);
     this.leaving.add(one.key);
@@ -317,7 +318,8 @@ export class Drafts {
   bring(id: string) {
     const { one: was, timer } = this.thrown.get(id)!;
     // Words that nobody has saved come back under a new name: those with the old one are thrown away, in the store too when it refuses everything.
-    const one = was.unsaved ? { ...was, by: this.host.tab, mark: `${was.mark} back` } : was;
+    // It lies there under the name it was thrown away with, also when the server has given it another one since.
+    const one = { ...was, id, ...(was.unsaved ? { by: this.host.tab, mark: `${was.mark} back` } : {}) };
     clearTimeout(timer);
     this.thrown.delete(id); this.leaving.delete(one.key); if (one.draft) this.leaving.delete(one.draft.id);
     this.host.rest(id, false);
@@ -357,6 +359,7 @@ export class Drafts {
     this.last.set(draft.id, { at: ++this.clock, here: true });
     if (now.unsaved && mine && this.own(mine)) { if (now !== mine) void this.put(now, mine.id); return; }
     if (now !== mine) {
+      if (mine) this.found.delete(mine.id);
       if (mine && mine.id !== now.id) this.rename(mine.id, now.id);
       this.all.set(now.id, now); this.saw.set(now.id, now.mark);
       if (now.key !== now.id) this.all.names.set(now.key, now.id);

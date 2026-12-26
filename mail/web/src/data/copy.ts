@@ -277,13 +277,14 @@ export class Copy {
     const put = await this.words<Put>(['writing', 'waiting', 'files'], async (store) => {
       const all = store('writing'), get = (id: string) => answer(all.get(id)) as Promise<Writing | undefined>, byKey = await answer(all.index('key').get(one.key)) as Writing | undefined;
       // A draft of its own from now on: its old name goes, unless somebody has written there what this tab has never seen.
+      let moved = false;
       if (from !== one.id && !one.draft) {
         const old = await get(from);
-        if (old && !(old.unsaved && old.by !== tab && old.mark !== saw)) await this.rename(store, from, one.id);
+        if (old && !(old.unsaved && old.by !== tab && old.mark !== saw)) { await this.rename(store, from, one.id); moved = true; }
         from = one.id;
       }
       const there = [from === one.id ? undefined : await get(from), await get(one.id) ?? byKey].filter((x, i, some) => x !== undefined && some.findIndex((y) => y?.id === x.id) === i) as Writing[];
-      if (!there.length && one.unsaved && !own && saw !== undefined) return { is: 'gone' };
+      if (!there.length && !moved && one.unsaved && !own && saw !== undefined) return { is: 'gone' };
       let mine = one, taken = false, other: Writing | null = null;
       for (const row of there) {
         const is = meet(row, mine, tab, saw, own && !taken && mine.unsaved);
@@ -327,16 +328,16 @@ export class Copy {
   }
   /** Thrown away, until this moment not for good. Words that this tab has never seen are not its to throw away. */
   async throwWriting(one: Writing, until: number) { await this.words(['writing'], async (store) => { const old = await answer(store('writing').get(one.id)) as Writing | undefined; if (!old?.unsaved || old.mark === one.mark) store('writing').put({ ...one, thrown: until }); return true; }); }
-  /** Taken back in time. First what lies there goes, which needs no room: the next page would throw it away for good. Then it is written down again. */
+  /** Taken back in time: it takes the place of what lies there as thrown away. When there is no room for it that goes at least, or the next page would throw it away for good. */
   async bringWriting(one: Writing) {
-    await this.words(['writing'], async (store) => { if ((await answer(store('writing').get(one.id)) as Writing | undefined)?.thrown !== undefined) store('writing').delete(one.id); return true; });
-    await this.words(['writing'], async (store) => { if (!await answer(store('writing').get(one.id))) store('writing').put(one); return true; });
+    const now = (instead: (all: IDBObjectStore) => void) => this.words(['writing'], async (store) => { const old = await answer(store('writing').get(one.id)) as Writing | undefined; if (!old || old.thrown !== undefined) instead(store('writing')); return true; });
+    if (await now((all) => { all.put(one); }) === null) await now((all) => { all.delete(one.id); });
   }
-  /** The time is over. False: somebody goes on with it, or another version still needs this draft of the server. */
-  async endWriting(id: string, draft: string | null): Promise<boolean | null> {
+  /** The time is over. False: somebody goes on with it, or another version still needs this draft of the server. `other`: another page threw it away. When its mark is gone, that page has seen to it. */
+  async endWriting(id: string, draft: string | null, other = false): Promise<boolean | null> {
     return this.in(['writing', 'files'], 'readwrite', async (store) => {
       const all = await answer(store('writing').getAll()) as Writing[], mine = all.find((one) => one.id === id);
-      if (mine && mine.thrown === undefined) return false;
+      if (mine ? mine.thrown === undefined : other) return false;
       for (const one of await answer(store('files').getAll()) as Upload[]) if (one.draft === id) store('files').delete(one.id);
       store('writing').delete(id);
       return !all.some((one) => one.id !== id && draft !== null && one.draft?.id === draft);
