@@ -43,7 +43,7 @@ test('the whole way: sign in in the new tab, answer, begin another mail, go to T
   await allow(tab, 'Maya');
   await expect(title(tab, 'You are signed in')).toBeVisible();
   await expect(tab.getByText('Go back to Deft; this tab can be closed.')).toBeVisible();
-  await expect(tab).toHaveURL(`${EMAIL}/`);
+  await expect(tab).toHaveURL(`${EMAIL}/for`);
   await expect(row(email, SUBJECT)).toBeVisible();
   await tab.close();
 

@@ -84,8 +84,8 @@ self.addEventListener('message', (event) => { if ((event.data as { is?: unknown 
 // ── New mail, and threads that are back ─────────────────────────
 /** What the server sends (server/push/notices.ts). */
 type Notice = { tag: string; title: string; body: string; threads: string[]; back?: string[]; where?: 'drafts'; drafts?: string[]; needs: number } | { clear: string[]; needs: number };
-/** Pages of ours with a window of their own, the one that was looked at last first. */
-const windows = async () => (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).filter((one) => one.frameType !== 'nested' && isPage(new URL(one.url).pathname));
+/** Pages of ours with a window of their own, the one that was looked at last first. At `/for` nobody has their mail before them yet. */
+const windows = async () => (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).filter((one) => one.frameType !== 'nested' && isPage(new URL(one.url).pathname) && new URL(one.url).pathname !== '/for');
 /** Safari ends the whole thing when a push shows nothing, also while somebody looks at the page. */
 const mustShow = /Safari/.test(navigator.userAgent) && !/Chrom|Android/.test(navigator.userAgent);
 
