@@ -34,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [films/first, films/morning, films/writing, films/team, films/trouble, films/phone, films/back, pictures/desk, pictures/phone, pictures/people, pictures/states]
+        part: [films/first, films/morning, films/writing, films/team, films/trouble, films/phone, films/back, films/closed, films/offline, films/hand, pictures/desk, pictures/phone, pictures/people, pictures/states, pictures/device]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
@@ -105,10 +105,14 @@ jobs:
       - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-films/trouble-' } }
       - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-films/phone-' } }
       - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-films/back-' } }
+      - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-films/closed-' } }
+      - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-films/offline-' } }
+      - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-films/hand-' } }
       - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-pictures/desk-' } }
       - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-pictures/phone-' } }
       - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-pictures/people-' } }
       - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-pictures/states-' } }
+      - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-pictures/device-' } }
       - { uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, with: { path: mail/test-results/evidence, key: 'evidence-${{ github.run_id }}-speed-' } }
       - name: Number the pictures, and write down every check
         run: node test/evidence/join.ts
