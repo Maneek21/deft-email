@@ -202,7 +202,7 @@ Email can stand inside of Deft, with Deft's menu beside it. Your Deft has a part
    docker compose up -d --wait
    ```
 
-   Before the last line let people come in, as in step 4 above: your proxy passes the new name on to Email, and has a certificate for it. Inside of Deft Email works with `https://` only. What that step adds to `.env` stays there, because the lines before have made the file.
+   Before the last line let people come in, as in step 4 above: your proxy passes the new name on to Email, and has a certificate for it. Inside of Deft Email works with `https://` only. The lines only add to `.env`: what stands there already stays, and of two lines for one setting the last one counts.
 
    With the third setting Email belongs to your workspace from its first start, so you need no address out of the log. When the API of your Deft has an address of its own, there is a line with `DEFT_API_URL` too.
 4. **Press "Check",** then **"Add it for everybody".** *Everybody of your workspace but guests has Email in the menu of Deft.*
@@ -214,6 +214,7 @@ The first time each person presses **Sign in**. A new tab opens, Deft shows what
 
 - **"Nothing answers":** look whether `https://email.team.example` opens in a tab of its own. When it does not, the name, the proxy or Email itself is not there yet. When it does, compare `DEFT_URL` in `.env` with the address of your Deft: only that one may show Email.
 - **"This browser keeps Email apart inside of Deft":** the browser, or the app in which you opened Deft, does not let the frame see the sign-in. Use Email in its own window there.
+- **Email gets another name:** press **Change address** on its card in Deft, and type on your server what the window shows. Everybody signs in to Email once more at the new name.
 - **Notices about new mail, and Email as an app,** are set in Email's own window. The way there stands above the frame.
 - **Signing out of Deft** signs you out of Email in this browser too, while Email is open in Deft. You can also sign out of Email alone, in its settings.
 
