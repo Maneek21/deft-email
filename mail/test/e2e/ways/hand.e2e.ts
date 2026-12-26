@@ -352,6 +352,8 @@ test('a page that opens when the sign-in is over takes away what still stands on
   await pick(way, 'What it says', 'Who and what about');
   await pick(way, 'Which mail', 'All in the inbox');
   await until(() => devices(way)[0]?.which === 'all');
+  // The page writes it down for itself when the server has answered.
+  await expect.poll(() => way.page.evaluate(() => localStorage.getItem('deft-email:notices'))).toContain('"which":"all"');
   await leave(way);
   way.maya.box.deliver({ from: BEA, subject: 'Between us', messageId: 'between@made-up.example' });
   await told.shows({ title: 'Bea Oduya', body: 'Between us' });
