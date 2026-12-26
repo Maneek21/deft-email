@@ -96,6 +96,6 @@ export async function wholeThread(deps: Deps, person: Person, id: string, comple
   const still = file.messages(id).map((one) => one.ref).join() === all.map((one) => one.ref).join();
   if (!still && tries < TRIES) return wholeThread(deps, person, id, complete, tries + 1);
   // Read after the messages: fetching one whole changes the row. What changes while our own are read has a higher number, and the page asks again.
-  const version = file.row(id)?.version, unread = new Map(once(file, id, file.messages(id)).map((one) => [one.id, one.unread])), own = await onTheirWay(deps, id, person.id), row = file.row(id), ruled = row && ruledIn(deps, mailbox, id);
-  return row && { ...(ruled ? { ruled } : {}), ...rowFor(row, person.id, teamOf(store, person)), version: Math.min(row.version, version ?? row.version) - Number(missing > 0 || !still), messages: [...messages.map((one) => ({ ...one, unread: unread.get(one.id) ?? one.unread })), ...own].sort((a, b) => a.at - b.at) };
+  const version = file.row(id)?.version, stands = new Map(once(file, id, file.messages(id)).map(({ id, unread, place }) => [id, { unread, place }])), own = await onTheirWay(deps, id, person.id), row = file.row(id), ruled = row && ruledIn(deps, mailbox, id);
+  return row && { ...(ruled ? { ruled } : {}), ...rowFor(row, person.id, teamOf(store, person)), version: Math.min(row.version, version ?? row.version) - Number(missing > 0 || !still), messages: [...messages.map((one) => ({ ...one, ...stands.get(one.id) })), ...own].sort((a, b) => a.at - b.at) };
 }
