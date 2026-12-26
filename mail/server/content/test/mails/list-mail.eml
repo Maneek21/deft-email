@@ -1,0 +1,7 @@
+From: Club <news@club.example>
+To: sam@b.example
+Subject: News
+List-Unsubscribe: <mailto:out@club.example?subject=leave%20me&body=please&cc=other@x.example>, <https://club.example/out>
+Content-Type: text/plain; charset=utf-8
+
+Hello.
