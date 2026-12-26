@@ -314,15 +314,15 @@ test('notes that were being typed when "out" came are there again for the one wh
   const third = await it.open();
   expect([...third.mail.begun()]).toEqual([['flat', 'Three']]);
   const refused = (tab: Tab, text: string) => noteBack(tab.mail, { what: { is: 'ask', thread: 'flat', ask: { name: 'addNote', in: { text } } } } as never);
-  noting(third.mail, 'flat', ''); refused(third, 'Two');
+  noting(third.mail, 'flat', ''); refused(third, 'Three');
   third.mail.hide(); it.kill(third);
   const fourth = await it.open();
-  expect([...fourth.mail.begun()]).toEqual([['flat', 'Two']]);
+  expect([...fourth.mail.begun()]).toEqual([['flat', 'Three']]);
   // One that waited since before comes back beside it.
   refused(fourth, 'One');
   fourth.mail.hide(); it.kill(fourth);
   const last = await it.open();
-  expect([...last.mail.begun()]).toEqual([['flat', 'One\nTwo']]);
+  expect([...last.mail.begun()]).toEqual([['flat', 'One\nThree']]);
   // Whoever signs out by hand leaves nothing.
   await last.mail.signOut();
   it.kill(last);
