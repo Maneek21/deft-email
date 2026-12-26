@@ -74,8 +74,8 @@ const filmed = async (file: string, screen: ConstructorParameters<typeof Film>[1
 };
 
 // ── People, and what the browser says about them ────────────────
-const wrong: string[] = [];
-let /** Email does not run, or a container starts just now and the browser breaks off what it is loading. */ stopped = false, /** The one who looks for faults puts a script into every frame, also into the one of a mail, which lets none in. */ looking = false;
+const wrong: string[] = [], /** What was said about a server that does not run, and about what is only the doing of this walk. */ leftOut: string[] = [];
+let /** Email does not run, or it starts just now. */ stopped = false, /** The one who looks for faults puts a script into every frame, also into the one of a mail, which lets none in. */ looking = false;
 const desk = { viewport: { width: 1440, height: 960 }, colorScheme: 'light' } as const, phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, colorScheme: 'light' } as const;
 type Person = { name: string; context: BrowserContext; page: Page };
 const person = async (name: string, browser: Browser = town.browser, screen: Parameters<Browser['newContext']>[0] = desk): Promise<Person> => {
@@ -85,10 +85,13 @@ const person = async (name: string, browser: Browser = town.browser, screen: Par
   context.on('console', (line) => {
     if (line.type() !== 'error') return;
     const text = `${line.text()} ${line.location().url}`;
-    if ((stopped && /Failed to load resource|net::ERR_|WebSocket connection/.test(text)) || (looking && /Blocked script execution in '[^']*' because the document's frame is sandboxed/.test(text))) return;
-    wrong.push(`${name}, ${now.step}: ${text.slice(0, 400)}`);
+    // A container that starts or stops changes the networks of this machine, a moment later too, and the browser breaks off what it is loading just then.
+    const ours = (stopped && /Failed to load resource|net::ERR_|WebSocket connection/.test(text)) || /ERR_NETWORK_CHANGED/.test(text) || (looking && /Blocked script execution in '[^']*' because the document's frame is sandboxed/.test(text));
+    (ours ? leftOut : wrong).push(`${name}, ${now.step}: ${text.slice(0, 400)}`);
   });
-  return { name, context, page: await context.newPage() };
+  const page = await context.newPage(), go = page.goto.bind(page);
+  page.goto = (to, how) => go(to, how).catch((error: unknown) => { if (!/ERR_NETWORK_CHANGED/.test(String(error))) throw error; return go(to, how); });
+  return { name, context, page };
 };
 /** While Email stops, starts or is away. */
 const without = async <T>(work: () => Promise<T>): Promise<T> => { stopped = true; try { return await work(); } finally { stopped = false; } };
@@ -205,7 +208,7 @@ try {
       lines = await typed();
       const guide = /```sh\n( {3}git clone[\s\S]+?)```/.exec(readFileSync(join(MAIL, 'README.md'), 'utf8').split('## Email inside Deft')[1]!)![1]!.trimEnd().split('\n').map((line) => line.trim().replace('the-id-of-your-workspace', me.org.id));
       await see('the lines are those of the guide of Email, with the id of this workspace', () => expect(lines).toEqual(guide));
-      await seeInDeft('every line has its margin in the box', 'apps/web/src/components/apps/address-app-setup.tsx: the box of the lines is too narrow for the one with the id of the workspace', async () => { expect(await page.getByRole('region', { name: 'What to type on your server' }).evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0); });
+      await seeInDeft('every line has its margin in the box', 'apps/web/src/components/apps/address-app-setup.tsx: the box of the lines is too narrow for the one with the id of the workspace', async () => { expect(await page.getByRole('region', { name: 'What to type on your server' }).evaluate(async (el) => { await document.fonts.ready; return el.scrollWidth - el.clientWidth; })).toBe(0); });
     });
     await step('They were typed on the server. "Check" asks whether Email answers', page, async () => {
       await film!.rest(() => startAs(lines));
@@ -596,7 +599,7 @@ try {
   /** On GitHub it stands on the page of the run as well, for whoever does not fetch the pictures. */
   const tell = (how: 'error' | 'notice', title: string, text: string) => { if (process.env.CI) console.log(`::${how} title=${title.replace(/[%\r\n:,]/g, ' ')}::${text.slice(0, 3000).replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}`); };
   const failed = steps.filter((one) => !one.ok), checks = steps.flatMap((one) => one.checks), inDeft = checks.filter((one) => one.inDeft);
-  writeFileSync(join(OUT, 'summary.json'), `${JSON.stringify({ commits, passed: failed.length === 0, seconds: seconds(), steps: steps.length, checks: checks.length, checksPassed: checks.filter((one) => one.ok).length, knownInDeft: [...new Set(inDeft.map((one) => one.inDeft))], axeElsewhereInDeft: [...elsewhere], films, pictures, walk: steps }, null, 2)}\n`);
+  writeFileSync(join(OUT, 'summary.json'), `${JSON.stringify({ commits, passed: failed.length === 0, seconds: seconds(), steps: steps.length, checks: checks.length, checksPassed: checks.filter((one) => one.ok).length, knownInDeft: [...new Set(inDeft.map((one) => one.inDeft))], axeElsewhereInDeft: [...elsewhere], consoleLeftOut: leftOut, films, pictures, walk: steps }, null, 2)}\n`);
   console.log(`${steps.length - failed.length} steps are so, ${failed.length} are not, with ${checks.length} checks, ${pictures} pictures and ${films.length} films, after ${seconds()} seconds. ${inDeft.length} checks show something on Deft's side.`);
   for (const one of failed.slice(0, 9)) tell('error', one.step, one.why ?? '');
   tell('notice', 'Email inside of Deft', `${steps.length} steps, ${checks.length} checks of which ${checks.filter((one) => one.ok).length} passed, ${pictures} pictures, ${seconds()} seconds.\n${films.map((one) => `${one.film}: ${one.seconds} seconds, ${one.megabytes} MB, ${one.steps} steps`).join('\n')}\nEmail ${commits.email}, Deft ${commits.deft}.\nOn Deft's side:\n${[...new Set(inDeft.map((one) => `${one.check}: ${one.inDeft}`))].join('\n')}`);
