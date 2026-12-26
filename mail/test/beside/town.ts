@@ -2,7 +2,7 @@
  * A small server as somebody has it at home or in an office: a whole Deft out of its own compose files, Email from ours beside it, one proxy with TLS in front of both, and mail servers.
  * Only names and people are made up. Everything stands on this machine and is taken away again.
  */
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { connect, createServer, type Server } from 'node:net';
@@ -131,4 +131,3 @@ ${EMAIL} {
     rmSync(this.dir, { recursive: true, force: true });
   }
 }
-export const size = (image: string) => Number(execFileSync('docker', ['image', 'inspect', image, '--format', '{{.Size}}'], { encoding: 'utf8' }));

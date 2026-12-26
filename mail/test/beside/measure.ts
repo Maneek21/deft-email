@@ -3,7 +3,7 @@
  * It prints how large the image is, the memory when nobody uses it, while one mailbox fills and while the others do, with all of them there, and the room of the data. As walk.ts it needs root, Docker, Dovecot and Postfix.
  */
 import { Page } from '../help/server.ts';
-import { size, sleep, Town, until } from './town.ts';
+import { sleep, Town, until } from './town.ts';
 
 const mails = Number(process.argv[2] ?? 50_000), count = Number(process.argv[3] ?? 5), API = 'http://127.0.0.1:3001', password = 'a made-up password 7', users = Array.from({ length: count }, (_, i) => `person${i + 1}@home.example`), began = Date.now();
 const town = new Town(), say = (what: string, is: string) => console.log(`${String(Math.round((Date.now() - began) / 1000)).padStart(5)} s  ${what.padEnd(58)} ${is}`);
@@ -13,8 +13,8 @@ const ask = async (path: string, body: unknown, token?: string) => {
   return said;
 };
 const inside = (...command: string[]) => town.email('exec', '-T', 'email', ...command);
-/** What the processes in the container hold, without what the system keeps of files, in MB. The second number is the most there ever was, with that. */
-const memory = () => { const text = inside('sh', '-c', 'grep "^anon " /sys/fs/cgroup/memory.stat; cat /sys/fs/cgroup/memory.peak'), [, now, peak] = /anon (\d+)\s+(\d+)/.exec(text) ?? []; return { now: Math.round(Number(now) / 1e6), peak: Math.round(Number(peak) / 1e6) }; };
+/** What the server holds itself, and the most it ever had with the files it reads, both in MB. */
+const memory = () => { const text = inside('sh', '-c', 'cat /proc/[0-9]*/status'), all = (name: string) => Math.round(Math.max(...[...text.matchAll(new RegExp(`^${name}:\\s+(\\d+) kB`, 'gm'))].map((one) => Number(one[1]))) / 1024); return { now: all('RssAnon'), peak: all('VmHWM') }; };
 const data = () => Number(/^(\d+)/m.exec(inside('du', '-sm', '/data'))![1]);
 const calm = async (what: string) => { const all: number[] = []; for (let i = 0; i < 20; i++) { all.push(memory().now); await sleep(1000); } all.sort((a, b) => a - b); say(what, `${all[10]} MB (${all[0]} to ${all.at(-1)})`); };
 
@@ -35,7 +35,7 @@ try {
   say(`${count} mailboxes with ${mails} mails each lie at the provider`, `${Math.round(raw / 1e6 / count)} MB each`);
   await town.startDeft();
   town.email('up', '-d', ...(process.env.MORE_COMPOSE ? ['--no-build'] : ['--build']), '--wait');
-  say('The image, unpacked', `${Math.round(size('deft-email') / 1e6)} MB`);
+  say('The image, unpacked', `${/^(\d+)/m.exec(inside('du', '-xsm', '/'))![1]} MB`);
   await calm('Memory, when nobody has come yet');
 
   const owner = await ask('/api/auth/signup', { name: 'Person 1', email: 'person1@studio.example', password, org_name: 'Studio' }), tokens: string[] = [owner.accessToken];
@@ -67,7 +67,7 @@ try {
   await calm(`Memory, with all ${count} mailboxes and nobody at the page`);
   for (let round = 0; round < 10; round++) await Promise.all(pages.map(async (page) => { const { body } = await page.ask('threads', { in: { where: 'inbox' } }); for (const { id } of (body.threads as { id: string }[]).slice(0, 5)) await page.ask('thread', { params: { id } }); await page.ask('search', { in: { q: words[round]! } }); }));
   await calm(`Memory, after all ${count} have read and searched`);
-  say('The most the container ever had, with the files the system keeps', `${memory().peak} MB`);
+  say('The most the server ever had, with the files it reads', `${memory().peak} MB`);
   say(`Room of the data with ${count} mailboxes`, `${data()} MB`);
   town.email('restart', 'email');
   await sleep(60_000);

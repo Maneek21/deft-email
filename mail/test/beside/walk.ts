@@ -248,7 +248,7 @@ try {
     await hanne.page.getByRole('button', { name: 'Reply', exact: true }).click();
     await hanne.page.keyboard.type('This one is on its way.');
     await expect(hanne.page.getByText(/^Saved \d/)).toBeVisible();
-    town.slow = 700;
+    town.slow = 350;
     await hanne.page.getByRole('button', { name: 'Send', exact: true }).click();
     // The page says when it is truly leaving. Before that it could still be taken back.
     await expect(hanne.page.locator('.delivery .ring')).toBeVisible({ timeout: 40_000 });
@@ -257,8 +257,8 @@ try {
     town.email('stop');
     console.log(`       Email stopped in ${seconds(at)} seconds`);
     town.slow = 0;
-    await until(() => box.went.length > before, 'the mail did not leave');
     town.email('start');
+    if (box.went.length !== before + 1) throw new Error('the stop did not wait for the mail');
     await hanne.page.goto('about:blank');
     await openMail(hanne.page, 'After the night');
     await expect(hanne.page.locator('.thread')).toContainText('This one is on its way.');
