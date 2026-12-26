@@ -85,3 +85,24 @@ test('the answer to a new one is lost: whoever keeps the copies finds it by its 
   expect(isNothingPut(error)).toBe(false);
   expect(await it.provider.findDraft('d1', never)).toContain(it.box.drafts()[0]!.id);
 });
+test('somebody writes in it while it is read: the words and the version belong together', async () => {
+  const ref = await it.provider.saveDraft(null, await mime('One'), never), id = it.box.drafts()[0]!.id;
+  let round = 0;
+  it.microsoft.behaviour.meanwhile = (name) => { if (name === 'messages.value' && !round++) it.box.editDraft(id, (words) => { words.body.content = '<p>Theirs</p>'; }); };
+  const now = await it.provider.readDraft(ref, never);
+  expect(round).toBe(2);
+  expect(Buffer.from(now!.raw).toString()).toContain('Theirs');
+  expect(now!.ref).toBe(await it.provider.findDraft('d1', never));
+});
+test('somebody writes in it in the very moment in which it is taken away: it stays', async () => {
+  const ref = await it.provider.saveDraft(null, await mime('One'), never), id = it.box.drafts()[0]!.id;
+  it.microsoft.behaviour.meanwhile = (name) => { if (name === 'messages.delete') { it.microsoft.behaviour.meanwhile = null; it.box.editDraft(id, (words) => { words.body.content = 'Theirs'; }); } };
+  expect(await it.provider.dropDraft(ref, never)).toBe('changed');
+  expect(it.box.drafts().map((one) => one.words!.body.content)).toEqual(['Theirs']);
+});
+test('a mail that lies there to be sent is no copy of its draft', async () => {
+  await it.provider.saveDraft(null, await mime('One'), never);
+  const [one] = it.box.drafts();
+  one!.marks.set([...one!.marks.keys()].find((mark) => mark.endsWith('DeftMailDraft'))!.replace('DeftMailDraft', 'DeftMailOperation'), 'o1');
+  expect(await it.provider.findDraft('d1', never)).toBeNull();
+});

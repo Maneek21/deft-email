@@ -4,7 +4,7 @@
  * Every fact below was looked up with a web search on 2026-12-24; the source stands beside it. The pages themselves could not be opened from
  * the machine this was written on, so "seen" means: seen in what the search returned. What could not be seen at all is marked NOT CONFIRMED.
  */
-import { resolveMx, resolveSrv } from 'node:dns/promises';
+import { resolveCname, resolveMx, resolveSrv } from 'node:dns/promises';
 import { request } from 'node:https';
 import { isIP } from 'node:net';
 import { domainToASCII } from 'node:url';
@@ -161,12 +161,14 @@ function byServer(host: string): Known | null {
 export type Outside = {
   mx(domain: string): Promise<{ exchange: string; priority: number }[]>;
   srv(name: string): Promise<{ name: string; port: number; priority: number; weight: number }[]>;
+  /** The names that this name stands for. */
+  cname?(name: string): Promise<string[]>;
   /** A file over https, or null. */
   file(url: string, signal: AbortSignal): Promise<string | null>;
 };
 const LIMIT = 64 * 1024;
 export const outside = (net: Net = {}): Outside => ({
-  mx: (domain) => resolveMx(domain), srv: (name) => resolveSrv(name),
+  mx: (domain) => resolveMx(domain), srv: (name) => resolveSrv(name), cname: (name) => resolveCname(name),
   async file(address, signal) {
     let url = new URL(address);
     for (let hop = 0; hop < 4; hop++) {
@@ -259,6 +261,8 @@ export async function guess(email: string, out: Outside = outside(), signal: Abo
   const mx = ((await quiet(out.mx(domain))) ?? []).sort((a, b) => a.priority - b.priority).map((one) => one.exchange.toLowerCase().replace(/\.$/, ''));
   const hosted = byMx(mx);
   if (hosted) return hosted;
+  // A company can let its mail go through a filter first. Outlook finds the mailbox by this name, which Microsoft asks every company for: https://learn.microsoft.com/en-us/microsoft-365/domains/create-dns-records-at-any-dns-hosting-provider
+  if (((await quiet(out.cname?.(`autodiscover.${domain}`) ?? Promise.resolve([]))) ?? []).some((name) => name.toLowerCase().replace(/\.$/, '') === 'autodiscover.outlook.com')) return microsoft;
   // What the domain says about itself, then the public list that Thunderbird keeps, also for the company behind the MX. Only the domain is told, never the address.
   const behind = mx[0]?.split('.').slice(-2).join('.');
   const files = [`https://autoconfig.${domain}/mail/config-v1.1.xml`, `https://${domain}/.well-known/autoconfig/mail/config-v1.1.xml`, `https://autoconfig.thunderbird.net/v1.1/${domain}`,

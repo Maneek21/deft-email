@@ -4,7 +4,7 @@
 .steps li:only-child { padding-left: 0; } .steps li:only-child::before { display: none; }
 .field { display: grid; gap: 5px; } .with-button { position: relative; display: flex; } .with-button .input { padding-right: 68px; } .with-button .btn { position: absolute; right: 4px; top: 4px; }
 .server-line { font-size: .75rem; line-height: 1.125rem; color: var(--on-surface-variant) !important; } .server-line .text-link, .center-line .text-link { font-size: inherit; } .center-line { text-align: center; font-size: .8125rem; color: var(--on-surface-variant); margin-top: -4px; } .kept-safe { font-size: .75rem; line-height: 1.0625rem; color: var(--outline); }
-.first-box .wrong:empty { display: none; } .set-box-body .wrong { color: var(--status-blocked-fg); } .first-box .card-form { overflow: visible; }
+.first-box .wrong { overflow-wrap: anywhere; } .first-box .wrong:empty { display: none; } .set-box-body .wrong { color: var(--status-blocked-fg); } .first-box .card-form { overflow: visible; }
 .doors { display: grid; grid-template-columns: 1fr 74px 122px; gap: 8px; min-width: 0; } .doors legend { margin-bottom: 7px; font-size: .8125rem; font-weight: 600; }
 
 .settings { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; } .settings-top { display: flex; flex: none; align-items: center; gap: 8px; padding: 18px 18px 8px 32px; } .settings-top h1 { flex: 1; }

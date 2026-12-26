@@ -4,6 +4,7 @@ import { startFakeMicrosoft, type FakeMicrosoft, type MicrosoftMailbox } from '.
 import { rig, until, type Page, type Rig } from '../../test/help/server.ts';
 import { CannotStart, readConfig } from '../config.ts';
 import { hurry } from '../providers/graph/test/world.ts';
+import { guess, type Outside } from '../providers/known.ts';
 import { SignedOut } from '../providers/provider.ts';
 import { PAUSE } from '../sync/keep.ts';
 
@@ -187,6 +188,18 @@ test('without an app at Microsoft the person hears what is missing, who can add 
     expect((await page.ask('connect', { in: { kind: 'microsoft', browser: page.browser } })).status).toBe(501);
   } finally { await other.stop(); }
   expect((await maya.ask('guess', { in: { email: 'maya@outlook.com' } })).body).toMatchObject({ way: 'microsoft', steps: [] });
+});
+test('a mailbox that came in over Microsoft signs in there again, also when nothing about its address says so', async () => {
+  const { body } = await signIn();
+  expect((await maya.ask('guess', { in: { email: EMAIL.toUpperCase() } })).body).toMatchObject({ provider: 'Microsoft', way: 'microsoft', alsoPassword: false, steps: [] });
+  // Of the mailbox of somebody else nothing is said.
+  expect((await (await one.signIn('u_jonas')).ask('guess', { in: { email: EMAIL } })).body.way).toBe('servers');
+  expect(one.store.mailbox(body.mailbox.id)!.kind).toBe('graph');
+});
+test('a company whose mail goes through a filter first is known by the name that Outlook looks for', async () => {
+  const out = (to: string): Outside => ({ mx: async () => [{ exchange: 'mx1.filter.example', priority: 10 }], srv: async () => [], file: async () => null, cname: async (name) => (name === 'autodiscover.studio.example' ? [to] : []) });
+  expect(await guess(EMAIL, out('autodiscover.outlook.com'))).toMatchObject({ provider: 'Microsoft', way: 'microsoft' });
+  expect(await guess(EMAIL, out('autodiscover.outlook.com.elsewhere.example'))).toMatchObject({ way: 'servers' });
 });
 test('the settings: a secret is needed for others only, and a made-up Microsoft for tests only', () => {
   const base = { DEFT_URL: 'https://team.example', DEFT_EMAIL_MICROSOFT_ID: 'a' }, secret = { DEFT_EMAIL_MICROSOFT_SECRET: 'b' }, far = { DEFT_EMAIL_URL: 'https://mail.example' }, at = { DEFT_EMAIL_MICROSOFT_AT: 'http://127.0.0.1:9' };

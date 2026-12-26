@@ -124,7 +124,7 @@ test('at Gmail the user name is the address of the mailbox, at the first sign-in
 test('what is known about an address is said before anything is typed, and only ways that work here are offered', async () => {
   const guess = async (email: string) => (await maya.ask('guess', { in: { email } })), at = (domain: string) => `${'x'.repeat(3)}@${domain}`;
   expect((await guess(at('gmail.com'))).body).toMatchObject({ provider: 'Gmail', way: 'password', servers: { imap: { host: 'imap.gmail.com', port: 993, tls: 'tls' }, smtp: { host: 'smtp.gmail.com', port: 465, tls: 'tls' } }, steps: expect.arrayContaining([expect.objectContaining({ url: expect.stringContaining('https://') })]) });
-  expect((await guess(at('outlook.com'))).body).toMatchObject({ way: 'microsoft', steps: [{ text: expect.stringContaining('Ask the person who runs this server') }] });
+  expect((await guess(at('outlook.com'))).body).toMatchObject({ way: 'microsoft', steps: [{ text: expect.stringContaining('That app is missing here.') }, { text: expect.stringContaining('You can add it.'), url: expect.stringMatching(/microsoft\.md$/) }] });
   expect((await guess('not an address')).body.error).toMatchObject({ code: 'bad-address', fix: 'Write it like ana@studio.example.' });
   expect((await maya.ask('connect', { in: { kind: 'google', browser: maya.browser } })).body.error).toMatchObject({ code: 'not-built', fix: expect.stringContaining('app password') });
 });

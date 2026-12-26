@@ -118,7 +118,9 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
     async guess({ who, in: { email }, request }) {
       typed.set(who.person.id, email.trim());
       let known: ReturnType<typeof forPage>;
-      try { known = forPage(await guess(email, outside(deps.config.net), AbortSignal.any([request.signal, deps.stopping, AbortSignal.timeout(15_000)]))); } catch (error) { throw inWords(error); }
+      // One that came in over Microsoft has no other way, whatever its address looks like.
+      const over = deps.store.mailboxesOf(who.person.id).some((one) => one.kind === 'graph' && one.email.toLowerCase() === email.trim().toLowerCase());
+      try { known = over ? { provider: 'Microsoft', way: 'microsoft', alsoPassword: false, steps: [], servers: null } : forPage(await guess(email, outside(deps.config.net), AbortSignal.any([request.signal, deps.stopping, AbortSignal.timeout(15_000)]))); } catch (error) { throw inWords(error); }
       // A way that does not work on this server is not offered.
       if (known.way === 'google' && !deps.config.google) return { ...known, way: 'password', alsoPassword: false };
       if (known.way === 'microsoft' && !deps.config.microsoft) return { ...known, steps: [

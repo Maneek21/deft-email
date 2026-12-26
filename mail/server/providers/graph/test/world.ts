@@ -34,11 +34,11 @@ export const world = async (about: About = {}): Promise<World> => {
 };
 
 /** A desk where nobody has to wait for the pauses of Microsoft. */
-export async function quick(about: About = {}): Promise<Desk> {
+export async function quick(about: About = {}): Promise<Desk & { time: Hours }> {
   let running = () => 0;
   const time = new Hours(() => running() > 0), it = await desk({ ...about, time }), { close } = it;
   running = () => it.microsoft.running;
-  return { ...it, close: async () => { await close(); time.stop(); } };
+  return { ...it, time, close: async () => { await close(); time.stop(); } };
 }
 /** For tests through the whole server, which has no other clock for this: a minute of Microsoft passes in a few milliseconds. */
 export const hurry = (email: string, times = 5000): void => { const began = Date.now(); meters.set(email.toLowerCase(), new Meter({ now: () => began + (Date.now() - began) * times, after(ms, work) { const timer = setTimeout(work, ms / times); return () => clearTimeout(timer); } })); };

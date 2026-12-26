@@ -18,12 +18,14 @@ export class Outbox {
   readonly #api: Api;
   /** Sends that broke off and certainly did not go, whose mail may still lie in Drafts. */
   readonly #loose = new Set<string>();
-  constructor(api: Api) { this.#api = api; }
+  /** A mail that is older than this may have been tried by the server that ran before, and nobody here knows what that one has left there. */
+  readonly #since: number;
+  constructor(api: Api) { this.#api = api; this.#since = api.time.now(); }
 
   /** Throws when it does not lie there whole. What was begun is taken away then, and `away` on the error says whether surely nothing of it is left there. */
   async put(mail: Uint8Array, marked: Marked, to: readonly string[] | null, signal: AbortSignal): Promise<Put> {
-    if (marked.operation && this.#loose.has(marked.operation)) await this.sweep(marked.operation, true, signal);
     const parts = partsOf(mail);
+    if (marked.operation && (this.#loose.has(marked.operation) || !(Date.parse(parts.headers.get('date') ?? '') > this.#since))) await this.sweep(marked.operation, true, signal);
     let id: string | null = null;
     try {
       const made = await (parts.calendar ? this.#asItIs(mail, marked, signal) : this.#inParts(parts, marked, to, signal, (now) => { id = now; }));

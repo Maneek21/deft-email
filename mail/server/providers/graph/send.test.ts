@@ -4,7 +4,7 @@ import { buildMail } from '../../content/build.ts';
 import { frozen } from '../../../test/provider-suite.ts';
 import type { FrozenMail, SendResult } from '../provider.ts';
 import { SignedOut, SlowDown } from '../provider.ts';
-import { desk, never, REFUSED, type Desk } from './test/world.ts';
+import { desk, never, quick, REFUSED, type Desk } from './test/world.ts';
 
 const INES = 'ines@northwind.example', JONAS = 'jonas@northwind.example', HIDDEN = 'hidden@northwind.example', MB = 1024 * 1024, HOUR = 3_600_000;
 let it: Desk;
@@ -12,11 +12,11 @@ beforeEach(async () => { it = await desk(); });
 afterEach(async () => { await it.close(); });
 
 /** A mail as the server makes it. */
-async function made(more: { bcc?: string[]; files?: { name: string; size: number; picture?: boolean }[]; answers?: Uint8Array; calendar?: string; from?: string; operation?: string } = {}): Promise<FrozenMail> {
+async function made(more: { bcc?: string[]; files?: { name: string; size: number; picture?: boolean }[]; answers?: Uint8Array; calendar?: string; from?: string; operation?: string; at?: number } = {}): Promise<FrozenMail> {
   const operation = more.operation ?? crypto.randomUUID(), files = (more.files ?? []).map((one, i) => ({ id: `f${i}`, name: one.name, type: one.picture ? 'image/png' : 'application/pdf', bytes: Buffer.alloc(one.size, i + 1), picture: one.picture })), from = { name: 'Maya Lindqvist', email: more.from ?? it.email };
   const built = await buildMail({
     draft: { mode: more.answers ? 'reply' : 'new', to: [{ name: 'Inés Duarte, Paper', email: INES }], cc: [{ name: '', email: JONAS }], bcc: (more.bcc ?? []).map((email) => ({ name: '', email })), subject: 'Größe & “paper” 紙', html: `<p>The grey one – <b>please</b> 紙.</p>${files.filter((one) => one.picture).map((one) => `<img src="mail-file:${one.id}">`).join('')}`, files: files.map(({ id, name, type, bytes, picture }) => ({ id, name, type, size: bytes.length, inline: picture ?? false })), signature: false },
-    from, messageId: `<${operation}@studio.example>`, operation, draftId: `d-${operation}`, date: Date.now(), files, answers: more.answers ?? null, ...(more.calendar ? { calendar: more.calendar } : {}),
+    from, messageId: `<${operation}@studio.example>`, operation, draftId: `d-${operation}`, date: more.at ?? Date.now(), files, answers: more.answers ?? null, ...(more.calendar ? { calendar: more.calendar } : {}),
   });
   return { operation, draft: `d-${operation}`, messageId: built.messageId, from, to: built.to, wire: built.wire, copy: built.copy, utf8: built.utf8, thread: { threadRef: null, answers: null } };
 }
@@ -109,6 +109,19 @@ describe('a no is certain', () => {
     expect(error).toBeInstanceOf(SlowDown);
     expect((error as SlowDown).waitMs).toBe(90_000);
     expect(it.box.went).toEqual([]);
+  });
+  test.each(['the same server', 'the server after a new start'])('what could not be taken out of Drafts while it had to wait goes away with the next try, by %s', async (who) => {
+    await it.close();
+    const other = await quick(); it = other;
+    it.microsoft.behaviour.say.push({ status: 429, code: 'ApplicationThrottled', headers: { 'Retry-After': '90' }, on: /messages\.send/ });
+    const mail = await made({ at: Date.now() + 5000 });
+    await it.provider.send(mail, never).catch(() => {});
+    expect(it.box.drafts()).toHaveLength(1);
+    other.time.at += 100_000;
+    // One that has just started knows of no try before it.
+    expect(await (who === 'the same server' ? it.provider : it.more()).send(mail, never)).toMatchObject({ is: 'answered' });
+    expect(it.box.went).toHaveLength(1);
+    expect(it.box.drafts(), 'somebody could send it from there').toEqual([]);
   });
   test.each([['the first question', /POST .*\/messages$/, 'before'], ['the answer to it', /POST .*\/messages$/, 'after'], ['a piece of a file', /AttachmentSessions/, 'before'], ['the answer to a piece', /AttachmentSessions/, 'after']] as const)('the line breaks at %s: nothing went, nothing is left, and the next try goes', async (_, on, how) => {
     const mail = await made({ files: [{ name: 'a.pdf', size: 4 * MB }] });

@@ -223,6 +223,11 @@ export async function startFakeMicrosoft(options: { now?: () => number; back?: s
     to.searchParams.set('code', code);
     return { to: to.href };
   };
+  /** The page itself, for a browser: which account, and whether one agrees to all of it, to a part or to nothing. */
+  const agreement = (url: URL): string => {
+    const link = (more: Record<string, string>, words: string) => { const to = new URL(url); for (const [name, value] of Object.entries(more)) to.searchParams.set(name, value); return `<p><a href="${to.search.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">${words}</a></p>`; };
+    return `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><link rel="icon" href="data:,"><title>Made-up Microsoft</title><h1>Sign in</h1>${[...boxes.keys()].map((email) => `${link({ as: email }, `Accept as ${email}`)}${link({ as: email, without: 'Mail.Send' }, `Accept a part as ${email}`)}`).join('')}${link({ deny: '1' }, 'Cancel')}</html>`;
+  };
   const token = (form: URLSearchParams): object => {
     if (form.get('client_id') !== CLIENT.id) throw no(400, 'unauthorized_client', 700016);
     if (isPublic && form.has('client_secret')) throw no(401, 'invalid_client', 700025);
@@ -445,6 +450,7 @@ export async function startFakeMicrosoft(options: { now?: () => number; back?: s
     if (cut === 'before') { request.socket.destroy(); return; }
     try { for await (const chunk of request) chunks.push(chunk as Buffer); } catch { return; }
     const body = Buffer.concat(chunks);
+    if (path === '/common/oauth2/v2.0/authorize' && !url.searchParams.has('as') && !url.searchParams.has('deny')) { response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); response.end(agreement(url)); return; }
     if (path === '/common/oauth2/v2.0/authorize') { const answer = authorize(url.searchParams); if ('error' in answer) return json(400, answer); response.writeHead(302, { Location: answer.to }); response.end(); return; }
     if (path === '/common/oauth2/v2.0/token') {
       const form = new URLSearchParams(body.toString());
