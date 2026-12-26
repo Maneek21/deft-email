@@ -1,6 +1,6 @@
 /** What the values of a style are worth, as far as a person's eyes are concerned: a length in pixels, a colour, and whether two colours can be told apart. For `unseen.ts`. Null always means: this can not be read here. */
 
-/** Works out one number, also behind `calc`, `min`, `max` and `clamp`. `unit` says what a number with a unit is worth. */
+/** Works out one number, also in `calc`, `min`, `max` and `clamp`: outside of them there is nothing to work out. `unit` says what a number with a unit is worth. */
 export function worth(text: string, unit: (number: number, unit: string) => number | null): number | null {
   let at = 0;
   const OPEN = /(calc|min|max|clamp)?\(\s*/y, NUMBER = /([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)([a-z]+|%)?\s*/y;
@@ -15,7 +15,7 @@ export function worth(text: string, unit: (number: number, unit: string) => numb
   };
   const part = (): number => { let out = one(); for (let sign; (sign = mark('*/'));) { const by = one(); out = sign === '*' ? out * by : out / by; } return out; };
   const sum = (): number => { let out = part(); for (let sign; (sign = mark('+-'));) { const by = part(); out = sign === '+' ? out + by : out - by; } return out; };
-  const out = sum();
+  const out = text.startsWith('(') ? NaN : one();
   return at === text.length && Number.isFinite(out) ? out : null;
 }
 
