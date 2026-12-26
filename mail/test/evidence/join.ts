@@ -5,7 +5,7 @@ import { join as path } from 'node:path';
 import type { PartFile } from './film.ts';
 
 /** The order of the story. A part that is missing is a fault. */
-export const PARTS = ['1-first-run', '2-a-morning', '3-writing', '4-with-the-team', '5-when-things-go-wrong', '6-on-a-phone', '7-screens-on-a-desk', '8-screens-on-a-phone', '9-who-sees-what', '10-other-states', '11-taking-back'];
+export const PARTS = ['1-first-run', '2-a-morning', '3-writing', '4-with-the-team', '5-when-things-go-wrong', '6-on-a-phone', '7-screens-on-a-desk', '8-screens-on-a-phone', '9-who-sees-what', '10-other-states', '11-taking-back', '12-new-mail-while-closed', '13-without-a-line', '14-at-hand', '15-this-device'];
 
 type Speed = { what: string; within: number; limit: number; half: number; slowest: number; tries: number };
 export type Summary = {
