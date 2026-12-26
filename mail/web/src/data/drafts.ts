@@ -356,9 +356,12 @@ export class Drafts {
     const server = this.host.server(), key = draft.key ?? draft.id, thrown = [...this.thrown.values()].find((x) => x.one.draft?.id === draft.id || x.one.key === key);
     if (thrown) {
       const { one } = thrown;
-      // Another page wrote it, and has gone on with it before it was saved for the first time. The words here are its older ones.
-      if (!one.draft) { thrown.one = hear(one.by === this.host.tab || one.going || same(one.body, draft, false) ? one : undefined, draft, server); this.leaving.add(draft.id); }
-      return;
+      if (one.draft) return;
+      if (one.going || same(one.body, draft, false)) { thrown.one = hear(one, draft, server); this.leaving.add(draft.id); return; }
+      // Another page has saved it for the first time, with other words. Nobody knows which were written later, so these are a version of their own from now on, and what was saved is a draft like any other.
+      const key = crypto.randomUUID();
+      thrown.one = { ...one, id: key, key, asked: false, of: draft.versionOf ?? draft.id };
+      this.leaving.delete(one.key);
     }
     if (this.leaving.has(draft.id)) return;
     // It was thrown away before its first save had an answer, so nobody could say which one it is.

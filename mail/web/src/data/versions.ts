@@ -20,7 +20,7 @@ export type Writing = {
   mark?: string | undefined;
   /** The draft that this one is another version of, while the server does not know it. */
   of?: string | undefined;
-  /** Begun anew after a restore: the revision that it had on the server as it was. */
+  /** Begun anew after a restore: the revision that it had on the server that the backup was made on. */
   before?: number | undefined;
   /** How an answer or a passed-on mail began, before anybody wrote in it. */
   start?: Body | undefined;

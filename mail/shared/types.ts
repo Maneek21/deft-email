@@ -209,7 +209,7 @@ export const Draft = DraftBody.extend({
   versionOf: Id.nullable(),
   /** Files that stood in it in another mail program and could not be taken in, by name: too large, empty, or not to be read. The person adds them again here. */
   lacks: z.array(z.string()),
-  /** The revision it had in the backup that the server was set back to, the first time if there were more. A later one that a page saved before that is not in what is here now. */
+  /** The revision it had in the backup that the server was set back to. A later one that a page saved on the server the backup was made on (`from` in Me) is not in what is here now. */
   restored: z.number().int().nullish(),
   /** The key it was begun with. A page that has not heard the answer to its first save knows its draft by it, and so does every other tab of the same browser. */
   key: z.string().optional(),

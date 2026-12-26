@@ -32,6 +32,8 @@ export const Me = z.object({
   settings: z.object({ undoSeconds: z.number().int().min(5).max(30), pictures: z.enum(['ask', 'show']), theme: z.enum(['system', 'light', 'dark']), notify: z.enum(['all', 'needs', 'none']) }),
   /** See `X-Email-Server` above. */
   server: z.string(),
+  /** The number of the server that the backup was made on, when this one was set back to a backup. What a page knows from any other server can not be told older or newer than what is here. */
+  from: z.string().nullish(),
   /** The number of the newest event at the moment this was read. The event stream starts from it. */
   event: z.number().int(),
 });

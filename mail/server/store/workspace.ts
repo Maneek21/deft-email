@@ -308,6 +308,6 @@ CREATE TRIGGER outgoing_again BEFORE INSERT ON outgoing
   WHEN NEW.again_of IS NOT NULL AND NOT EXISTS (SELECT 1 FROM outgoing o JOIN outgoing_people p ON p.outgoing = o.id AND p.state = 'refused' WHERE o.id = NEW.again_of AND o.kind = 'mail' AND o.state IN ('accepted', 'partly', 'unsure'))
   BEGIN SELECT RAISE(ABORT, 'this new try is for no mail that somebody refused'); END;
 `, `
--- The revision a draft had in the backup that the server was first set back to. A page that saved a later one before that has words that are not here.
+-- The revision a draft had in the backup that the server was set back to. A page that saved a later one before that has words that are not here.
 ALTER TABLE drafts ADD COLUMN restored INTEGER;
 `];
