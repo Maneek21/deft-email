@@ -27,26 +27,30 @@ export class Outbox {
   /** Throws when it does not lie there whole. What was begun is taken away then, and `away` on the error says whether surely nothing of it is left there. */
   async put(mail: Uint8Array, marked: Marked, to: readonly string[] | null, signal: AbortSignal): Promise<Put> {
     const parts = partsOf(mail), /** Finished mail gets our marks only after it is there. Until then it is known by its Message-ID, which no copy of a draft has. */ name = parts.calendar ? parts.headers.get('message-id')?.trim() : undefined;
-    if (marked.operation && (this.#loose.has(marked.operation) || !(Date.parse(parts.headers.get('date') ?? '') > this.#since))) {
-      // First it goes out of Drafts, and then it is looked for where the sent ones lie: from there on nobody can send it in between.
-      const left = this.#loose.get(marked.operation);
-      await this.sweep(marked.operation, true, signal, name);
-      const went = left && (await this.#now(left.id, signal))?.isDraft === false ? left.id : await this.#inSent(marked.operation, signal);
-      if (went) throw new Went(went);
-      this.#loose.delete(marked.operation);
-    }
+    if (marked.operation && (this.#loose.has(marked.operation) || !(Date.parse(parts.headers.get('date') ?? '') > this.#since))) await this.#clear(marked.operation, signal, name);
     let id: string | null = null, /** The version in which we left it, as long as we have not touched it since. */ ours: string | undefined;
     try {
       const made = await (parts.calendar ? this.#asItIs(mail, marked, signal, (now, version) => { id = now; ours = version; }) : this.#inParts(parts, marked, to, signal, (now, version) => { id = now; ours = version; }));
       id = made.id;
-      return made;
+      // The version of a draft is for whoever keeps the copies. Here it says what may be deleted for good, and while files were put there somebody can have written in it.
+      return marked.operation && ours === '' ? { id, changeKey: '' } : made;
     } catch (error) {
       // Its answer was lost when it was made, or some of its files are missing. In both cases nobody wants it any more.
-      const over = AbortSignal.timeout(15_000), away = id === null ? isNotDone(error) || (marked.operation !== undefined && await this.sweep(marked.operation, true, over, name).then(() => true, () => false)) : await this.drop(id, over, ours).then(() => true, (why) => { if (why instanceof Went && marked.operation) throw why; return false; });
+      const over = AbortSignal.timeout(15_000), done = async (work: Promise<void>) => { try { await work; return true; } catch (why) { if (why instanceof Went && marked.operation) throw why; return false; } };
+      const away = id !== null ? await done(this.drop(id, over, ours)) : isNotDone(error) || (marked.operation !== undefined && await done(this.#clear(marked.operation, over, name)));
       if (!away && marked.operation) this.#loose.set(marked.operation, id === null ? null : { id, changeKey: ours ?? '' });
       if (error instanceof Error) Object.assign(error, { away });
       throw error;
     }
+  }
+  /** Takes away what an earlier try has left in Drafts, and then looks whether it went all the same. In this order, so that nobody can send it in between, and it is looked for also when it could not be taken away. */
+  async #clear(operation: string, signal: AbortSignal, name?: string): Promise<void> {
+    const left = this.#loose.get(operation), not = await this.sweep(operation, true, signal, name).then(() => null, (why: unknown) => ({ why }));
+    if (not?.why instanceof Went) throw not.why;
+    const went = left && (await this.#now(left.id, signal))?.isDraft === false ? left.id : await this.#inSent(operation, signal);
+    if (went) throw new Went(went);
+    if (not) throw not.why;
+    this.#loose.delete(operation);
   }
   /** As it is, for a part that only a calendar understands. Its lines name everybody it goes to. */
   async #asItIs(mail: Uint8Array, marked: Marked, signal: AbortSignal, begun: (id: string, ours?: string) => void): Promise<Put> {
@@ -64,6 +68,8 @@ export class Outbox {
     // Each file that follows makes another version of it.
     begun(made.id, rest.length ? undefined : made.changeKey);
     for (const file of rest) await (file.bytes.length < SMALL ? this.#api.ask({ method: 'POST', path: `${path}/attachments`, json: attached(file), single: true }, 'person', signal) : this.#large(path, file, signal));
+    // All of it is there, so somebody can have written in it for good, and which version is ours nobody has said.
+    if (rest.length) begun(made.id, '');
     const wanted = message as { internetMessageId?: string }, other = wanted.internetMessageId !== undefined && made.internetMessageId !== undefined && made.internetMessageId !== wanted.internetMessageId;
     if (!rest.length && !other && !marked.operation) return keyOf(made, made.id);
     // Now it is whole. When Microsoft gave it another Message-ID it gets ours, which is possible as long as it is a draft.
