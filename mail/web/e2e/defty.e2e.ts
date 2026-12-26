@@ -57,6 +57,45 @@ test('turned on in Deft while the mail is open: whoever comes back finds the but
   expect(await places()).toBe(then);
 });
 
+test('turned off and on again while the panel is open: what it said is gone when it is offered again', async ({ page }) => {
+  const turn = (on: boolean) => page.evaluate((on) => { (window.standIn as unknown as { options: { defty: boolean } }).options.defty = on; }, on), look = () => page.evaluate(() => dispatchEvent(new Event('focus')));
+  await open(page, 'defty');
+  await ask(page);
+  await turn(false);
+  await say(page, { no: { ...NOES.off } });
+  await button(page, 'What was agreed?').click();
+  await expect(panel(page)).toContainText('Defty can not be asked right now.');
+  await expect(panel(page).getByRole('alert')).toContainText(NOES.off.text);
+  await turn(true); await look();
+  await expect(panel(page)).toContainText('text goes to Anthropic');
+  await expect(panel(page).getByRole('alert')).toHaveCount(0);
+  // Any other no stays until the next press.
+  await say(page, { no: { ...NOES.refused } });
+  await button(page, 'What was agreed?').click();
+  await expect(panel(page).getByRole('alert')).toContainText(NOES.refused.text);
+  await look();
+  await page.clock.runFor(1000);
+  await expect(panel(page).getByRole('alert')).toContainText(NOES.refused.text);
+});
+
+test('what comes under a pointer that rests after a press says nothing by itself', async ({ page }) => {
+  test.skip(isPhone(page), 'A finger does not rest.');
+  await open(page, 'defty');
+  await openRow(page, 'home');
+  // A draft of Defty opens where the button of the panel was, with buttons of its own. Here one comes where nothing was.
+  const here = (await page.locator('.place-title').first().boundingBox())!, x = Math.round(here.x + 30), y = Math.round(here.y + here.height / 2), tip = page.locator('.tooltip');
+  await page.mouse.click(x, y);
+  await page.evaluate(([x, y]) => { const one = document.createElement('button'); one.dataset.tip = 'Leave it out'; one.setAttribute('style', `position:fixed;z-index:99;left:${x! - 20}px;top:${y! - 20}px;width:40px;height:40px`); document.body.append(one); }, [x, y]);
+  await expect.poll(() => page.evaluate(() => document.querySelector('[data-tip="Leave it out"]')!.matches(':hover'))).toBe(true);
+  await page.clock.runFor(2000);
+  await expect(tip).toHaveCount(0);
+  // Whoever points at it reads what it does.
+  await page.mouse.move(x, y + 90);
+  await page.mouse.move(x, y + 3);
+  await page.clock.runFor(2000);
+  await expect(tip).toHaveText('Leave it out');
+});
+
 test('somebody else turned it on: a minute later the next mail has the button', async ({ page }) => {
   await open(page);
   await openRow(page, 'home');
@@ -78,7 +117,9 @@ test('one message is called one, and of more than fifty the newest are read', as
   });
   const box = await ask(page);
   await expect(box).toContainText('Defty reads the newest 50 of these 60 messages.');
+  await field(page).fill('About the price');
   await button(page, 'What was agreed?').click();
+  await expect(box.locator('.defty-asked')).toHaveText('What was agreed? About the price');
   await expect(box).toContainText('Check it in the mail.');
   const { messages } = (await questions(page))[0]!;
   expect([messages.length, messages[0]]).toEqual([50, 'older-10']);
@@ -184,14 +225,15 @@ test('what was agreed can go into a reply that is begun, and begins one where th
   await button(page, 'Put it into my reply').click();
   await expect(panel(page)).toHaveCount(0);
   await expect(editor(page)).toHaveText(/^Dear Amara, this is what we have:\s*They agreed on Thursday at 10\. The price is still open\.$/);
-  await saved(page);
-  expect(await of(page)).toHaveLength(1);
+  // What stands there is what is saved, and what would go out. On a phone the editor is opened in the same moment in which the text goes in.
+  await expect.poll(() => of(page)).toEqual([expect.stringMatching(/this is what we have:.*They agreed on Thursday at 10\. The price is still open\./)]);
   if (isPhone(page)) { await uncover(page); await page.getByRole('button', { name: 'Back to the list' }).click(); }
   await ask(page, 'lead');
   await field(page).fill('When do they meet?');
   await button(page, 'Ask').click();
   await button(page, 'Put it into my reply').click();
   await expect(editor(page)).toHaveText('They agreed on Thursday at 10. The price is still open.');
+  await expect.poll(() => of(page, 'lead')).toEqual([expect.stringContaining('They agreed on Thursday at 10. The price is still open.')]);
 });
 
 test('a reply that is begun while Defty writes stays, and the draft of Defty goes', async ({ page }) => {
@@ -314,13 +356,25 @@ test('a line that breaks while Defty writes is a lost answer, and without one no
   await turn(page, 'offline', true);
   await say(page, { hold: false });
   await expect(panel(page).getByRole('alert')).toContainText('The answer was lost, and it may have cost something. Ask again?');
-  await expect(panel(page)).toContainText('You are offline. Defty needs a connection.');
+  // The browser has a line, so it is the server that is away. The list says the same.
+  if (!isPhone(page)) await expect(page.locator('.notice', { hasText: 'Email does not answer.' })).toBeVisible();
+  await expect(panel(page)).toContainText('Email does not answer right now. Defty can be asked when it does.');
   for (const name of ['Draft a reply', 'What was agreed?', 'Ask again']) await expect(button(page, name)).toBeDisabled();
   await turn(page, 'offline', false);
   await page.clock.runFor(20_000);
   await expect(button(page, 'Ask again')).toBeEnabled();
   // The line is back, and still nobody has asked.
   expect(await asked(page)).toBe(1);
+  quiet.length = 0;
+});
+
+test('a device without a line says so in the panel', async ({ page, quiet }) => {
+  await open(page, 'defty');
+  await ask(page);
+  await page.context().setOffline(true);
+  await turn(page, 'offline', true);
+  await expect(panel(page)).toContainText('You are offline. Defty needs a connection.');
+  await expect(button(page, 'Draft a reply')).toBeDisabled();
   quiet.length = 0;
 });
 

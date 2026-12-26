@@ -26,7 +26,7 @@ import { DeftyMark } from './Dialog.tsx';
 const MOST = 50;
 const NAMES: Record<Want, string> = { reply: 'Draft a reply', agreed: 'What was agreed?', ask: 'Ask' };
 type Asked = { want: Want; words: string };
-type Now = null | Asked & ({ is: 'asks' } | { is: 'says'; text: string; notes: string[]; /** It lies in the editor below as a draft. */ below: boolean } | { is: 'no'; text: string; /** What is pressed to ask the same once more. */ again: string | null });
+type Now = null | Asked & ({ is: 'asks' } | { is: 'says'; text: string; notes: string[]; /** It lies in the editor below as a draft. */ below: boolean } | { is: 'no'; text: string; /** What is pressed to ask the same once more. */ again: string | null; why?: string });
 
 const whose = ({ from, mine }: Message) => (mine ? 'your own' : `${firstName(from)}'s`);
 /** The messages that one question names, and among them the one that a reply is for. */
@@ -39,13 +39,15 @@ const LOST = 'The answer was lost, and it may have cost something. Ask again?';
 const AGAIN: Record<string, string> = { 'defty-lost': 'Ask again', 'defty-moved': 'Ask again' };
 /** After these Deft offers something else than what stands here. */
 const OTHER = new Set(['defty-moved', 'defty-off', 'defty-guest', 'defty-not-you']);
-function noOf({ code, text, fix, at }: Trouble): { text: string; again: string | null } {
+/** After these there is nothing to ask, until somebody changes that in Deft. */
+const NONE = new Set(['defty-off', 'defty-guest', 'defty-not-you']);
+function noOf({ code, text, fix, at }: Trouble): { text: string; again: string | null; why?: string } {
   if (code === 'offline' || code === 'later') return { text: LOST, again: 'Ask again' };
-  return { text: `${text} ${at === null ? fix ?? '' : `You can ask again ${whenIn(at)}.`}`.trim(), again: AGAIN[code] ?? null };
+  return { text: `${text} ${at === null ? fix ?? '' : `You can ask again ${whenIn(at)}.`}`.trim(), again: AGAIN[code] ?? null, why: code };
 }
 
 export function Defty({ id }: { id: string }) {
-  const offer = useMail((m) => (m.deft ? m.deft.defty : undefined)), messages = useMail((m) => m.threads.get(id)?.messages), up = useMail((m) => m.line.up), sends = useMail((m) => maySend(id, m)), gmail = useMail((m) => m.mailbox(m.book.row(id)?.mailbox ?? '')?.kind === 'gmail'), theirs = useMail((m) => m.drafts.ofThread(id) !== undefined);
+  const offer = useMail((m) => (m.deft ? m.deft.defty : undefined)), messages = useMail((m) => m.threads.get(id)?.messages), up = useMail((m) => m.line.up), away = useMail((m) => m.line.why === 'server'), sends = useMail((m) => maySend(id, m)), gmail = useMail((m) => m.mailbox(m.book.row(id)?.mailbox ?? '')?.kind === 'gmail'), theirs = useMail((m) => m.drafts.ofThread(id) !== undefined);
   const [back] = useState(() => (brought.defty?.thread === id ? brought.defty : null)), [text, setText] = useState(''), [now, setNow] = useState<Now>(back?.told ? { is: 'no', want: 'reply', words: '', text: back.told, again: null } : null), [copied, setCopied] = useState(false);
   const box = useRef<HTMLElement>(null), field = useRef<HTMLTextAreaElement>(null), says = useRef<HTMLParagraphElement>(null), running = useRef<AbortController>(null), name = useId();
   usePlaces();
@@ -53,6 +55,9 @@ export function Defty({ id }: { id: string }) {
   const locked = offer?.ask === true, aim = () => ((isPhone() ? null : field.current) ?? box.current!).focus();
   // It goes with the panel: nobody would see the answer. So does the question, here and at Deft.
   useEffect(() => { brought.defty = null; return () => running.current?.abort(); }, []);
+  // What was said when nothing was offered is not true any more as soon as something is.
+  const none = offer === null;
+  useEffect(() => { if (!none) setNow((old) => (old?.is === 'no' && NONE.has(old.why ?? '') ? null : old)); }, [none]);
   // On a phone the keyboard would cover what stands here. The field has it as soon as it is pressed.
   useEffect(aim, []);
   // The panel takes its room from the end of the mail, when it opens and again when an answer makes it higher. What stood there moves up with it. Whoever has scrolled up to read stays where they are.
@@ -126,7 +131,7 @@ export function Defty({ id }: { id: string }) {
       {offer && gmail && <Terms />}
       {now?.is === 'no' && <div className="notice defty-no" data-tone="review" role="alert"><p ref={says} tabIndex={-1}>{now.text}</p>{now.again && !locked && <button type="button" className="btn secondary small" disabled={!up || !offer} onClick={() => void ask(now.want, now.words)}>{now.again}</button>}</div>}
       {now?.is === 'says' && <div className="defty-says">
-        {(now.want !== 'reply' || now.words) && <p className="defty-asked">{now.want === 'ask' ? now.words : `${NAMES[now.want]}${now.words ? `: ${now.words}` : ''}`}</p>}
+        {(now.want !== 'reply' || now.words) && <p className="defty-asked">{now.want === 'ask' ? now.words : `${NAMES[now.want]}${now.words ? `${now.want === 'reply' ? ':' : ''} ${now.words}` : ''}`}</p>}
         <p ref={says} tabIndex={-1} className={now.below ? undefined : 'defty-text'} dir="auto" role="status">{now.below ? 'Your draft is below. Nothing was sent.' : now.text}</p>
         {now.notes.length > 0 && <ul className="defty-notes">{now.notes.map((note) => <li key={note}>{note}</li>)}</ul>}
         {!now.below && <p className="quiet">Written by Defty. {now.want === 'reply' ? `Read it before you send it.${theirs ? ' You have a reply here already, and it stays as it is.' : ''}` : 'Check it in the mail.'}</p>}
@@ -138,7 +143,7 @@ export function Defty({ id }: { id: string }) {
       {busy ? <div className="defty-asks"><p className="grow defty-busy" role="status"><span className="ring" aria-hidden="true" />Defty is reading and writing. This can take a minute.</p><button type="button" data-stop className="btn secondary small" onClick={stop}><Square size={12} aria-hidden="true" />Stop</button></div>
         : <div className="defty-asks">{(['reply', 'agreed', 'ask'] as const).filter((want) => want !== 'reply' || sends).map((want) => <button key={want} type="button" className={`btn small ${want === 'reply' ? 'primary' : 'secondary'}`} disabled={!up || !offer || !answered || (want === 'ask' && !words)} onClick={() => void ask(want, words)}>{NAMES[want]}</button>)}</div>}
       </>}
-      {!up && !busy && <p className="quiet" role="status">You are offline. Defty needs a connection.</p>}
+      {!up && !busy && <p className="quiet" role="status">{away ? 'Email does not answer right now. Defty can be asked when it does.' : 'You are offline. Defty needs a connection.'}</p>}
     </div>
   </section>;
 }

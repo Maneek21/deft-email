@@ -65,17 +65,19 @@ export function Tooltips() {
   const [tip, setTip] = useState<{ text: string; keys?: string; x: number; y: number; at: 'under' | 'over' | 'beside' } | null>(null);
   useEffect(() => {
     if (matchMedia('(pointer: coarse)').matches) return;
-    let timer: ReturnType<typeof setTimeout> | undefined, warm = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined, warm = 0, pressed = '';
     const show = (host: HTMLElement) => { const r = host.getBoundingClientRect(); if (!r.width) return;
       // In the narrow menu the next picture stands right under this one.
       const at = host.closest('.sidebar[data-narrow]') ? 'beside' : r.bottom + 40 > innerHeight ? 'over' : 'under';
       setTip({ text: host.dataset.tip!, keys: host.dataset.keys, at, x: at === 'beside' ? r.right + 8 : Math.max(60, Math.min(innerWidth - 60, r.left + r.width / 2)), y: at === 'beside' ? r.top + r.height / 2 : at === 'over' ? r.top - 6 : r.bottom + 6 });
     };
     const hide = () => { clearTimeout(timer); setTip((old) => { if (old) warm = Date.now(); return null; }); };
-    const over = (event: Event) => { const host = (event.target as Element).closest?.<HTMLElement>('[data-tip]'); hide(); if (host) timer = setTimeout(() => show(host), Date.now() - warm < 300 ? 60 : 450); };
+    // What comes under a pointer that rests where it has pressed was not pointed at.
+    const place = ({ clientX, clientY }: PointerEvent) => `${clientX} ${clientY}`, down = (event: PointerEvent) => { pressed = place(event); hide(); };
+    const over = (event: PointerEvent) => { const host = (event.target as Element).closest?.<HTMLElement>('[data-tip]'); hide(); if (host && place(event) !== pressed) timer = setTimeout(() => show(host), Date.now() - warm < 300 ? 60 : 450); };
     const focus = (event: FocusEvent) => { const host = (event.target as Element).closest?.<HTMLElement>('[data-tip]'); hide(); if (host && host.matches(':focus-visible')) show(host); };
-    document.addEventListener('pointerover', over); document.addEventListener('focusin', focus); document.addEventListener('pointerdown', hide); document.addEventListener('keydown', hide); addEventListener('scroll', hide, true);
-    return () => { clearTimeout(timer); document.removeEventListener('pointerover', over); document.removeEventListener('focusin', focus); document.removeEventListener('pointerdown', hide); document.removeEventListener('keydown', hide); removeEventListener('scroll', hide, true); };
+    document.addEventListener('pointerover', over); document.addEventListener('focusin', focus); document.addEventListener('pointerdown', down); document.addEventListener('keydown', hide); addEventListener('scroll', hide, true);
+    return () => { clearTimeout(timer); document.removeEventListener('pointerover', over); document.removeEventListener('focusin', focus); document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', hide); removeEventListener('scroll', hide, true); };
   }, []);
   return tip && createPortal(<div className="tooltip" data-at={tip.at} aria-hidden="true" style={{ left: tip.x, top: tip.y }}>{tip.text}{tip.keys && <Kbd keys={tip.keys.split(' ')} />}</div>, document.body);
 }

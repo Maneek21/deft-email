@@ -349,6 +349,10 @@ try {
     await expect(email.locator('.thread')).toContainText(SAMPLES);
     await page.keyboard.press('j');
     await see('they work as soon as the person has pressed into the frame', () => expect(email.locator('.thread')).not.toContainText(SAMPLES));
+    await menu(page, 'Tasks').click();
+    await menu(page, 'Email').click();
+    await expect(row(email, SAMPLES)).toBeVisible();
+    await seeInDeft('and also when she comes back by the row', 'apps/web/src/components/address-app-shell.tsx: only the first time the keyboard goes into the app. The holder still has the frame as its active element then, so focus() does nothing: blur() before it helps', () => expect.poll(() => email.locator('html').evaluate(() => document.hasFocus()), { timeout: 2000 }).toBe(true));
   });
   await step('Back on the phone goes from the mail to the list, and then to Deft', hand, async () => {
     await hand.goto(`${DEFT}/dashboard`);

@@ -44,6 +44,8 @@ export class Town {
   readonly #doors: Server[] = []; readonly #browsers: Browser[] = []; #names: string[] = [];
   /** So long each answer of the server that sends takes, in milliseconds. */
   slow = 0;
+  /** Where a container finds this machine. */
+  bridge = '';
   /** What stands in `.env` beside compose.yml. The first two lines are what a person writes. */
   settings: Record<string, string> = { DEFT_URL: DEFT, DEFT_EMAIL_URL: EMAIL, COMPOSE_FILE: ['compose.yml', 'test/beside/compose.test.yml'].join(':') };
 
@@ -90,7 +92,7 @@ export class Town {
     }
     // Deft as its own guide says for one address, and Email as ours does.
     // It listens where the browser and the containers come from, and nowhere else: a machine can have something of its own at another address.
-    const bridge = run('docker', ['network', 'inspect', 'bridge', '--format', '{{(index .IPAM.Config 0).Gateway}}']).trim();
+    const bridge = this.bridge = run('docker', ['network', 'inspect', 'bridge', '--format', '{{(index .IPAM.Config 0).Gateway}}']).trim();
     writeFileSync(join(this.dir, 'Caddyfile'), `{
   admin off
   default_bind 127.0.0.1 ${bridge}
@@ -126,13 +128,13 @@ ${Object.entries(sites).map(([at, does]) => `${at} {\n  tls /town/site.crt /town
     if (on) run('docker', ['run', '-d', '--name', 'deft-beside-proxy', '--network', 'host', '-v', `${this.dir}:/town:ro`, CADDY, 'caddy', 'run', '--config', '/town/Caddyfile']);
     else spawnSync('docker', ['rm', '-f', 'deft-beside-proxy']);
   }
-  /** Deft by its own guide: its compose files, its settings with secrets made here, the database, then the server. */
-  async startDeft(): Promise<void> {
+  /** Deft by its own guide: its compose files, its settings with secrets made here, the database, then the server. `hosts`: names that an image built on this machine finds elsewhere than the rest of the world, each with an address. */
+  async startDeft(hosts: Record<string, string> = {}): Promise<void> {
     const to = join(this.dir, 'deft'), secret = () => randomBytes(32).toString('hex');
     mkdirSync(to);
     for (const file of ['docker-compose.yml', 'compose.prod.yml', 'compose.release.yml']) copyFileSync(join(FOLDER, file), join(to, file));
     // An image that was built on this machine is not fetched.
-    writeFileSync(join(to, 'here.yml'), 'services: { deft: { pull_policy: never }, init: { pull_policy: never } }\n');
+    writeFileSync(join(to, 'here.yml'), `services: { deft: { pull_policy: never, extra_hosts: ${JSON.stringify(Object.entries(hosts).map((one) => one.join(':')))} }, init: { pull_policy: never } }\n`);
     const set: Record<string, string> = {
       POSTGRES_PASSWORD: secret(), JWT_SECRET: secret(), JWT_REFRESH_SECRET: secret(), ENCRYPTION_KEY: secret(), NEXT_PUBLIC_APP_URL: DEFT, NEXT_PUBLIC_API_URL: DEFT, NEXT_PUBLIC_WS_URL: DEFT,
       DEFT_IMAGE: IMAGE, DEFT_TELEMETRY: 'off',

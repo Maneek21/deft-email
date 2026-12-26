@@ -174,7 +174,7 @@ You need the server of your Deft or another one, with Docker, 1 GB of free memor
 
 You can also show Email inside of your Deft, beside its own menu: see [below](#email-inside-deft).
 
-**Ask Defty** is off until an owner or admin of your Deft turns on **Writing for connected apps** there, under **Settings > AI**. It uses the AI provider of your workspace, and its key.
+**Ask Defty** is off until an owner or admin of your Deft turns it on there: open **Settings**, **AI configuration**, **Web search**, and below it switch on **Defty can write for connected apps**. It uses the AI provider of your workspace, and its key. When you come back to Email, the button stands above every open mail.
 
 **When something is not right:** the log says what to do (`docker compose logs email`). When you have changed `.env`, type `docker compose up -d --wait` again.
 
