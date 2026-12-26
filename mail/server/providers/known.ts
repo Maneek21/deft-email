@@ -57,6 +57,8 @@ const google = (company: boolean): Known => ({
  * The same for personal addresses (outlook.com, hotmail.com, live.com, msn.com) since 16 September 2024: https://support.microsoft.com/office/c5d65390-9676-4763-b41f-d7986499a90d (seen)
  * That their MX lies under olc.protection.outlook.com: NOT CONFIRMED.
  */
+/** How the app is made that Microsoft wants to know first. */
+export const MICROSOFT_GUIDE = 'https://github.com/Maneek21/deft-email/blob/main/mail/docs/microsoft.md';
 const microsoft: Known = { ...base, provider: 'Microsoft', way: 'microsoft', appPassword: false, servers: null, steps: [] };
 
 /**

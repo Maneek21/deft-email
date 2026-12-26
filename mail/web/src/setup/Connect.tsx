@@ -83,7 +83,7 @@ export function Connect({ again }: { again?: Mailbox }) {
   return <How key={known.of} email={known.of} known={known} again={again} busy={busy === 'signing'} wrong={wrong} top={top} onBack={() => { cancel(); setWrong(null); if (again) leave(); else setKnown(null); }} onCancel={cancel} onPassword={signIn} onAway={away} onClear={() => setWrong(null)} />;
 }
 
-const Wrong = ({ said: one }: { said: Said | null }) => <p id="connect-wrong" className="wrong" role="alert">{one && <>{one.text} {one.fix}</>}</p>;
+const Wrong = ({ said: one }: { said: Said | null }) => <p id="connect-wrong" className="wrong" role="alert">{one && <>{one.text} {one.fix?.split(/(https:\/\/\S+)/).map((part, i) => (i % 2 ? <a key={i} className="text-link" href={part} target="_blank" rel="noopener noreferrer">{part}</a> : part))}</>}</p>;
 const BRAND = { google: 'Google', microsoft: 'Microsoft' };
 /** How one signs in there, with the steps of that provider. */
 function How({ email, known, again, busy, wrong, top, onBack, onCancel, onPassword, onAway, onClear }: { email: string; known: Guess; again: Mailbox | undefined; busy: boolean; wrong: Said | null; top: React.RefObject<HTMLHeadingElement | null>; onBack: () => void; onCancel: () => void; onPassword: (given: Extract<In<'connect'>, { kind: 'password' }>) => void; onAway: (kind: 'google' | 'microsoft') => void; onClear: () => void }) {

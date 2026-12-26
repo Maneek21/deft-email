@@ -15,7 +15,8 @@ export type Config = {
   data: string; keyFile: string; key: string | null; backups: string | null;
   /** Our own app at Google and Microsoft. Without it that way of connecting is not offered. `at`: a made-up Google on this machine, for tests only. */
   google: { id: string; secret: string; at?: string } | null;
-  microsoft: { id: string; secret: string } | null;
+  /** On a computer of one's own Microsoft wants no secret: then it is null. */
+  microsoft: { id: string; secret: string | null; at?: string } | null;
   /** Mail servers in a private network that may be used, by name. Every other one must have a public address. Tests also bring their own names and authority here. */
   net: Net;
   /** A made-up push service on this machine, for tests only. Nothing that the owner sets leads here. */
@@ -51,9 +52,16 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     return id && secret ? { id, secret } : null;
   };
   // The number, not the name: `localhost` can lead to another place of this machine, where this server does not listen.
-  const url = address('DEFT_EMAIL_URL', env.DEFT_EMAIL_URL ?? `http://127.0.0.1:${port}`), google = app('GOOGLE'), at = env.DEFT_EMAIL_GOOGLE_AT ? address('DEFT_EMAIL_GOOGLE_AT', env.DEFT_EMAIL_GOOGLE_AT) : null;
-  // Sign-ins would go to whatever answers there. So it is for tests on one machine, and a server that others can open does not start with it.
-  if (at && (!onThisMachine(at) || !onThisMachine(url) || env.NODE_ENV === 'production')) throw new CannotStart('DEFT_EMAIL_GOOGLE_AT is only for tests on this machine. Take it away.');
+  const url = address('DEFT_EMAIL_URL', env.DEFT_EMAIL_URL ?? `http://127.0.0.1:${port}`), google = app('GOOGLE');
+  /** A made-up one on this machine. Sign-ins would go to whatever answers there. So it is for tests, and a server that others can open does not start with it. */
+  const made = (whose: string, url: string): string | null => {
+    const name = `DEFT_EMAIL_${whose}_AT`, at = env[name] ? address(name, env[name]) : null;
+    if (at && (!onThisMachine(at) || !onThisMachine(url) || env.NODE_ENV === 'production')) throw new CannotStart(`${name} is only for tests on this machine. Take it away.`);
+    return at;
+  };
+  const at = made('GOOGLE', url);
+  // A program on one's own computer has nowhere to hide a secret, so Microsoft does without one there: https://learn.microsoft.com/en-us/entra/identity-platform/msal-client-applications. A server for others has to have it.
+  const id = env.DEFT_EMAIL_MICROSOFT_ID, microsoft = id && !env.DEFT_EMAIL_MICROSOFT_SECRET && onThisMachine(url) ? { id, secret: null } : app('MICROSOFT'), there = made('MICROSOFT', url);
   return {
     url,
     deft: { url: deft, api: env.DEFT_API_URL ? address('DEFT_API_URL', env.DEFT_API_URL) : deft },
@@ -62,7 +70,7 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     data: resolve(env.DEFT_EMAIL_DATA ?? join(home, 'data')),
     keyFile: resolve(env.DEFT_EMAIL_KEY_FILE ?? join(home, 'master.key')), key: env.DEFT_EMAIL_KEY || null,
     backups: env.DEFT_EMAIL_BACKUPS ? resolve(env.DEFT_EMAIL_BACKUPS) : null,
-    google: google && at ? { ...google, at } : google, microsoft: app('MICROSOFT'),
+    google: google && at ? { ...google, at } : google, microsoft: microsoft && there ? { ...microsoft, at: there } : microsoft,
     net: { allowPrivate: (env.DEFT_EMAIL_PRIVATE_HOSTS ?? '').split(',').map((one) => one.trim()).filter(Boolean) },
   };
 }

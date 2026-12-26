@@ -10,7 +10,9 @@ export function comesBack(search: string): boolean {
   const query = new URLSearchParams(search), state = query.get('state'), gone = kept();
   if (!state || !gone || gone.state !== state) return false;
   localStorage.removeItem(KEY);
-  came = { code: query.get('code'), gone };
+  // Why Microsoft says no matters: the admin of a company may have to agree first. So its no goes to the server like a code.
+  const no = gone.provider === 'Microsoft' ? query.get('error') : null;
+  came = { code: query.get('code') ?? (no && new URLSearchParams({ error: no, error_description: (query.get('error_description') ?? '').slice(0, 500) }).toString()), gone };
   return true;
 }
 /** Who is on the way back, or null. */

@@ -2,9 +2,10 @@
 import { notFound, Refusal, stillMay, type Asked, type Deps, type Routes } from '../http.ts';
 import { bothNames } from '../providers/gmail/both.ts';
 import { google } from '../providers/gmail/index.ts';
-import { open as graph } from '../providers/graph/index.ts';
+import { microsoft } from '../providers/graph/index.ts';
 import { signInFor, type SignIn } from '../providers/imap/index.ts';
-import { forPage, guess, isGoogle, outside } from '../providers/known.ts';
+import { forPage, guess, isGoogle, MICROSOFT_GUIDE, outside } from '../providers/known.ts';
+import { onThisMachine } from '../config.ts';
 import type { MailProvider } from '../providers/provider.ts';
 import { leaveCopies } from '../send/copies.ts';
 import type { MailboxRow } from '../store/index.ts';
@@ -34,7 +35,7 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
   const change = (id: string, what: Parameters<typeof store.changeMailbox>[1]) => store.db.transaction(() => { store.changeMailbox(id, what); tell(id); }).immediate();
 
   /** Signs in for reading and for sending, and says no in words when one of them does not work. Nothing is kept here. */
-  const attempt = async (kind: 'imap' | 'gmail' | 'graph' | 'fake', email: string, signIn: unknown, signal: AbortSignal, over?: (provider: MailProvider, it: Awaited<ReturnType<MailProvider['check']>>) => Promise<Way> | undefined) => {
+  const attempt = async (kind: MailboxRow['kind'], email: string, signIn: unknown, signal: AbortSignal, over?: (provider: MailProvider, it: Awaited<ReturnType<MailProvider['check']>>) => Promise<Way> | undefined) => {
     let provider: MailProvider | undefined;
     try { provider = deps.providers.attempt(kind, email, signIn); const it = await provider.check(signal); return { it, can: provider.can, largest: provider.largest ?? null, way: await over?.(provider, it) }; }
     catch (error) { throw inWords(error); }
@@ -105,12 +106,13 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
     }
   };
   /** Where people sign in on a page that is not ours. */
-  const houses: Record<'google' | 'microsoft', House | null> = { google: google(deps.config), microsoft: null };
+  const houses: Record<'google' | 'microsoft', House | null> = { google: google(deps.config), microsoft: microsoft(deps.config) };
   /** The address somebody has just typed, to be there already on the page they go to. */
   const typed = new Map<string, string>();
   /** Only a password can be used where no app of ours is set up. */
   const notYet = (kind: 'google' | 'microsoft'): Refusal => kind === 'google' ? new Refusal(501, 'not-built', 'This server can not sign in with Google yet.', 'Connect your mailbox with an app password instead.')
-    : new Refusal(501, 'not-built', 'This server can not sign in with Microsoft yet.', 'Ask the person who runs this server.');
+    : new Refusal(501, 'not-built', 'This server can not sign in with Microsoft yet.', `Its app at Microsoft is missing. ${maker()} can add it, once for everybody: ${MICROSOFT_GUIDE}`);
+  const maker = () => (onThisMachine(deps.config.url) ? 'You' : 'The person who runs this server');
 
   return {
     async guess({ who, in: { email }, request }) {
@@ -119,7 +121,10 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
       try { known = forPage(await guess(email, outside(deps.config.net), AbortSignal.any([request.signal, deps.stopping, AbortSignal.timeout(15_000)]))); } catch (error) { throw inWords(error); }
       // A way that does not work on this server is not offered.
       if (known.way === 'google' && !deps.config.google) return { ...known, way: 'password', alsoPassword: false };
-      if (known.way === 'microsoft' && !(graph && deps.config.microsoft)) return { ...known, steps: [{ text: 'This server can not sign in with Microsoft yet, and Microsoft takes no passwords from mail programs. Ask the person who runs this server.', url: null }] };
+      if (known.way === 'microsoft' && !deps.config.microsoft) return { ...known, steps: [
+        { text: 'Microsoft takes no passwords from mail programs. It wants to know this server first, by an app that is made once at Microsoft and costs nothing. That app is missing here.', url: null },
+        { text: `${maker()} can add it. The guide goes through it step by step.`, url: MICROSOFT_GUIDE },
+      ] };
       return known;
     },
 
@@ -154,7 +159,7 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
         if (mailbox) { deps.access.must(now, 'manage', { mailbox: mailbox.id }); sameWay(mailbox.id, way); }
         if (signed.email !== null || (mailbox && accountOf(store, mailbox.id) !== null)) fits(mailbox);
         const change = mailbox && mailbox.kind !== house.kind, before = change ? store.signIn(mailbox.id) as SignIn : null;
-        const tried = await attempt(house.kind as 'gmail', tokens.email ?? '', tokens.signIn, signal, (provider, it) => {
+        const tried = await attempt(house.kind, tokens.email ?? '', tokens.signIn, signal, (provider, it) => {
           // The address the mailbox itself says is the one that counts, also when the permission goes back because of what comes after this.
           signed.email = it.email;
           return change ? look(provider, it.labels, (stop) => bothNames(before!, deps.config.net, stop), signal) : undefined;
@@ -171,7 +176,7 @@ export const routes = (deps: Deps): Routes<'mailboxes'> => {
       if (given.kind !== 'password') {
         const house = houses[given.kind];
         if (!house) throw notYet(given.kind);
-        if (!(given.kind === 'google' && atGoogle)) throw new Refusal(409, 'other-way', `This mailbox is not at ${house.name}.`, 'Sign in the same way as the first time.');
+        if (!(given.kind === 'google' ? atGoogle : mailbox.kind === 'graph')) throw new Refusal(409, 'other-way', `This mailbox is not at ${house.name}.`, 'Sign in the same way as the first time.');
         return goThere(deps, given.kind, house, { browser: given.browser, person: who.person.id, mailbox: id, email: mailbox.email });
       }
       if (!sameBox(given.email, mailbox.email)) throw another(mailbox, given.email.trim());
