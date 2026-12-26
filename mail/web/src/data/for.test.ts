@@ -9,6 +9,7 @@ import { Browser, settle, texts, until, write, type Tab } from './stand-in/brows
 
 let it: Browser, at: { pathname: string; hash: string }, tabStore: Map<string, string>;
 beforeEach(() => {
+  slow = null;
   it = new Browser(); at = { pathname: '/', hash: '' }; tabStore = new Map();
   vi.stubGlobal('sessionStorage', { getItem: (key: string) => tabStore.get(key) ?? null, setItem: (key: string, value: string) => void tabStore.set(key, value), removeItem: (key: string) => void tabStore.delete(key) });
   vi.stubGlobal('location', at);
@@ -17,13 +18,14 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); it.close(); });
 
 const kept = () => JSON.parse(it.kept.get(SESSION) ?? 'null') as Session | null, asked = (what = /./) => it.server.heard.filter((one) => what.test(one.line)).length;
+let slow: Promise<void> | null = null;
 type Window = Tab & { went: string[]; /** So often it was said that the sign-in of somebody else is over here. */ others: () => number; done: Promise<void> };
 /** One load of the page in this tab, at this address. */
 function load(path = '/', search = ''): Window {
   const [pathname = '/', hash = ''] = path.split('#');
   Object.assign(at, { pathname, hash: hash && `#${hash}` });
   let others = 0;
-  const tab = it.page(), went: string[] = [], names = takeNames(), place = { search, clean: () => { at.pathname = '/for'; }, go: (url: string) => void went.push(url), other: () => { others++; } };
+  const tab = it.page(), went: string[] = [], names = takeNames(), place = { search, clean: () => { at.pathname = '/for'; }, go: (url: string) => void went.push(url), other: async () => { others++; await slow; } };
   if (!names) throw new Error('there are no names in this tab');
   return { ...tab, went, others: () => others, done: startFor(tab.mail, names, place) };
 }
@@ -173,6 +175,33 @@ test('once this person has signed in, the sign-in of somebody else that was kept
   it.kill(next); it.kill(theirs);
   const again = await signedIn('tomas', false);
   await until(() => texts(again).includes('Typed just now.'));
+});
+
+test('for the frame, it says that this window can be closed only when the sign-in before and its notices are over', async () => {
+  it.kill(await signedIn('tomas', false));
+  const { session } = kept()!, alive = () => (it.server as unknown as { sessions: Map<string, unknown> }).sessions.has(session);
+  it.server.turn('signInAs', 'ines');
+  const tab = load(`${MINE}.back`);
+  await until(() => tab.went.length);
+  let go = () => {};
+  slow = new Promise((done) => { go = done; });
+  const before = asked(/^GET \/api\/me/), next = back(tab);
+  await until(() => next.others() && !alive());
+  await settle();
+  // Whose the new one is was asked, and nothing else.
+  expect([next.mail.gate?.is, kept()!.who!.person, asked(/^GET \/api\/me/) - before]).toEqual([undefined, 'ines', 1]);
+  go();
+  await is(next, 'done');
+});
+
+test('a browser that keeps nothing for this window: it says so, and nobody goes to Deft and comes back as somebody else', async () => {
+  const at = load(MINE);
+  await until(() => at.went.length);
+  it.kill(at);
+  vi.stubGlobal('sessionStorage', { getItem: () => null, setItem: () => { throw new DOMException('full', 'QuotaExceededError'); }, removeItem: () => {} });
+  const tab = load(MINE);
+  await is(tab, 'again');
+  expect([tab.mail.gate!.said!.text, tab.went]).toEqual(['This browser keeps nothing for Email, so a sign-in would not hold.', []]);
 });
 
 test('Deft names somebody else than the address: nothing is written down, the new session ends, and the old one goes on', async () => {

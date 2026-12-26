@@ -44,6 +44,8 @@ export type Town = {
   one: Rig; names: Names; email: string; boxes: { maya: ReturnType<Rig['connect']>; hanne: ReturnType<Rig['connect']> };
   /** What Email's server was asked for, and with which session. */
   asked: { path: string; session: string | null }[];
+  /** What came to the small server in front, and when it was answered. A test that fails shows it. */
+  log: string[];
   /** An empty browser. */
   browser(options?: Parameters<Browser['newContext']>[0]): Promise<BrowserContext>;
   /** Opens Deft, with this person signed in to it, at Email. */
@@ -63,8 +65,10 @@ export async function town(browser: Browser, page: string, look: Parameters<Brow
   // Those are signed in on the server only for the mail to come in. No browser has a session of theirs.
   one.store.db.exec('DELETE FROM sessions');
 
+  const begun = Date.now(), log: string[] = [], note = (what: string) => { log.push(`${((Date.now() - begun) / 1000).toFixed(2)} ${what}`); };
   const answer = (ask: IncomingMessage, say: ServerResponse) => {
-    const host = `${own ? 'http' : 'https'}://${ask.headers.host}`, path = ask.url!;
+    const host = `${own ? 'http' : 'https'}://${ask.headers.host}`, path = ask.url!, what = `${ask.method} ${host}${path.split('?')[0]!}`;
+    note(what); say.on('finish', () => note(`${say.statusCode} ${what}`)); say.on('close', () => { if (!say.writableFinished) note(`cut off ${what}`); });
     if (host === deft && path.startsWith('/app-holder')) return holder(ask, say);
     if (host === deft && !/^\/(oauth|api|avatars|\.well-known)\//.test(path)) { say.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', ...POLICY }).end(shell); return; }
     if (host === email) asked.push({ path, session: /^Bearer (.+)$/.exec(ask.headers.authorization ?? '')?.[1] ?? null });
@@ -78,6 +82,7 @@ export async function town(browser: Browser, page: string, look: Parameters<Brow
   // The browser finds the names here and nowhere else. So it is the same in every browser.
   const door = createPlain((_, say) => say.writeHead(404).end()).on('connect', (ask: IncomingMessage, near: Socket) => {
     near.on('error', () => {});
+    note(`a line to ${ask.url!}`);
     if (![deft, email].includes(`https://${ask.url!.replace(/:443$/, '')}`)) { near.end('HTTP/1.1 404 Not Found\r\n\r\n'); return; }
     const far = connect(port, '127.0.0.1', () => { near.write('HTTP/1.1 200 OK\r\n\r\n'); near.pipe(far).pipe(near); });
     for (const line of [near, far]) { lines.add(line); line.on('close', () => { lines.delete(line); near.destroy(); far.destroy(); }); }
@@ -85,7 +90,7 @@ export async function town(browser: Browser, page: string, look: Parameters<Brow
   });
   await new Promise<void>((done) => door.listen(0, '127.0.0.1', done));
   return {
-    one, names: { deft, email }, email, boxes: { maya, hanne }, asked,
+    one, names: { deft, email }, email, boxes: { maya, hanne }, asked, log,
     async browser(options = {}) { const context = await browser.newContext({ ...look, ...options, ignoreHTTPSErrors: true, ...(own ? {} : { proxy: { server: `http://127.0.0.1:${(door.address() as AddressInfo).port}` } }) }); open.push(context); return context; },
     async deft(context, person) { const it = await context.newPage(); await visit(it, `${deft}/apps/at/email?as=${person}`); return it; },
     async stop() { for (const context of open) await context.close(); for (const line of lines) line.destroy(); front.closeAllConnections(); front.close(); door.close(); await one.stop(); await small.stop(); },
@@ -111,5 +116,5 @@ export const row = (at: Page | FrameLocator, subject: string) => at.locator('.ro
 /** `names`: where the two stand. */
 export const test = base.extend<{ names: Names; place: Town }>({
   names: [{}, { option: true }],
-  place: async ({ browser, site, contextOptions, viewport, hasTouch, isMobile, names }, use) => { const it = await town(browser, site, { ...contextOptions, viewport, hasTouch, ...(isMobile ? { isMobile } : {}) }, names); await use(it); await it.stop(); },
+  place: async ({ browser, site, contextOptions, viewport, hasTouch, isMobile, names }, use, info) => { const it = await town(browser, site, { ...contextOptions, viewport, hasTouch, ...(isMobile ? { isMobile } : {}) }, names); await use(it); if (info.status !== info.expectedStatus) await info.attach('what came to the small server in front', { body: it.log.slice(-80).join('\n'), contentType: 'text/plain' }); await it.stop(); },
 });

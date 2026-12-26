@@ -273,7 +273,7 @@ export class Mail {
           this.copy = copy;
           // Another tab can have begun another session since. That one is not touched, and this page hears of it.
           const mine = this.keeper.has(session.session);
-          this.session = { ...((mine && this.kept()) || session), who, name: me.person.name };
+          this.session = { ...((mine && this.kept()) || session), who, name: me.person.name, server: me.server };
           if (mine) this.keeper.keep(this.session);
           await this.recall(copy, life);
           if (life !== this.life) return;
@@ -286,7 +286,7 @@ export class Mail {
       } catch (error) {
         if (life !== this.life || !(error instanceof Trouble) || !error.passing) { if (life === this.life && this.phase !== 'signed-out') this.leave('ended', error instanceof Trouble ? error : null); return; }
         // Not reached: what is here can be read and changed, and the server is asked again. With nothing here it is said.
-        if (this.phase === 'asking' && !this.tooOld) { this.out = { ...this.out, problem: error }; this.changed(); }
+        if (this.phase === 'asking' && !this.out.problem) { this.out = { ...this.out, problem: error }; this.changed(); }
         await new Promise<void>((go) => { const timer = setTimeout(go, this.wait(n)); this.nudge = () => { clearTimeout(timer); go(); }; });
         this.nudge = null;
         if (life !== this.life) return;
@@ -432,7 +432,13 @@ export class Mail {
     // `new`: somebody else has signed in, in another page. What was written here is still the one's who wrote it.
     if (why === 'ended' || (why === 'new' && this.session)) {
       this.lastWords();
-      if (this.session?.who && this.begun_.session === this.session.session) this.keeper.leaveNotes(nameOf(this.session.who), [...this.begun_.texts]);
+      const one = this.session, { session, texts } = this.begun_;
+      if (one?.who && session === one.session) {
+        // Another window can have left its own words for the same thread.
+        const name = nameOf(one.who), left = { ...this.keeper.notes(name) };
+        for (const [id, text] of texts) { const was = left[id]; left[id] = was && was !== text ? `${was}\n${text}` : text; }
+        this.keeper.keepNotes(name, left);
+      }
     }
     const { session, copy } = this, who = session?.who ?? null, theirs = this.foreign();
     const locked = why === 'ended' && who ? { who, name: session!.name, unsent: this.unsent() } : this.keeper.locked();
@@ -701,7 +707,7 @@ export class Mail {
   onRestored: (what: { lost: string; kept: number; not: string[] }) => void = () => {};
 
   /** Notes that were begun and not said yet, by thread. They go with the session, so the next person never sees them, and come back with the one who wrote them. */
-  begun(): Map<string, string> { const now = this.kept(), session = now?.session ?? ''; if (this.begun_.session !== session) this.begun_ = { session, texts: new Map(now?.who ? this.keeper.backNotes(nameOf(now.who)) : []) }; return this.begun_.texts; }
+  begun(): Map<string, string> { const now = this.kept(), session = now?.session ?? ''; if (this.begun_.session !== session) this.begun_ = { session, texts: new Map(now?.who ? Object.entries(this.keeper.notes(nameOf(now.who))) : []) }; return this.begun_.texts; }
   /** A note that was not taken: all of its words stand in the field of its thread again, before what was begun there since. */
   noteBack({ what }: Pick<Waiting, 'what'>) {
     if (what.is !== 'ask' || what.ask.name !== 'addNote') return;

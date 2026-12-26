@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { BookOpen, CalendarDays, CircleCheck, Circle, CircleDotDashed, CircleSlash, Lock, Mail, Plus, type LucideIcon } from 'lucide-react';
 import type { DeftLink } from '../../../shared/types.ts';
 import { GONE, goneTip, isDone, linkTo, localDay, useBeside, useWaiting } from '../deft/links.tsx';
-import { notesOf, waitingNotes } from '../deft/notes.ts';
+import { notesOf, noting, waitingNotes } from '../deft/notes.ts';
 import { addNote, show } from '../lib/actions.ts';
 import { mail, set, useApp, useMail } from '../lib/store.ts';
 import { dayDiff, dueWord, monthName, when, whenFull } from '../lib/time.ts';
@@ -60,7 +60,7 @@ export function Rail() {
 function Notes({ id, shared }: { id: string; shared: boolean }) {
   useMail((m) => m.notes.get(id)); useMail((m) => m.came);
   const notes = notesOf(mail, id), waiting = JSON.parse(useMail((m) => JSON.stringify(waitingNotes(m, id)))) as ReturnType<typeof waitingNotes>, me = useMail((m) => m.me?.person), [text, setText] = useState(() => mail.begun().get(id) ?? ''), back = useMail((m) => m.begun().get(id) ?? '');
-  const write = (next: string) => { setText(next); if (next.trim()) mail.begun().set(id, next); else mail.begun().delete(id); };
+  const write = (next: string) => { setText(next); noting(mail, id, next); };
   // A note that was not taken comes back into the field.
   useEffect(() => { if (back.trim()) setText(back); }, [back]);
   const say = () => { const words = text.trim(); if (!words) return; write(''); void addNote(id, words, shared); };

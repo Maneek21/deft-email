@@ -46,9 +46,9 @@ addEventListener('hashchange', (event) => { if (takeDoor() || (location.pathname
 // Before anybody is signed in the thread waits in the address.
 whenPressed((thread, where) => { if (thread || mail.phase === 'in') toNew(thread, where); });
 /** The notices of whoever was signed in here end on this device. `again`: they come back with the same person. */
-const silent = (again: boolean) => { kept.over(again); void import('./src/hand/index.ts').then(({ lock }) => lock()).catch(() => {}); };
+const silent = (again: boolean) => { kept.over(again); return import('./src/hand/index.ts').then(({ lock }) => lock()).catch(() => {}); };
 let phase = mail.phase;
-mail.subscribe(() => { if (phase === mail.phase) return; ({ phase } = mail); if (phase === 'signed-out') silent(mail.out.why === 'ended' || mail.out.why === 'new'); });
+mail.subscribe(() => { if (phase === mail.phase) return; ({ phase } = mail); if (phase === 'signed-out') void silent(mail.out.why === 'ended' || mail.out.why === 'new'); });
 // Back from Deft: to the place that was left, with what Deft had to say.
 const returned = new URLSearchParams(location.search).get('state');
 let problem: { text: string; fix: string | null } | null = null;
