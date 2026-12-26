@@ -203,6 +203,8 @@ export type RuleThen = z.infer<typeof RuleThen>;
 /** One sentence that new mail in the inbox is held against. Of two that want different things the upper one wins. */
 export const Rule = z.object({
   id: Id, mailbox: Id, on: z.boolean(), when: RuleWhen, then: RuleThen,
+  /** The press that made it. Sent once more after the rule was removed, it brings it back to its place. */
+  key: z.string(),
   /** The name of its label or folder. `gone`: that is not there any more, and until it is changed the rule does nothing. */
   labelName: z.string().nullable(), gone: z.boolean(),
   /** How many mails it has filed since the time that was asked for. */

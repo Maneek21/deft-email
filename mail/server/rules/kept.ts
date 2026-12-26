@@ -46,8 +46,8 @@ export const labelFor = (labels: Label[], { then, labelName }: Pick<Kept, 'then'
 export const isGone = (labels: Label[], rule: Pick<Kept, 'then' | 'labelName'>): boolean => rule.then.label !== undefined && labelFor(labels, rule) === null;
 
 export function forPage(mailbox: string, rule: Kept, labels: Label[], filed: number): Rule {
-  const { id, on, when, then, version } = rule, label = labelFor(labels, rule);
-  return { id, mailbox, on, when, then: label ? { ...then, label: label.id } : then, labelName: label?.name ?? rule.labelName, gone: isGone(labels, rule), filed, version };
+  const { id, key, on, when, then, version } = rule, label = labelFor(labels, rule);
+  return { id, key, mailbox, on, when, then: label ? { ...then, label: label.id } : then, labelName: label?.name ?? rule.labelName, gone: isGone(labels, rule), filed, version };
 }
 /** How many mails each rule has done something with since then. */
 export const filedSince = ({ store }: Has, mailbox: string, since: number): Map<string, number> => new Map((store.db.prepare(`SELECT r.value AS id, count(DISTINCT n.message) AS n FROM actions a INDEXED BY actions_ruled JOIN action_messages n ON n.action = a.id AND n.message <> n.thread, json_each(a.what, '$.rules') r

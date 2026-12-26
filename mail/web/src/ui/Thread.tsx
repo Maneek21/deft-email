@@ -14,6 +14,7 @@ import { firstName, gist, many, nameOf, unanswered } from '../lib/text.ts';
 import { answerInvite, compose, openDraft, stopPress } from '../write/index.tsx';
 import { Asks } from '../agents/asks.tsx';
 import { LinkChips } from '../deft/links.tsx';
+import { RuledLine } from '../rules/Line.tsx';
 import { Writing } from '../write/Writing.tsx';
 import { WaitsLine } from '../write/Underway.tsx';
 import { Avatar, IconButton, Kbd, usePhone } from './bits.tsx';
@@ -138,7 +139,7 @@ function OneThread({ row, thread }: { row: ThreadRow; thread: ThreadType | undef
         <IconButton icon={PanelRight} size={phone ? 20 : 16} label={rail && !phone ? 'Hide details' : 'Show details'} keys="I" onClick={showDetails} />
       </div>
       <div ref={scroll} className="thread-scroll" data-thread-scroll={id} tabIndex={0} role="region" aria-label="Messages" onScroll={(event) => bar.current!.toggleAttribute('data-scrolled', event.currentTarget.scrollTop > 2)}>
-        <header className="thread-head"><Title className="place-title"><bdi>{row.subject || '(no subject)'}</bdi></Title><Links row={row} /></header>
+        <header className="thread-head"><Title className="place-title"><bdi>{row.subject || '(no subject)'}</bdi></Title><Links row={row} />{thread && <RuledLine thread={thread} />}</header>
         {thread?.messages.length ? <Messages thread={thread} /> : <Waiting id={id} coming={thread !== undefined} />}
       </div>
       <div className="thread-foot">

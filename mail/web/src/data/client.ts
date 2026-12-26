@@ -1,5 +1,5 @@
 /** One request to the server. What goes wrong comes back as a `Trouble`, in words for a person. */
-import { routes, type In, type Name, type Out, type Places } from './routes.ts';
+import { routes, type In, type Name, type Out, type Places, type Seldom } from './routes.ts';
 
 export class Trouble extends Error {
   /** `offline`: nothing was reached. `later`: something is there but it does not answer as our server does. Everything else is the server's own code. */
@@ -51,7 +51,7 @@ export async function fetched<T>(part: () => Promise<T>): Promise<T> {
 export const load = <T>(part: () => Promise<T>): Promise<T> => fetched(part).catch(() => { throw new Trouble('not-loaded', 'A part of Email could not be loaded.', 'It tries again by itself.', 503); });
 
 export async function request<K extends Name>(wire: Wire, name: K, ask: Ask<K> = {}, patience: number | null = PATIENCE): Promise<Response> {
-  const [method, path] = routes[name].split(' ') as [string, string];
+  const [method, path] = ((routes as Partial<Record<Name, string>>)[name] ?? (await load(() => import('./seldom.ts'))).seldom[name as Seldom]).split(' ') as [string, string];
   const places = (ask.at ?? {}) as Record<string, string>;
   let url = path.replace(/:(\w+)/g, (_, key: string) => encodeURIComponent(places[key] ?? ''));
   const headers: Record<string, string> = {}, session = wire.session();

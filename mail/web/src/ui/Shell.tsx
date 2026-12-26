@@ -49,7 +49,7 @@ export function Places({ onGo }: { onGo?: () => void }) {
   </nav>;
 }
 const personItems = (dark: boolean): MenuItem[] => [
-  { label: dark ? 'Light mode' : 'Dark mode', icon: dark ? Sun : Moon, run: setTheme }, { label: 'Keyboard shortcuts', icon: Keyboard, keys: ['?'], run: () => runCommand('help') }, { label: 'Settings', icon: Settings, run: () => set({ setup: 'settings', overlay: null }) },
+  { label: dark ? 'Light mode' : 'Dark mode', icon: dark ? Sun : Moon, run: setTheme }, { label: 'Keyboard shortcuts', icon: Keyboard, keys: ['?'], run: () => runCommand('help') }, { label: 'Out of office', icon: CalendarClock, run: () => set({ overlay: { kind: 'away' } }) }, { label: 'Settings', icon: Settings, run: () => set({ setup: 'settings', overlay: null }) },
   // In Deft's page the session goes with the one of Deft.
   ...(framed ? [] : [{ label: 'Sign out', icon: LogOut, run: () => set({ overlay: { kind: 'sign-out' } }) }]),
 ];
@@ -86,7 +86,7 @@ export function Toasts() {
   // What stands under them makes room for as much as they need.
   useEffect(() => { const watch = new ResizeObserver(() => document.documentElement.style.setProperty('--toasts', `${all.current?.offsetHeight ?? 0}px`)); watch.observe(all.current!); return () => watch.disconnect(); }, []);
   return <div ref={all} className="toasts" role="region" aria-label="What just happened" aria-live="polite" onPointerEnter={() => holdToasts(true)} onPointerLeave={() => holdToasts(false)} onFocus={() => holdToasts(true)} onBlur={() => holdToasts(false)}>{toasts.map((one, i) => <div key={one.id} className="toast"><p className="grow">{one.text}{one.until !== undefined && <Countdown until={one.until} />}{one.fix && <span className="toast-fix"> {one.fix}</span>}</p>
-    {one.action && <button type="button" className="toast-do" onClick={() => { dismiss(one.id); one.action!.run(); }}>{one.action.label}</button>}
+    {one.action && <button type="button" className="toast-do" onClick={() => { dismiss(one.id); one.action!.run(); }}>{one.action.label}</button>}{one.no && <button type="button" className="toast-do" onClick={() => dismiss(one.id)}>No</button>}
     {one.undo && <button type="button" className="toast-do" onClick={() => { dismiss(one.id); one.undo!(); }}><Undo2 size={14} aria-hidden="true" />Undo{!phone && i === toasts.length - 1 && <kbd>Z</kbd>}</button>}
     <IconButton icon={X} size={14} label="Close this message" className="tiny" onClick={() => dismiss(one.id)} /></div>)}</div>;
 }

@@ -5,7 +5,7 @@
  */
 import { api, MANY_PEOPLE, type Me as MeSchema } from '../../../../shared/api.ts';
 import type { Event, Numbered } from '../../../../shared/events.ts';
-import type { Address, DeftLink, Draft, DraftBody, Group, Label, Mailbox, MailboxHealth, Message, May, Note, Outgoing, Place, Reply, Thread, ThreadRow } from '../../../../shared/types.ts';
+import type { Address, Away, DeftLink, Draft, DraftBody, Group, Label, Mailbox, MailboxHealth, Message, May, Note, Outgoing, Place, Reply, Rule, RuleThen, Thread, ThreadRow } from '../../../../shared/types.ts';
 import { hasName, nameOutside, namesFor } from '../../../../shared/outside.ts';
 import type { z } from 'zod';
 import type { In, Name, Out } from '../routes.ts';
@@ -16,11 +16,12 @@ import { NEWSLETTERS, PICTURES } from './newsletters.ts';
 import { BOXES, ME, PEOPLE, person, TEAM } from './people.ts';
 import { arrivals, seeds, type At, type Seed, type SeedFile } from './seeds.ts';
 import { REPLIES } from './replies.ts';
+import { file, fits, senderOf, type Kept, type Ruled } from './rules.ts';
 import { esc, md, plain } from './text.ts';
 
 const faces = import.meta.glob<string>('./faces/*.webp', { eager: true, import: 'default' });
 type Mail = Message & { /** The version of the thread when it came. */ since: number };
-type Held = { id: string; mailbox: string; subject: string; group: Group; why: string | null; due: number | null; starred: boolean; labels: string[]; snoozedUntil: number | null; owner: string | null; draft: string | null; version: number; client: string; hidden: boolean; messages: Mail[]; /** Until when the person waits for an answer here. `back`: when they were told. */ waits?: { since: number; until: number; back: number | null; automatic: boolean } | null };
+type Held = { id: string; mailbox: string; subject: string; group: Group; why: string | null; due: number | null; starred: boolean; labels: string[]; snoozedUntil: number | null; owner: string | null; draft: string | null; version: number; client: string; hidden: boolean; messages: Mail[]; /** Until when the person waits for an answer here. `back`: when they were told. */ waits?: { since: number; until: number; back: number | null; automatic: boolean } | null; /** What rules did here, as long as it stands. */ ruled?: Ruled | null };
 type No = { status: number; code: string; text: string; fix: string | null; people?: number };
 class Refuse extends Error { readonly no: No; constructor(status: number, code: string, text: string, fix: string | null = null, people?: number) { super(text); this.no = { status, code, text, fix, ...(people === undefined ? {} : { people }) }; } }
 /** The same words as the real server, for what is not there and for what is somebody else's. */
@@ -28,7 +29,7 @@ const changedSince = (reply: Reply, seen: number | undefined) => { if (seen !== 
 const notHere = () => new Refuse(404, 'not-found', 'This is not here.', 'It may have been moved or deleted. Go back to the list.');
 /** What was done, so that a reload brings the same state back. */
 export type Entry = { at: number } & ({ method: string; url: string; body: string | null; session: string | null } | { turn: Turn; args: unknown[] });
-export type Turn = 'offline' | 'signOutAll' | 'backup' | 'restore' | 'arrive' | 'arriveOn' | 'mailboxOut' | 'mailboxBack' | 'fillStart' | 'fillStep' | 'empty' | 'writingOn' | 'signInAs' | 'changeDraft' | 'nextSend' | 'askProvider' | 'onItsWay' | 'draftBy' | 'agentsHere' | 'noMailboxes' | 'trouble' | 'plant' | 'stands' | 'may' | 'cannotSend' | 'largest' | 'refuse' | 'keepBack' | 'stopReading' | 'long' | 'join' | 'shareWith' | 'waitHere';
+export type Turn = 'offline' | 'signOutAll' | 'backup' | 'restore' | 'arrive' | 'arriveOn' | 'mailboxOut' | 'mailboxBack' | 'fillStart' | 'fillStep' | 'empty' | 'writingOn' | 'signInAs' | 'changeDraft' | 'nextSend' | 'askProvider' | 'onItsWay' | 'draftBy' | 'agentsHere' | 'noMailboxes' | 'trouble' | 'plant' | 'stands' | 'may' | 'cannotSend' | 'largest' | 'refuse' | 'keepBack' | 'stopReading' | 'long' | 'join' | 'shareWith' | 'waitHere' | 'rulesHere' | 'answers';
 export type Options = { now?: () => number; rows?: number; slow?: number; canAskDefty?: boolean; /** Deft must first be asked for the permissions to save files and to make events. */ asks?: boolean; /** Deft can not be reached. */ away?: boolean; theme?: 'light' | 'dark'; /** Deft's address. */ deft?: string; /** Where a sign-in on Deft's page comes back to. */ home?: string; note?: (entry: Entry) => void };
 
 const TYPES = { pdf: 'application/pdf', image: 'image/jpeg', doc: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', sheet: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', zip: 'application/zip' };
@@ -80,7 +81,7 @@ export class StandIn {
   private filedAt = new Map<string, number>();
   /** The address that was asked about last, and who went to the page of a provider. */
   private asked = '';
-  private atProvider = new Map<string, { browser: string; email: string; again: string | null }>();
+  private atProvider = new Map<string, { browser: string; email: string; again: string | null; away?: boolean }>();
   private tryPassword(password: string) { if (password === 'wrong') throw new Refuse(400, 'signed-out', 'The mail server did not take this password.', 'Many providers ask you to make one just for apps.'); }
   /** A new mailbox. The first one brings the made-up mail with it, a little at a time. */
   private bring(email: string): Mailbox {
@@ -103,6 +104,10 @@ export class StandIn {
   private boxes: { id: string; name: string; email: string; shared: boolean; folders: boolean; signature: string; sendAs: Mailbox['sendAs']; names?: Mailbox['names'] }[] = [];
   private replies: Reply[] = [];
   private blocked = new Map<string, Set<string>>();
+  /** The rules of all mailboxes, the upper one first, what each has done, and the senders for whom one was offered. */
+  private rules: Kept[] = []; private filed: { rule: string; at: number; thread: string }[] = []; private offered = new Set<string>(); private byHand: { act: string; what: string; email: string }[] = [];
+  /** What is set at the provider of each mailbox, and those where it lets this page set it. */
+  private away_ = new Map<string, Away>(); private readonly mayAnswer = new Set<string>();
   private cannotSend = new Map<string, { text: string; fix: string }>();
   private largest: number | null = null;
   private access = new Map<string, Map<string, May>>();
@@ -143,7 +148,7 @@ export class StandIn {
     for (const one of this.boxes) this.health.set(one.id, { state: 'live', checkedAt: this.now() });
     this.labels = LABELS.map((one) => ({ ...one }));
     this.notes = talk(at).map((one, i) => ({ id: `n${i}`, mentions: [], own: false, key: null, ...one }));
-    this.links = []; this.replies = REPLIES.map((one) => ({ ...one }));
+    this.links = []; this.replies = REPLIES.map((one) => ({ ...one })); this.rules = []; this.filed = []; this.offered.clear(); this.byHand = [];
     this.access.set('hello', new Map(TEAM.map((one) => [one.id, one.id === ME ? 'manage' : 'reply'])));
     this.access.set('accounts', new Map([[ME, 'manage'], ['tomas', 'manage']]));
     this.addDraft({ mode: 'new', mailbox: 'ines', to: [address('colette')], subject: 'Labels for spring', html: '<p>Hi Colette,</p><p>While the first six labels are at the printer, let us talk about spring. I was thinking of</p>' }, at(-1, '18:20'));
@@ -200,7 +205,7 @@ export class StandIn {
   private copyOf: string | null = null;
   draftList(): Draft[] { return [...this.drafts.values()]; }
   messageOf(out: string): Message | undefined { for (const held of [...this.fresh.values(), ...this.threads.values()]) { const one = held.messages.find((x) => x.outgoing?.id === out); if (one) return one; } return undefined; }
-  private whole(held: Held): Thread { return { ...this.row(held), messages: held.messages.map(({ since: _, ...one }) => one) }; }
+  private whole(held: Held): Thread { return { ...this.row(held), ...(held.ruled ? { ruled: { rules: this.rulesHere(held.mailbox).map((one) => one.id).filter((id) => held.ruled!.rules.includes(id)), did: held.ruled.did } } : {}), messages: held.messages.map(({ since: _, ...one }) => one) }; }
   private standsIn(row: ThreadRow, where: string) {
     if (where === 'starred') return row.starred && !row.places.every((one) => one === 'bin' || one === 'spam');
     if (where === 'all') return !row.places.every((one) => one === 'bin' || one === 'spam');
@@ -218,7 +223,7 @@ export class StandIn {
     if (!one) throw notHere();
     let unread = 0;
     for (const held of this.threads.values()) if (held.mailbox === id && !held.hidden && held.messages.some((m) => m.unread && m.place === 'inbox')) unread++;
-    return { id, kind: 'fake', name: one.name, email: one.email, sendAs: one.sendAs, signature: one.signature, shared: one.shared, mine: !one.shared, health: this.health.get(id)!, can: { labels: !one.folders, searchAll: true }, unread, may: this.access.get(id)?.get(ME) ?? 'manage', cannotSend: this.cannotSend.get(id) ?? null, largest: this.largest, names: one.names ?? 'address' };
+    return { id, kind: 'fake', name: one.name, email: one.email, sendAs: one.sendAs, signature: one.signature, shared: one.shared, mine: !one.shared, health: this.health.get(id)!, can: { labels: !one.folders, searchAll: true }, unread, may: this.access.get(id)?.get(ME) ?? 'manage', cannotSend: this.cannotSend.get(id) ?? null, largest: this.largest, names: one.names ?? 'address', away: this.away_.get(id)?.on ? { from: this.away_.get(id)!.from, until: this.away_.get(id)!.until } : null };
   }
   private label(one: Omit<Label, 'unread'>): Label { return { ...one, unread: [...this.threads.values()].filter((held) => held.labels.includes(one.id) && held.messages.some((m) => m.unread)).length }; }
   private deft(kind: DeftLink['kind'], id: string) { return `${this.options.deft ?? 'https://deft.example'}/${kind}/${id}`; }
@@ -242,14 +247,14 @@ export class StandIn {
       case 'backup': this.copies.set(args[0], { from: String(this.number), drafts: structuredClone([...this.drafts.values()]) }); return;
       // What is made from now on has ids that were never given before, as on the real server.
       case 'restore': { const { made } = this, copy = this.copies.get(args[0]) ?? { from: '1', drafts: [] }; this.copyOf = copy.from; this.number++; this.n = 400; this.begin(); this.made = Math.max(this.made, made); for (const one of copy.drafts) this.drafts.set(one.id, structuredClone(one)); for (const one of this.drafts.values()) { one.mayHaveGone = 'This may have gone out already. Look in Sent before you send it.'; one.restored = one.revision; } this.cutAll(); return; }
-      case 'arrive': { const seed = arrivals(this.at)[this.came++]; if (seed) { const held = this.plant({ ...seed, m: seed.m.map(([from, , text, more]) => [from, this.now(), text, more]) }); this.changed([held], [held.id]); } return; }
+      case 'arrive': { const seed = arrivals(this.at)[this.came++]; if (seed) { const held = this.plant({ ...seed, m: seed.m.map(([from, , text, more]) => [from, this.now(), text, more]) }); this.came_(held); } return; }
       case 'arriveOn': {
         const held = this.get(args[0] as string), theirs = held.messages.find((one) => !one.mine) ?? held.messages[0]!, html = md(args[1] as string);
         held.version++;
         held.messages.push({ ...theirs, id: this.id(`${held.id}-r`), at: this.now(), place: 'inbox', unread: true, html, text: plain(html), files: [], quoted: null, invite: null, warning: null, since: held.version });
         // An automatic answer is none.
         if (held.waits && args[2] === 'automatic') held.waits.automatic = true; else held.waits = null;
-        this.changed([held], [held.id]);
+        this.came_(held);
         return;
       }
       case 'mailboxOut': this.setHealth(args[0] as string, { state: 'signed-out', since: this.at(0, '09:12'), text: 'The password was changed.', fix: 'Sign in again to get new mail.' }); return;
@@ -304,6 +309,16 @@ export class StandIn {
         return;
       }
       case 'askProvider': this.provider = { asks: args[0] as number, shows: args.slice(1) as string[] }; for (const id of this.provider.shows) this.threads.get(id)!.hidden = true; this.tell({ is: 'threads', rows: [], gone: this.provider.shows, arrived: [] }); return;
+      /** Some rules, and what they have done this month. One is off, and the label of another is gone. */
+      case 'rulesHere': {
+        const some: [string, Rule['when'], RuleThen, string | null, boolean, number][] = [['ines', { from: { name: 'Lena Quist', email: 'lena@quistphoto.example' } }, { label: 'clients', place: 'out' }, 'Clients', true, 12], ['ines', { from: { domain: 'coastlinerail.example' }, subject: 'tickets' }, { place: 'needs', star: true }, null, true, 2], ['ines', { list: true }, { place: 'out', read: true }, null, false, 0], ['ines', { from: { name: 'Petra Voss', email: 'petra@pressworks.example' }, file: true }, { label: 'gone', place: 'out' }, 'Printers', true, 0], ['accounts', { from: { name: 'Harbour Mutual', email: 'renewals@harbourmutual.example' } }, { label: 'contracts' }, 'Contracts', true, 1]];
+        this.rules = some.filter(([box]) => this.boxes.some((one) => one.id === box)).map(([mailbox, when, then, labelName, on], i) => ({ id: `rule-${i + 1}`, key: `rule-key-${i + 1}`, mailbox, on, when, then, labelName, version: this.now() }));
+        some.forEach(([, , , , , n], i) => { for (let k = 0; k < n; k++) this.filed.push({ rule: `rule-${i + 1}`, at: this.now(), thread: `before-${k}` }); });
+        for (const one of this.boxes) this.tell({ is: 'rules', mailbox: one.id });
+        return;
+      }
+      /** The automatic reply of a mailbox was set at its provider, or switched off with null. */
+      case 'answers': { const [id, away] = args as [string, Partial<Away> | null]; this.away_.set(id, { on: away !== null, from: null, until: null, text: 'I am away and answer when I am back.', outside: null, who: 'everybody', ...away }); this.tell({ is: 'mailbox', mailbox: this.box(id) }); return; }
       case 'nextSend': this.outcomes.push(args[0] as Partial<Outgoing>); return;
       /** A mail of ours in this thread, or a new one, that stands as told: `onItsWay('ravi', { state: 'unsure' })`. */
       case 'onItsWay': {
@@ -460,7 +475,7 @@ export class StandIn {
     }
     for (const held of this.threads.values()) if (held.waits?.back === null && held.waits.until <= this.now()) { held.waits.back = this.now(); held.version++; this.changed([held]); }
   }
-  private doneWith(id: string, held: Held[], missing: string[], undoUntil: number | null) { return { id, threads: [...held.map((one) => ({ id: one.id, ok: true, text: null })), ...missing.map((one) => ({ id: one, ok: false, text: 'It is not here any more.' }))], rows: held.map((one) => this.row(one)), undoUntil }; }
+  private doneWith(id: string, held: Held[], missing: string[], undoUntil: number | null, then: RuleThen | null = null) { const offer = then && this.offer(id, held, then); return { ...(offer ? { offer } : {}), id, threads: [...held.map((one) => ({ id: one.id, ok: true, text: null })), ...missing.map((one) => ({ id: one, ok: false, text: 'It is not here any more.' }))], rows: held.map((one) => this.row(one)), undoUntil }; }
   private patch<T extends object>(old: T, change: Partial<T>): T { return Object.assign(old, Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined))); }
 
   private readonly routes: { [K in Name]: (at: Record<string, string>, input: In<K>, mine: string, session: string | null) => Out<K> } = {
@@ -519,12 +534,13 @@ export class StandIn {
       const one = this.atProvider.get(state);
       this.atProvider.delete(state);
       if (!one || one.browser !== browser) throw new Refuse(400, 'used', 'This sign-in is over.', 'Start again.');
+      if (one.away) this.mayAnswer.add(one.again!);
       if (!one.again) return { mailbox: this.bring(one.email) };
       this.setHealth(one.again, { state: 'live', checkedAt: this.now() });
       return { mailbox: this.box(one.again) };
     },
     reconnect: ({ id }, how) => {
-      if (how.kind !== 'password') { const url = new URL(this.options.home ?? 'https://email.example/'), state = this.id('their-state'); url.searchParams.set('code', this.id('their-code')); url.searchParams.set('state', state); this.atProvider.set(state, { browser: how.browser, email: '', again: id! }); return { goTo: url.href }; }
+      if (how.kind !== 'password') { const url = new URL(this.options.home ?? 'https://email.example/'), state = this.id('their-state'); url.searchParams.set('code', this.id('their-code')); url.searchParams.set('state', state); this.atProvider.set(state, { browser: how.browser, email: '', again: id!, away: how.alsoFor === 'away' }); return { goTo: url.href }; }
       this.tryPassword(how.password);
       this.setHealth(id!, { state: 'live', checkedAt: this.now() });
       return { mailbox: this.box(id!) };
@@ -576,11 +592,11 @@ export class StandIn {
         if (here.waits?.back && what.do === 'snooze') { here.waits = { ...here.waits, until: what.until, back: null, automatic: false }; this.wake(what.until); }
         // Whoever puts it away is done with what an agent asks about the draft in it.
         if (what.do === 'move' || what.do === 'snooze' ? !('to' in what) || what.to !== 'inbox' : what.do === 'group' ? what.group !== 'needs' : what.do === 'label' && what.on && this.labels.find((one) => one.id === what.label)?.kind === 'folder') for (const draft of this.drafts.values()) if (draft.thread === here.id && draft.askedToSend) { this.askedBefore.set(`${id} ${draft.id}`, draft.askedToSend); draft.askedToSend = null; this.tell({ is: 'draft', draft: { ...draft } }); }
-        here.version++;
+        here.ruled = null; here.version++;
       }
       this.changed(held.map((one) => one.here));
       if (what.do === 'label') this.tellLabels(held[0]?.here.mailbox ?? 'ines');
-      return this.doneWith(id, held.map((one) => one.here), threads.filter((one) => !this.threads.has(one.id)).map((one) => one.id), this.now() + 300_000);
+      return this.doneWith(id, held.map((one) => one.here), threads.filter((one) => !this.threads.has(one.id)).map((one) => one.id), this.now() + 300_000, what.do === 'move' && what.to === 'archive' ? { place: 'out' } : what.do === 'label' && what.on ? { label: what.label } : null);
     }),
     undo: ({ id }) => this.once(`undo ${id}`, () => {
       const backs = this.undos.get(id!);
@@ -795,12 +811,90 @@ export class StandIn {
     changeReply: ({ id }, { before, seen, ...change }) => { const reply = this.replies.find((one) => one.id === id); if (!reply) throw notHere(); if (change.name !== undefined || change.html !== undefined) { changedSince(reply, seen); this.patch(reply, { ...change, version: Math.max(reply.version + 1, this.now()) }); } if (before !== undefined) this.putReply(reply, before); else this.tell({ is: 'replies' }); return { ...reply }; },
     dropReply: ({ id }, given) => { const reply = this.replies.find((one) => one.id === id); if (reply) changedSince(reply, given?.seen as number | undefined); this.replies = this.replies.filter((one) => one.id !== id); this.tell({ is: 'replies' }); return { ok: true }; },
 
+    rules: ({ id }, { since }) => ({ rules: this.rulesHere(id!).map((one) => this.rule(one, Number(since))) }),
+    tryRule: ({ id }, { when, then }) => {
+      const since = this.now() - 91 * 86_400_000, all = [...this.threads.values()].filter((one) => one.mailbox === id && !one.hidden).flatMap((held) => held.messages.filter((mail) => mail.at >= since && !['spam', 'bin'].includes(mail.place) && fits(when, held, mail)).map((mail) => ({ held, mail }))).sort((a, b) => b.mail.at - a.mail.at);
+      return { count: all.length, since, more: false, newest: all.slice(0, 3).map(({ held, mail }) => ({ thread: held.id, from: mail.from, subject: held.subject, at: mail.at })), inbox: Object.keys(then).length ? all.filter(({ mail }) => mail.place === 'inbox').length : 0 };
+    },
+    newRule: ({ id }, { key, when, then, before, now }) => {
+      const known = this.rules.find((one) => one.key === key), rule: Kept = known ?? { id: this.id('rule'), key, mailbox: id!, on: true, when, then, labelName: this.nameOf(then), version: this.now() };
+      this.manages(id!);
+      if (known) delete known.dropped; else this.rules = before == null ? (before === null ? [...this.rules, rule] : [rule, ...this.rules]) : this.rules.flatMap((one) => (one.id === before ? [rule, one] : [one]));
+      this.tell({ is: 'rules', mailbox: id! });
+      return { rule: this.rule(rule, 0), did: now ? this.fileNow(rule, now) : null };
+    },
+    changeRule: ({ id }, { when, then, on, before, seen, now }) => {
+      const rule = this.rules.find((one) => one.id === id && !one.dropped);
+      if (!rule) throw notHere();
+      this.manages(rule.mailbox);
+      if ((when || then) && seen !== rule.version) throw new Refuse(409, 'changed-since', 'Somebody has changed this rule meanwhile.', 'Look at it as it is now.');
+      if (when || then) { this.patch(rule, { when, then, version: Math.max(rule.version + 1, this.now()) }); if (then) rule.labelName = this.nameOf(then); }
+      if (on !== undefined) rule.on = on;
+      if (before !== undefined) { const rest = this.rules.filter((one) => one !== rule), at = before === null ? rest.length : rest.findIndex((one) => one.id === before); this.rules = rest.toSpliced(at, 0, rule); }
+      this.tell({ is: 'rules', mailbox: rule.mailbox });
+      return { rule: this.rule(rule, 0), did: now ? this.fileNow(rule, now) : null };
+    },
+    dropRule: ({ id }, given) => { const rule = this.rules.find((one) => one.id === id && !one.dropped); if (rule) { this.manages(rule.mailbox); if (given?.seen !== rule.version) throw new Refuse(409, 'changed-since', 'Somebody has changed this rule meanwhile.', 'Look at it as it is now.'); rule.dropped = true; this.tell({ is: 'rules', mailbox: rule.mailbox }); } return { ok: true }; },
+    putBack: ({ id: thread }, { id }) => this.once(`act ${id}`, () => {
+      const held = this.get(thread!), { ruled } = held;
+      if (!ruled) throw new Refuse(409, 'nothing-left', 'There is nothing left to put back.', 'Somebody has moved this mail since.');
+      const { version: _, ...back } = structuredClone(held), { was, did } = ruled;
+      this.undos.set(id, [{ id: held.id, back }]);
+      for (const one of held.messages) { const place = was.places.find(([name]) => name === one.id)?.[1]; if (place && did.place === 'out') one.place = place; if (did.read && was.unread.includes(one.id)) one.unread = true; }
+      Object.assign(held, { labels: was.labels, starred: was.starred, group: was.group, why: was.why, ruled: null }); held.version++;
+      this.changed([held]);
+      return this.doneWith(id, [held], [], this.now() + 300_000);
+    }),
+    away: ({ id }) => this.answers(id!),
+    setAway: ({ id }, given) => {
+      const now = this.answers(id!);
+      if (now.at === 'there') throw new Refuse(409, 'not-there', 'This provider does not let us set an automatic reply.', 'Set it on the site of your mail provider.');
+      if (this.options.asks && !this.mayAnswer.has(id!)) throw new Refuse(409, 'needs-away', `${now.provider} has to allow this server first to change your automatic reply.`, `Allow it on the page of ${now.provider}. What you wrote stays here.`);
+      if (given.on && given.until !== null && given.until <= Math.max(this.now(), given.from ?? 0)) throw new Refuse(400, 'no-days', given.from !== null && given.until <= given.from ? 'It would end before it begins.' : 'This end has passed already.', 'Choose a later day.');
+      this.away_.set(id!, { ...given, outside: now.two ? given.outside : null }); this.tell({ is: 'mailbox', mailbox: this.box(id!) });
+      return this.answers(id!);
+    },
+
     agents: () => ({ agents: this.agents }),
     newAgent: (_, one) => { const agent = { ...one, id: this.id('agent'), madeAt: this.now(), usedAt: null }; this.agents.push(agent); return { agent, key: 'ea_made-up-key-that-opens-nothing-0123456789a', address: 'https://email.example/mcp' }; },
     dropAgent: ({ id }) => { this.agents = this.agents.filter((one) => one.id !== id); return { ok: true }; },
     agentLog: (_, given) => { const from = Number(given?.cursor ?? 0); return { did: this.did.slice(from, from + 50).map((one) => ({ ...one, action: one.action && { ...one.action, undone: this.done.has(`undo ${one.action.id}`) } })), cursor: from + 50 < this.did.length ? String(from + 50) : null }; },
     events: () => { throw new Refuse(400, 'wrong', 'The stream is opened another way.'); },
   };
+  private rulesHere(mailbox: string) { return this.rules.filter((one) => one.mailbox === mailbox && !one.dropped); }
+  private rule({ dropped: _, ...one }: Kept, since: number): Rule { const label = this.labels.find((x) => x.id === one.then.label); return { ...one, labelName: label?.name ?? one.labelName, gone: one.then.label !== undefined && !label, filed: this.filed.filter((x) => x.rule === one.id && x.at >= since).length }; }
+  private nameOf(then: RuleThen) { return this.labels.find((one) => one.id === then.label)?.name ?? null; }
+  private manages(mailbox: string) { if (this.box(mailbox).may !== 'manage') throw new Refuse(403, 'not-allowed', 'You may not do this here.', 'Ask whoever manages this mailbox.'); }
+  /** New mail has come: the rules see it before the page does, and what they take out of the inbox makes no noise. */
+  private came_(held: Held) {
+    for (const rule of file(held, this.rulesHere(held.mailbox), this.labels) ?? []) this.filed.push({ rule, at: this.now(), thread: held.id });
+    this.changed([held], held.messages.some((one) => one.place === 'inbox') ? [held.id] : []);
+    if (held.ruled) this.tellLabels(held.mailbox);
+  }
+  /** The same with what lies in the inbox, as one action. */
+  private fileNow(rule: Kept, id: string) {
+    return this.once(`act ${id}`, () => {
+      const all = [...this.threads.values()].filter((one) => one.mailbox === rule.mailbox && one.messages.some((mail) => mail.place === 'inbox' && fits(rule.when, one, mail))), backs = all.map((one) => { const { version: _, ...back } = structuredClone(one); return { id: one.id, back }; }), done = all.filter((one) => file(one, [rule], this.labels, true));
+      if (!done.length) return null;
+      this.undos.set(id, backs);
+      for (const one of done) { one.version++; this.filed.push({ rule: rule.id, at: this.now(), thread: one.id }); }
+      this.changed(done); this.tellLabels(rule.mailbox);
+      return this.doneWith(id, done, [], this.now() + 300_000);
+    });
+  }
+  /** The third time that mail of one sender was filed in the same way by hand. */
+  private offer(id: string, held: Held[], then: RuleThen) {
+    const from = senderOf(held), mailbox = held[0]?.mailbox, what = JSON.stringify([mailbox, then]);
+    if (!from || !mailbox || this.box(mailbox).may !== 'manage') return null;
+    this.byHand.push({ act: id, what, email: from.email });
+    if (this.byHand.filter((one) => one.what === what && one.email === from.email && !this.done.has(`undo ${one.act}`)).length < 3 || this.offered.has(`${mailbox} ${from.email}`) || this.rulesHere(mailbox).some(({ when }) => when.from && !('domain' in when.from) && when.from.email === from.email)) return null;
+    this.offered.add(`${mailbox} ${from.email}`);
+    return { mailbox, from: { name: from.name, email: from.email }, then };
+  }
+  private answers(id: string): Out<'away'> {
+    const [at, provider, url, two] = id === 'accounts' ? ['there' as const, 'Harbour Post', 'https://harbourpost.example/automatic-replies', false] : ['here' as const, id === 'hello' ? 'Microsoft' : 'Google', null, id === 'hello'];
+    return { at, provider, url, needs: false, two, away: at === 'there' ? null : this.away_.get(id) ?? { on: false, from: null, until: null, text: '', outside: null, who: 'everybody' } };
+  }
   private listOf(mailbox: string) { return [...JSON.stringify([...this.access.get(mailbox) ?? []].sort())].reduce((n, one) => (n * 31 + one.charCodeAt(0)) >>> 0, 7).toString(36); }
   /** The list of people of a mailbox is another one now. */
   private told(mailbox: string) { const box = this.boxes.find((one) => one.id === mailbox)!; if (!box.shared && !box.names) box.names = namesFor(box); box.shared = this.access.get(mailbox)!.size > 1; this.tell({ is: 'mailbox', mailbox: this.box(mailbox) }); }
@@ -826,7 +920,7 @@ export class StandIn {
       if (!here) return [];
       const places = new Map(back.messages.map((m) => [m.id, m]));
       for (const m of here.messages) { const old = places.get(m.id); if (old) { m.place = old.place; m.unread = old.unread; } }
-      Object.assign(here, { group: back.group, why: back.why, starred: back.starred, labels: back.labels, snoozedUntil: back.snoozedUntil, owner: back.owner, waits: back.waits ?? null }); here.version++;
+      Object.assign(here, { group: back.group, why: back.why, starred: back.starred, labels: back.labels, snoozedUntil: back.snoozedUntil, owner: back.owner, waits: back.waits ?? null, ruled: back.ruled ?? null }); here.version++;
       return [here];
     });
     this.changed(held);
