@@ -154,6 +154,33 @@ describe('a no is certain', () => {
     expect(await (anew ? it.more() : it.provider).send(mail, never)).toEqual({ is: 'answered', ref: id, people: [] });
     expect([it.box.went.length, it.box.drafts(), it.box.mails('sent').map((one) => one.ref), it.box.mails('bin')]).toEqual([1, [], [id], []]);
   });
+  test.each([['the same server', false], ['the server after a new start', true]])('one that a person sends out of Drafts while it has to wait does not go once more, also when Microsoft does not say then what lies in Drafts: %s', async (_, anew) => {
+    await it.close();
+    const other = await quick(); it = other;
+    it.microsoft.behaviour.say.push({ status: 429, code: 'ApplicationThrottled', headers: { 'Retry-After': '90' }, on: /messages\.send/ });
+    const mail = await made({ at: Date.now() + 5000 });
+    await it.provider.send(mail, never).catch(() => {});
+    const { id } = it.box.drafts()[0]!;
+    await it.box.sendElsewhere(id);
+    other.time.at += 100_000;
+    it.microsoft.behaviour.say.push({ status: 400, code: 'ErrorInvalidRequest', on: /messages\.list/ });
+    expect(await (anew ? it.more() : it.provider).send(mail, never)).toEqual({ is: 'answered', ref: id, people: [] });
+    expect(it.box.went).toHaveLength(1);
+  });
+  test('one that a person sends out of Drafts right after it was put there has gone, also when we never heard that it was there', async () => {
+    it.microsoft.behaviour.cut.push({ how: 'after', on: /POST .*\/messages$/ });
+    it.microsoft.behaviour.meanwhile = async (name, query) => { if (!query.get('$expand')?.includes('DeftMailLeaves')) return; it.microsoft.behaviour.meanwhile = null; await it.box.sendElsewhere(it.box.drafts()[0]!.id); };
+    const result = await it.provider.send(await made({ at: Date.now() + 5000 }), never);
+    expect(it.box.went).toHaveLength(1);
+    expect(result).toEqual({ is: 'answered', ref: it.box.mails('sent')[0]!.ref, people: [] });
+  });
+  test.each([['it gets its last mark, and that fails', /messages\.update/, /messages\.update/], ['the file is put there, and Microsoft does not take it then', /attachments\.create/, /messages\.send/]])('one with a large file in which a person writes while %s, lies in the bin with their words', async (_, during, on) => {
+    let id = '';
+    it.microsoft.behaviour.meanwhile = (name) => { if (!during.test(name)) return; it.microsoft.behaviour.meanwhile = null; ({ id } = it.box.drafts()[0]!); it.box.editDraft(id, (words) => { words.body.content = '<p>Theirs</p>'; }); };
+    it.microsoft.behaviour.say.push({ status: 400, code: 'ErrorInvalidRequest', on });
+    nothingWent(await it.provider.send(await made({ files: [{ name: 'a.pdf', size: 2_900_000 }] }), never), false);
+    expect([it.box.drafts(), it.box.must(id).folder, it.box.must(id).words!.body.content]).toEqual([[], it.box.known('deleteditems'), '<p>Theirs</p>']);
+  });
   test('one that a person sends out of Drafts right before we do has gone, whatever Microsoft says to us then', async () => {
     it.microsoft.behaviour.meanwhile = (name) => { if (name !== 'messages.send') return; it.microsoft.behaviour.meanwhile = null; void it.box.sendElsewhere(it.box.drafts()[0]!.id); };
     // The look at it waits for a second, so that it has gone by then.
