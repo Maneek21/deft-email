@@ -64,8 +64,9 @@ export async function findDeft(config: Config): Promise<Where> {
     stranger ??= { at: one, its: other };
   }
   // One that is away may be ours. So nobody is told to take the other one, unless its pages are at the same door: then it is ours under another name of this computer. And where somebody said where the API is, that counts.
-  if (!its && away && !named && !(stranger && new URL(stranger.its.pages).port === new URL(url).port)) throw away;
-  if (!its && stranger) ({ at, its } = stranger);
+  const door = (one: string) => { const { protocol, port } = new URL(one); return protocol + port; }, ours = stranger !== null && door(stranger.its.pages) === door(url);
+  if (!its && away && !named && !ours) throw away;
+  if (!its && stranger && (ours || !named)) ({ at, its } = stranger);
   // A proxy may keep that to itself. Then the address counts that was set.
   if (!its) return asSet(config);
   const { issuer: goesBy, pages } = its, near = inDocker(api);

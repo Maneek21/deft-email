@@ -85,10 +85,10 @@ test('another account was chosen on the page of Google: it says which one is con
 
 test('somebody said no on the page of Google', async ({ page }) => {
   await open(page);
-  await page.evaluate(() => localStorage.setItem('deft-email:connecting', JSON.stringify({ browser: 'x'.repeat(30), state: 'abc', at: Date.now(), provider: 'Gmail', again: null })));
+  await page.evaluate(() => localStorage.setItem('deft-email:connecting', JSON.stringify({ browser: 'x'.repeat(30), state: 'abc', at: Date.now(), provider: 'Gmail', again: null, typed: 'office@gmail.example' })));
   await page.goto(isReal(page) ? `${new URL(page.url()).origin}/?error=access_denied&state=abc` : '/stand-in.html?error=access_denied&state=abc');
   await expect(page.getByRole('alert')).toContainText('Gmail did not let us in. Try again, or use another way to sign in.');
-  await expect(page.getByLabel('Email address')).toBeVisible();
+  await expect(page.getByLabel('Email address')).toHaveValue('office@gmail.example');
 });
 
 test('servers of one\'s own, typed by hand', async ({ page }) => {

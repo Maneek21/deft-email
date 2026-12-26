@@ -41,6 +41,7 @@ test('every no of Microsoft is said in words, then the mailbox comes in, is sign
 
   await over(page, 'Cancel');
   await expect(no).toContainText('Nobody agreed on the page of Microsoft. Try again.');
+  await expect(page.getByLabel('Email address')).toHaveValue('maya@outlook.com');
   await over(page, `Accept a part as ${EMAIL}`);
   await expect(no).toContainText('Sign in again and agree to everything the page of Microsoft asks for.');
   await over(page, `Accept as ${NONE}`);
@@ -69,10 +70,13 @@ test('every no of Microsoft is said in words, then the mailbox comes in, is sign
   await go(page);
   await page.getByRole('link', { name: `Accept as ${OTHER}`, exact: true }).click();
   await expect(no).toContainText(EMAIL);
+  await expect(page.getByRole('heading', { name: /^Sign in to .* again$/ })).toBeVisible();
   await fits(page);
   box.deliver({ from: bea, subject: 'After the change', text: 'Here again.' });
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   // The same one is not brought in a second time.
+  if (isPhone(page)) { await page.getByRole('button', { name: 'Places' }).click(); await page.getByRole('button', { name: 'More options' }).click(); } else await page.getByRole('button', { name: /more options/ }).click();
+  await page.getByRole('menuitem', { name: 'Settings' }).click();
   await page.getByRole('button', { name: 'Connect a mailbox' }).click();
   await over(page, `Accept as ${EMAIL}`);
   await expect(no).toContainText('This mailbox is here already.');

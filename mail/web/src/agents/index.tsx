@@ -1,6 +1,6 @@
 /** The agents of a person, in the settings: who has a key, for which mailboxes, what it may do, and what was done with it. */
 import '../styles/later.css';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { Plus, Undo2 } from 'lucide-react';
 import type { Mailbox } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
@@ -63,5 +63,6 @@ function Log() {
 function Threads({ line }: { line: Line }) {
   const some = line.all.filter((one) => one.thread).slice(0, 3), rest = line.n - some.length;
   if (!line.thread && line.draft) return <button type="button" className="text-link" onClick={() => openDraft(line.draft!)}>Open it</button>;
-  return <>{some.map((one, i) => <span key={one.id}>{i > 0 && ', '}<button type="button" className="text-link" onClick={() => show(one.thread!, true)}>{one.subject || '(no subject)'}</button></span>)}{line.n > 1 && rest > 0 && ` and ${rest} more`}</>;
+  // The comma stays at the end of the line with the name before it.
+  return <>{some.map((one, i) => <Fragment key={one.id}><span className="one"><button type="button" className="text-link" onClick={() => show(one.thread!, true)}>{one.subject || '(no subject)'}</button>{i < some.length - 1 && ','}</span>{i < some.length - 1 && ' '}</Fragment>)}{line.n > 1 && rest > 0 && ` and ${rest} more`}</>;
 }
