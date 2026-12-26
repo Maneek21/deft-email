@@ -23,7 +23,7 @@ test('a store of the version before opens, keeps everything, and mail that is th
   expect((await before.ask('act', { in: { id: crypto.randomUUID(), threads: [{ id: thread, seen }], do: 'star', star: true } })).status).toBe(200);
   await until(() => box.mails()[0]!.starred, 'it has no star');
   // The form it had there: every step but the ones of this part.
-  one.store.db.exec("DROP TABLE push_mail; DROP TABLE push_devices; DELETE FROM meta WHERE key = 'form of push'");
+  one.store.db.exec("DROP TABLE push_mail; DROP TABLE push_devices; DROP TABLE push_ended; DELETE FROM meta WHERE key = 'form of push'");
   await one.restart();
   await one.live(id);
   const maya = one.page(before.session);

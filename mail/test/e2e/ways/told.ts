@@ -20,7 +20,7 @@ export class Told {
       if (!('PushManager' in window)) return;
       type Kept = { key: number[] } | null;
       const KEY = 'test push', read = () => JSON.parse(localStorage.getItem(KEY) ?? 'null') as Kept;
-      const made = ({ key }: NonNullable<Kept>) => ({ endpoint, options: { applicationServerKey: Uint8Array.from(key).buffer }, toJSON: () => ({ endpoint, keys }), unsubscribe: async () => { localStorage.removeItem(KEY); return true; } });
+      const now = () => localStorage.getItem('test push address') ?? endpoint, made = ({ key }: NonNullable<Kept>, endpoint = now()) => ({ endpoint, options: { applicationServerKey: Uint8Array.from(key).buffer }, toJSON: () => ({ endpoint, keys }), unsubscribe: async () => { localStorage.removeItem(KEY); return true; } });
       Object.assign(PushManager.prototype, {
         getSubscription: async () => { const now = read(); return now && made(now); },
         subscribe: async ({ applicationServerKey }: { applicationServerKey: Uint8Array }) => { const now = { key: [...applicationServerKey] }; localStorage.setItem(KEY, JSON.stringify(now)); return made(now); },

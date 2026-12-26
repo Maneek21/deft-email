@@ -6,6 +6,8 @@ const LINK = 'deft-email:mailto', HERE = 'deft-email:notices';
 let link: string | null = null;
 /** A `mailto:` address stands behind the # of ours, where no server sees it. It is kept for this tab, also over the way to Deft and back, and goes from the address at once: loading the page anew does not write the same mail twice. */
 export function takeLink(): boolean {
+  // In Deft no other program opens anything.
+  if (window.parent !== window) return false;
   const said = /^#mailto=(.+)/s.exec(location.hash)?.[1];
   if (!said) return false;
   link = said;

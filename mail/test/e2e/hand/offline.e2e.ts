@@ -107,6 +107,12 @@ test('an open page takes the new version by itself while nobody looks, at the sa
   await page.waitForTimeout(1500);
   // The person looks at it, so it stays as it is.
   await expect(page).toHaveTitle('Email');
+  // A note that was begun is nowhere but in this page.
+  const note = async (words: string) => { if (isPhone(page)) await page.getByRole('button', { name: 'Show details' }).click(); await page.getByRole('textbox', { name: 'Private note' }).fill(words); if (isPhone(page)) { await page.getByRole('textbox', { name: 'Private note' }).blur(); await page.keyboard.press('Escape'); await expect(page.getByRole('dialog')).toHaveCount(0); } };
+  await note('She pays la');
+  await looks(page, false); await page.waitForTimeout(1000); await looks(page, true);
+  expect(n()).toBe(0);
+  await note('');
   await looks(page, false);
   await expect(page).toHaveTitle('Email 2');
   await expect(page.locator('.mail-frame').last().contentFrame().getByText('The three samples')).toBeVisible();
@@ -144,6 +150,19 @@ test('a server that takes too long, or a proxy that says it is away: the page is
   await page.reload({ waitUntil: 'commit' });
   await expect(page).toHaveTitle('Email 2');
   await expect(row(page, 'Paper samples')).toBeVisible();
+});
+
+test('a newer version that was ready before the page could listen: the page takes it by itself all the same', async ({ world, context }) => {
+  const page = await world.enter(context);
+  await stored(page);
+  await world.update('Email 2');
+  world.line.how.slow = { what: /^\/$/, ms: 5000 };
+  await page.reload({ waitUntil: 'commit' });
+  await expect(row(page, 'Paper samples')).toBeVisible();
+  await expect(page).toHaveTitle('Email');
+  await stored(page, 'Email 2');
+  world.line.how.slow = null;
+  await expect.poll(async () => { try { await looks(page, true); await looks(page, false); return await page.title(); } catch { return null; } }, { timeout: 15_000 }).toBe('Email 2');
 });
 
 test.describe('a worker that is broken or missing', () => {

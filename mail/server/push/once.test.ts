@@ -125,6 +125,43 @@ test('a mail that lies in two mailboxes of the person is one mail, and one that 
   expect(browser.got.length).toBe(1);
 });
 
+test('of a mail in two mailboxes the copy counts that needs the person, whichever comes first, and it is told once', async () => {
+  const { maya, box, id } = await begin('folders'), needs = service.browser(), all = service.browser('Safari on iPhone'), team = one.connect('u_maya', 'hello@studio.example', { style: 'folders' });
+  await one.live(id); await one.live(team.id);
+  await on(maya, needs, { which: 'needs' }); await on(await second(), all);
+  const mail = (subject: string) => ({ from: BEA, to: [{ name: '', email: 'maya@studio.example' }], cc: [{ name: '', email: 'hello@studio.example' }], subject, text: 'Hi,\n\ncould you please tell me by tonight whether the grey one is right?\n\nBea', messageId: `${subject.toLowerCase()}@x.example`, at: Date.now() });
+  const ref = team.box.deliver(mail('First')), { raw } = team.box.mails().find((it) => it.ref === ref)!;
+  await got(all);
+  await quiet();
+  expect(needs.got).toEqual([]);
+  box.deliver({ raw });
+  await got(needs);
+  await quiet();
+  expect([needs, all].map((browser) => browser.got.map((it) => it.said.body))).toEqual([['First'], ['First']]);
+  // Both in the same moment.
+  GATHER.ms = 500;
+  const next = team.box.deliver(mail('Second')), twin = box.deliver({ raw: team.box.mails().find((it) => it.ref === next)!.raw });
+  await until(() => one.store.mail(id).byRef(twin) && one.store.mail(team.id).byRef(next));
+  await got(needs, 2); await got(all, 2);
+  await quiet(1200);
+  const { thread } = one.store.mail(id).byRef(twin)!;
+  expect([needs, all].map((browser) => browser.got.slice(1).map((it) => [it.said.body, it.said.threads]))).toEqual([[['Second', [thread]]], [['Second', [thread]]]]);
+});
+
+test('a mail that was told is not told again when its mailbox is gone and it comes into another one, and its notice goes with the mailbox', async () => {
+  const { maya, box, id } = await begin('folders'), browser = service.browser(), other = one.connect('u_maya', 'hello@studio.example', { style: 'folders' });
+  await one.live(id); await one.live(other.id);
+  await on(maya, browser, { clears: true });
+  const ref = box.deliver({ from: BEA, subject: 'For both', messageId: 'both@x.example', at: Date.now() }), { raw } = box.mails().find((mail) => mail.ref === ref)!, [first] = await got(browser);
+  expect((await maya.ask('removeMailbox', { params: { id } })).status).toBe(200);
+  one.deps.inside.emit('said');
+  expect((await got(browser, 2))[1]!.said.clear).toEqual([first!.said.tag]);
+  const twin = other.box.deliver({ raw });
+  await until(() => one.store.mail(other.id).byRef(twin));
+  await quiet();
+  expect(browser.got.length).toBe(2);
+});
+
 test('a mail without its head is not told, also when that comes later, because somebody has opened the thread', async () => {
   const { maya, box, id } = await begin(), browser = service.browser();
   await one.live(id);

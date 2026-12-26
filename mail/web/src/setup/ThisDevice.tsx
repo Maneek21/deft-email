@@ -8,7 +8,7 @@ import { canOpen, openHere } from '../hand/link.ts';
 import { can, forget, switchOn, takeAway, type Can } from '../hand/push.ts';
 import { ask } from '../lib/actions.ts';
 import { askToNotify } from '../lib/notify.ts';
-import { mail, toast } from '../lib/store.ts';
+import { mail, toast, useMail } from '../lib/store.ts';
 import { clock } from '../lib/time.ts';
 import { Choice } from './Choice.tsx';
 
@@ -19,7 +19,8 @@ export function ThisDevice() {
 function Installed() {
   const [here, setHere] = useState(onHome), [now, setNow] = useState(offer.now);
   useEffect(() => { offer.changed = () => { setNow(offer.now); setHere(onHome()); }; return () => { offer.changed = () => {}; }; }, []);
-  const install = async () => { await now!.prompt().catch(() => {}); if ((await now!.userChoice).outcome === 'accepted') offer.now = null; offer.changed(); };
+  // Each offer is good for one question. The browser makes another one when it asks again.
+  const install = async () => { const one = now!; await one.prompt().catch(() => {}); await one.userChoice; if (offer.now === one) offer.now = null; offer.changed(); };
   return <div className="set-part" role="group" aria-label="Email as an app"><p className="set-title">Email as an app</p>{here ? <p className="quiet small-text">Email is an app on this device.</p>
     : <><p className="quiet small-text">With an icon and a window of its own. {!now && howTo()}</p>{now && <button type="button" className="btn secondary" onClick={() => void install()}>Install Email</button>}</>}</div>;
 }
@@ -44,18 +45,21 @@ const heard = ({ says, which, quiet }: Notices) => `${says === 'who' ? 'Who and 
 
 function WhileClosed() {
   const [all, setAll] = useState<Device[] | null>(null), [may, setMay] = useState(can), [busy, setBusy] = useState(false), [wrong, setWrong] = useState<Trouble | null>(null), top = useRef<HTMLParagraphElement>(null);
-  useEffect(() => { let mine = true; mail.call('devices').then(({ devices }) => { if (mine) setAll(devices); }, () => { /* without a line nothing can be changed here, and the first press says so */ }); return () => { mine = false; }; }, []);
+  const up = useMail((m) => m.line.up);
+  useEffect(() => { let mine = true; mail.call('devices').then(({ devices }) => { if (mine) setAll((now) => now ?? devices); }, () => { /* without a line nothing can be changed here, and the first press says so */ }); return () => { mine = false; }; }, [up]);
   // Until the server has answered it is as this device remembers it.
   const known = kept.get(), here = all?.find((one) => one.here), on = all ? here !== undefined : kept.on(), is: Notices = here ?? known ?? START;
   const put = (one: Device) => setAll((now) => [...(now ?? []).filter((it) => it.id !== one.id), one].sort((a, b) => a.madeAt - b.madeAt));
-  /** One thing after the other, and what goes wrong is said here. */
-  const run = async (work: () => Promise<void>) => { setBusy(true); setWrong(null); try { await work(); } catch (error) { if (!(error instanceof Trouble)) throw error; setWrong(error); } finally { setBusy(false); } };
+  /** One thing after the other, and what goes wrong is said here. False when something did. */
+  const run = async (work: () => Promise<void>) => { setBusy(true); setWrong(null); try { await work(); return true; } catch (error) { if (!(error instanceof Trouble)) throw error; setWrong(error); return false; } finally { setBusy(false); } };
+  /** This device as the server has it. Settings that were opened without a line ask for it when something is pressed. */
+  const its = async () => { if (all) return here; const { devices } = await mail.call('devices'); setAll(devices); return devices.find((one) => one.here); };
   const start = () => run(async () => { const says = await askToNotify(); setMay(can()); if (says === 'granted') put(await switchOn(START)); });
-  const end = (one: Device) => run(async () => { await mail.call('dropDevice', { at: { id: one.id } }); setAll((now) => now?.filter((it) => it.id !== one.id) ?? null); if (one.here) { await forget(); await takeAway(); } });
-  const change = (what: Partial<Notices>) => here && run(async () => { const one = await mail.call('changeDevice', { at: { id: here.id }, in: what }), was = kept.get(); put(one); if (was) kept.set({ ...was, says: one.says, which: one.which, quiet: one.quiet }); });
+  const end = (which?: Device) => run(async () => { const one = which ?? await its(); if (one) { await mail.call('dropDevice', { at: { id: one.id } }); setAll((now) => now?.filter((it) => it.id !== one.id) ?? null); } if (!one || one.here) { await forget(); await takeAway(); } });
+  const change = (what: Partial<Notices>) => run(async () => { const at = await its(); if (!at) return; const one = await mail.call('changeDevice', { at: { id: at.id }, in: what }), was = kept.get(); put(one); if (was) kept.set({ ...was, says: one.says, which: one.which, quiet: one.quiet }); });
   const offered = on || may === 'yes';
   return <div className="set-part">
-    {offered ? <Choice legend="Tell me also while Email is closed" value={on ? 'on' : 'off'} options={[['off', 'No'], ['on', 'Yes']]} onChange={(next) => { if (busy) return; if (next === 'on') void start(); else if (here) void end(here); }} />
+    {offered ? <Choice legend="Tell me also while Email is closed" value={on ? 'on' : 'off'} options={[['off', 'No'], ['on', 'Yes']]} onChange={(next) => { if (busy) return; if (next === 'on') void start(); else void end(); }} />
       : <div role="group" aria-label="Tell me also while Email is closed"><p className="set-title">Tell me also while Email is closed</p><p className="quiet small-text">{why(may as Exclude<Can, 'yes'>)}</p></div>}
     {busy && !on && <p className="set-note" role="status">Asking your browser</p>}
     {wrong && <p className="wrong" role="alert">{wrong.text} {wrong.fix}</p>}
@@ -64,7 +68,7 @@ function WhileClosed() {
       <Choice legend="Quiet hours" note="Mail that comes meanwhile is told in one notice afterwards." value={is.quiet ? 'on' : 'off'} options={[['off', 'None'], ['on', 'Every day']]} onChange={(next) => void change({ quiet: next === 'on' ? { ...NIGHT, zone: Intl.DateTimeFormat().resolvedOptions().timeZone } : null })} />
       {is.quiet && <Hours key={`${is.quiet.from} ${is.quiet.to}`} from={is.quiet.from} to={is.quiet.to} onChange={(hours) => void change({ quiet: { ...hours, zone: Intl.DateTimeFormat().resolvedOptions().timeZone } })} />}</>}
     {all && all.length > 0 && <div role="group" aria-label="Devices that hear of new mail"><p className="set-label set-devices" ref={top} tabIndex={-1}>Devices that hear of new mail</p><ul className="set-addresses">{all.map((one) => <li key={one.id}><span className="grow">{one.name}{one.here && <span className="quiet"> This device</span>}<span className="quiet small-text set-heard">{heard(one)}</span></span>
-      <button type="button" className="btn ghost small" aria-label={`End it on ${one.name}`} onClick={() => void end(one).then(() => { top.current?.focus(); toast(`${one.name} hears of new mail no more.`, { ms: 4000 }); })}>End</button></li>)}</ul></div>}
+      <button type="button" className="btn ghost small" aria-label={`End it on ${one.name}`} onClick={() => void end(one).then((done) => { if (!done) return; top.current?.focus(); toast(`${one.name} hears of new mail no more.`, { ms: 4000 }); })}>End</button></li>)}</ul></div>}
   </div>;
 }
 /** A time counts when the person leaves the field, not while they type it. */

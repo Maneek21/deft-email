@@ -88,7 +88,7 @@ export const api = {
   /** What a browser asks its push service with. The server makes its pair of keys when somebody first asks for this. */
   deviceKey: route({ method: 'GET', path: '/api/me/devices/key', by: 'push', out: z.object({ key: z.string() }) }),
   /** The browser that asks is told from now on, until it is ended, or its sign-in is over. Asked for again it stays the same device, with what is chosen now. */
-  addDevice: route({ method: 'POST', path: '/api/me/devices', by: 'push', in: Notices.extend({ name: z.string().max(100), /** What the browser got from its push service. */ endpoint: z.string().max(2000), keys: z.object({ p256dh: z.string().max(200), auth: z.string().max(100) }), /** This browser lets a push take a notice away without showing another one. */ clears: z.boolean() }), out: Device }),
+  addDevice: route({ method: 'POST', path: '/api/me/devices', by: 'push', in: Notices.extend({ name: z.string().max(100), /** What the browser got from its push service. */ endpoint: z.string().max(2000), keys: z.object({ p256dh: z.string().max(200), auth: z.string().max(100) }), /** This browser lets a push take a notice away without showing another one. */ clears: z.boolean(), /** The address this browser had, when the page asks by itself because that has changed or the sign-in was over. Refused with `ended` when the person has ended it meanwhile. */ before: z.string().max(2000).optional() }), out: Device }),
   changeDevice: route({ method: 'PATCH', path: '/api/me/devices/:id', by: 'push', in: Notices.partial(), out: Device }),
   dropDevice: route({ method: 'DELETE', path: '/api/me/devices/:id', by: 'push', out: Ok }),
 

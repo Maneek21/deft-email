@@ -161,7 +161,7 @@ Before that Deft is asked whether the person is still let in, as for any work. T
 | The push service says that it is gone, or it leads into a private network | Thrown away. |
 | Three clear noes in a row | Thrown away. |
 
-A notice goes when its mail was read or moved, anywhere. An open page takes its own away. Where none is open the server sends a word for it, to browsers that let a push do that, and only a few a day, because they show a line of their own when it happens too often. Safari and Firefox do not let it: there a notice stays until the page is opened.
+A notice goes when its mail was read or moved, anywhere, or when the person may not read its mailbox any more. An open page takes its own away. Where none is open the server sends a word for it, to browsers that let a push do that, and only a few a day, because they show a line of their own when it happens too often. Safari and Firefox do not let it: there a notice stays until the page is opened.
 
 The push service holds a notice for four hours for a device that is off.
 

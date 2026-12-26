@@ -33,10 +33,10 @@ async function subscribe(): Promise<PushSubscription> {
   try { return await at.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }); } catch { throw NOT(); }
 }
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
-/** Switches it on, or gives the server the address anew. Throws `Trouble` with words when that does not work. */
-export async function switchOn({ says, which, quiet }: Notices): Promise<Device> {
+/** Switches it on, or gives the server the address anew. Throws `Trouble` with words when that does not work. `before`: the address it had, when nobody has pressed anything here. */
+export async function switchOn({ says, which, quiet }: Notices, before?: string): Promise<Device> {
   const { visit } = mail, who = mail.session?.who, one = await subscribe(), { endpoint = '', keys = {} } = one.toJSON();
-  const device = await mail.call('addDevice', { in: { says, which, quiet: quiet && { ...quiet, zone: zone() }, name: deviceName(), endpoint, keys: { p256dh: keys.p256dh ?? '', auth: keys.auth ?? '' }, clears: 'userAgentData' in navigator } });
+  const device = await mail.call('addDevice', { in: { says, which, quiet: quiet && { ...quiet, zone: zone() }, name: deviceName(), endpoint, keys: { p256dh: keys.p256dh ?? '', auth: keys.auth ?? '' }, clears: 'userAgentData' in navigator, ...(before !== undefined && { before }) } });
   if (who && visit === mail.visit) { kept.set({ who: nameOf(who), endpoint, says, which, quiet }); mail.changed(); }
   return device;
 }
@@ -54,6 +54,8 @@ export async function takeAway(these: (threads: string[]) => boolean = () => tru
 export async function upkeep(): Promise<void> {
   const one = kept.get(), who = mail.session?.who;
   if (!one || !who || mail.phase !== 'in') return;
+  // It goes on when there is a mailbox again.
+  if (mail.me?.mailboxes.length === 0) return;
   // Somebody else is signed in here now, or notices are not allowed any more.
   if (one.who !== nameOf(who) || can() !== 'yes' || Notification.permission !== 'granted') {
     if (one.who === nameOf(who)) for (const device of (await mail.call('devices')).devices) if (device.here) await mail.call('dropDevice', { at: { id: device.id } });
@@ -61,7 +63,10 @@ export async function upkeep(): Promise<void> {
   }
   const { devices } = await mail.call('devices'), here = devices.find((it) => it.here), now = await mine();
   // The sign-in was another one, or the push service has given the browser another address.
-  if (one.again || now?.endpoint !== one.endpoint) return void await switchOn(one);
+  if (one.again || now?.endpoint !== one.endpoint) {
+    try { await switchOn(one, one.endpoint); } catch (error) { if (!(error instanceof Trouble) || error.code !== 'ended') throw error; await forget(); }
+    return;
+  }
   // It was ended on another device.
   if (!here) return forget();
   kept.set({ ...one, says: here.says, which: here.which, quiet: here.quiet });

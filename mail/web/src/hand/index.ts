@@ -17,14 +17,20 @@ function paint(): void { const { backgroundColor } = getComputedStyle(document.b
 // ── The number on the icon ──────────────────────────────────────
 type Icon = Navigator & { setAppBadge?: (n: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
 const icon = navigator as Icon, NEEDS = { where: 'inbox', group: 'needs' } as const;
-let shown: number | null = null, asked = 0;
+let shown: number | null = null, asked = 0, soon: ReturnType<typeof setTimeout> | undefined;
 async function number(): Promise<void> {
   if (!icon.setAppBadge || mail.phase === 'starting') return;
   let n = 0;
   if (mail.phase === 'in') {
     // The page counts what is on the screen. With one mailbox chosen that is not all of it.
     if (get().box === null) { const list = mail.book.list(NEEDS); if (!list.read) return; n = mail.book.total(NEEDS).count; }
-    else { if (!mail.line.up || Date.now() - asked < MINUTE / 2) return; asked = Date.now(); n = (await mail.call('threads', { in: { ...NEEDS, limit: 1 } })).total; }
+    else {
+      if (!mail.line.up) return;
+      // Not with every change, and in any case after the last one.
+      const rest = asked + MINUTE / 2 - Date.now();
+      if (rest > 0) { clearTimeout(soon); soon = setTimeout(() => quietly(number()), rest); return; }
+      asked = Date.now(); n = (await mail.call('threads', { in: { ...NEEDS, limit: 1 } })).total;
+    }
   }
   if (n === shown) return;
   shown = n;
@@ -38,7 +44,7 @@ let newer: string | null = null;
 /** Nobody looks, nothing is open that somebody would miss, and everything that was written or pressed is with the server. */
 function rests(): boolean {
   const s = get(), row = s.current ? mail.book.row(s.current) : undefined;
-  return document.visibilityState === 'hidden' && mail.phase === 'in' && mail.line.up && mail.atRisk() === 0 && mail.unsent() === 0 && s.writing === null && s.overlay === null && s.setup === null && s.search === null && s.asking === null && s.news === null && s.selected.size === 0
+  return document.visibilityState === 'hidden' && mail.phase === 'in' && mail.line.up && mail.atRisk() === 0 && mail.unsent() === 0 && mail.begun().size === 0 && s.toasts.length === 0 && s.writing === null && s.overlay === null && s.setup === null && s.search === null && s.asking === null && s.news === null && s.selected.size === 0
     && s.where === 'inbox' && s.box === null && s.label === null && !row?.unread;
 }
 /** The server has another page by now. It is loaded once, while nobody looks. Whatever comes of that, none that was here is loaded a second time by itself, also when two servers answer by turns. */
@@ -49,7 +55,16 @@ function renew(): void {
   if (current && (opened || !isPhone())) location.replace(`/t/${encodeURIComponent(current)}`); else location.reload();
 }
 /** The worker of a newer page takes its place as soon as it has all of its files. */
-const follow = (one: ServiceWorker | null) => one?.addEventListener('statechange', () => { if (one.state === 'activated') quietly(markOf(one).then((its) => { newer = its && its !== mark ? its : null; renew(); })); });
+function follow(one: ServiceWorker | null): void {
+  const ask = () => { if (one!.state === 'activated') quietly(markOf(one!).then((its) => { newer = its && its !== mark ? its : null; renew(); })); };
+  one?.addEventListener('statechange', ask);
+  if (one) ask();
+}
+/** Asks the server for a newer one. When none is on its way, the one that is here belongs to the page the server has now. It can have come before anybody here listened. */
+async function check(at: ServiceWorkerRegistration): Promise<void> { await at.update(); if (!at.installing && !at.waiting) follow(at.active); }
+
+/** Nobody is signed in here, also when the page has only just been opened: what stands in a notice is locked with the rest, and the icon has no number. */
+export function lock(): void { quietly(takeAway()); if (!kept.get()) quietly(forget()); quietly(number()); }
 
 /** Called once, when the first list stands. Never in a frame of Deft. */
 export function begin(): void {
@@ -69,15 +84,13 @@ export function begin(): void {
     if (mail.phase === phase) return;
     ({ phase } = mail);
     if (phase === 'in') idle(() => quietly(upkeep()));
-    // What stands in a notice is locked with the rest.
-    if (phase === 'signed-out') { quietly(takeAway()); if (!kept.get()) quietly(forget()); }
   });
   tidy();
   // Only a page that was built has a worker.
   if (!('serviceWorker' in navigator) || !/^[0-9a-f]{16}$/.test(mark)) return;
 
   let looked = Date.now();
-  const look = () => { if (Date.now() - looked < 10 * MINUTE) return; looked = Date.now(); quietly(worker().then((at) => at?.update())); };
+  const look = () => { if (Date.now() - looked < 10 * MINUTE) return; looked = Date.now(); quietly(worker().then((at) => at && check(at))); };
   let seen = Date.now();
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') { look(); renew(); return; }
@@ -89,6 +102,7 @@ export function begin(): void {
     follow(at.installing);
     at.addEventListener('updatefound', () => follow(at.installing));
     await navigator.serviceWorker.ready;
+    quietly(check(at));
     await upkeep();
   }));
 }
