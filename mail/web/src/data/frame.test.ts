@@ -1,4 +1,5 @@
 /** Email in a frame of Deft: who may speak, whose mail is shown, and how a sign-in out of another tab comes in. */
+import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Copy } from './copy.ts';
 import { PACE, startInFrame, type Around } from './framed.ts';
@@ -208,6 +209,8 @@ test('"out" ends it like a session that ran out: first the session is forgotten,
 test('the server ends the session after "out", also when it was never asked who this is: Deft, which takes the page away then, hears of the end after that', async () => {
   const own = await signIn(), { session } = kept()!;
   it.kill(own);
+  // Nothing of the mail is here, as right after a sign-in for the frame.
+  it.indexedDB = new IDBFactory();
   const wait = it.hold(/^GET \/api\/me/), { deft, mail } = open();
   await until(() => wait.held);
   deft.say({ is: 'deft', v: 1, say: 'out' });
@@ -227,7 +230,9 @@ test('signed out of Email by hand and in again: until the server answers the fra
   await isIn(mail);
   await mail.signOut();
   await until(() => mail.gate?.is === 'sign-in');
-  it.kill(await signIn());
+  const own = it.page(), { searchParams } = new URL(await own.mail.signIn());
+  await own.mail.finish(searchParams.get('code')!, searchParams.get('state')!);
+  it.kill(own);
   const wait = it.hold(/^GET \/api\/me/);
   mail.subscribe(() => { if (!mail.gate) phases.add(mail.phase); });
   deft.fire('storage');
@@ -267,6 +272,14 @@ test('a note that was being typed when "out" came is there again for the one who
   await next.mail.signOut();
   it.kill(next);
   expect([[...(await signIn()).mail.begun()], [...it.kept].filter(([key, value]) => /notes/.test(key) && value !== 'null')]).toEqual([[], []]);
+});
+
+test('"out" as the first word of Deft: it is asked no more, and that stays what the page says', async () => {
+  const { deft, mail } = open(around({ answers: null }));
+  deft.say({ is: 'deft', v: 1, say: 'out' });
+  await until(() => deft.said().includes('gone'));
+  await settle(100);
+  expect([deft.said().at(-1), mail.gate!.said!.text]).toEqual(['gone', 'You are signed out of Deft.']);
 });
 
 test('"out" leaves the sign-in of somebody else alone', async () => {
@@ -328,7 +341,8 @@ test('on another site than Deft it says that it needs its own window, and nothin
   deft.say(now());
   await settle();
   nothing(mail);
-  expect([deft.said(), asked() - before, mail.gate!.said!.text]).toEqual([['own'], 0, 'Email opens in its own window.']);
+  // It is said more than once: Deft may begin to listen late.
+  expect([[...new Set(deft.said())], deft.said().length > 1, asked() - before, mail.gate!.said!.text]).toEqual([['own'], true, 0, 'Email opens in its own window.']);
 });
 
 test('it has the colours of Deft, and knows when Deft shows it', async () => {

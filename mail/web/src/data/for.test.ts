@@ -160,11 +160,12 @@ test('somebody else is signed in: straight on to Deft. After a no, a reload, an 
 });
 
 test('once this person has signed in, the sign-in of somebody else that was kept here is over, also at the server. What they were just typing in another window is still theirs', async () => {
-  const theirs = await signedIn('tomas', false), { session } = kept()!, tab = load(MINE), alive = () => (it.server as unknown as { sessions: Map<string, unknown> }).sessions.has(session);
+  const theirs = await signedIn('tomas', false), { session } = kept()!;
+  it.server.turn('signInAs', 'ines');
+  const tab = load(MINE), alive = () => (it.server as unknown as { sessions: Map<string, unknown> }).sessions.has(session);
   theirs.mail.field(() => { write(theirs, { html: '<div>Typed just now.</div>' }); });
   await until(() => tab.went.length);
   expect([alive(), tab.others()]).toEqual([true, 0]);
-  it.server.turn('signInAs', 'ines');
   const next = back(tab);
   await isIn(next); await next.done;
   await until(() => !alive());
