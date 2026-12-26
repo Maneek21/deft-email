@@ -37,5 +37,10 @@ export const HABIT_STATES: State[] = [
   { name: 'h20-name-to-choose', go: (page) => ofBox(page, 'hello@') },
   { name: 'h21-name-of-the-mailbox', go: async (page) => { await ofBox(page, 'hello@'); await page.getByRole('radio', { name: 'Hello' }).check({ force: true }); await expect(page.getByText('they see “Hello”')).toBeVisible(); } },
   { name: 'h22-others-see', go: async (page) => { await fresh(page); await page.getByLabel('From').selectOption({ label: 'hello@saltmarsh.example' }); await expect(page.locator('.from-name')).toContainText('Others see Ines Marlow'); } },
+  { name: 'h24-day-too-early', go: async (page) => {
+    await words(page); await button(page, REMIND).click(); await page.locator('#pick-time').fill('2026-12-10T09:00'); await page.getByRole('dialog', { name: REMIND }).getByRole('button', { name: 'Remind me', exact: true }).click();
+    await button(page, 'Send later').click(); await page.locator('#pick-time').fill('2026-12-14T09:00'); await page.getByRole('dialog', { name: 'Send later' }).getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(button(page, 'Choose another day')).toBeVisible();
+  } },
   { name: 'h23-sent-by', go: async (page) => { await openRow(page, 'college'); await page.locator('.folded button').last().click(); await expect(page.getByText(/Sent by/).first()).toBeVisible(); } },
 ];
