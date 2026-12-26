@@ -50,6 +50,20 @@ describe('devices', () => {
     expect((await on(maya, service.browser(), { before: fresh.endpoint })).status).toBe(200);
   });
 
+  test('one that is ended while the server still looks at its new address stays ended', async () => {
+    const { maya } = await begin(), browser = service.browser(), { body } = await on(maya, browser), push = one.deps.config.push!, look = push.lookup!;
+    let go = () => {};
+    const asked = new Promise<void>((seen) => { push.lookup = async (host) => { seen(); await new Promise<void>((on) => { go = on; }); return look(host); }; });
+    try {
+      const back = on(maya, service.browser(), { before: browser.endpoint });
+      await asked;
+      expect((await maya.ask('dropDevice', { params: { id: body.id } })).status).toBe(200);
+      go();
+      expect((await back).body.error).toMatchObject({ code: 'ended' });
+    } finally { push.lookup = look; }
+    expect(await devices(maya)).toEqual([]);
+  });
+
   test('without a mailbox there is nothing to tell, and what is chosen counts for the next mail', async () => {
     await start();
     const maya = await one.signIn('u_maya'), browser = service.browser();

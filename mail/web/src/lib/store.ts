@@ -31,6 +31,8 @@ export type State = {
   rail: boolean; /** The menu with names, not only pictures. */ wide: boolean; dark: boolean;
   /** Settings, or connecting a mailbox. */
   setup: 'settings' | 'connect' | { reconnect: string; /** Opened from the settings, and goes back to them. */ from?: 'settings' } | null;
+  /** So many signatures in the settings were changed and are not saved. */
+  unsaved: number;
   /** Mail that came in above what is seen. */
   above: number; checking: boolean;
   /** Something the person must know, until they say so. */
@@ -46,7 +48,7 @@ const isDark = () => (look.theme === 'system' ? system.matches : look.theme === 
 
 let state: State = {
   where: 'inbox', box: null, label: null, current: null, opened: false, writing: null, alone: false, selected: new Set(), anchor: null, collapsed: look.collapsed,
-  search: null, found: null, overlay: null, toasts: [], asking: null, rail: look.rail, wide: look.wide, dark: isDark(), setup: null, above: 0, checking: false, news: null,
+  search: null, found: null, overlay: null, toasts: [], asking: null, rail: look.rail, wide: look.wide, dark: isDark(), setup: null, unsaved: 0, above: 0, checking: false, news: null,
 };
 const listeners = new Set<() => void>();
 export const get = () => state;

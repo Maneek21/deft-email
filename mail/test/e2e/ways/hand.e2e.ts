@@ -108,6 +108,57 @@ test('several new mails lead to the list of all mailboxes, and a window in which
   await other.close();
 });
 
+test('a signature that is being written stays when a notice is pressed, and a message leads to the mail', async ({ way }) => {
+  const told = await Told.in(way), { page } = way;
+  await page.reload();
+  await ready(page);
+  await switchOn(way);
+  await pick(way, 'What it says', 'Who and what about');
+  await pick(way, 'Which mail', 'All in the inbox');
+  await until(() => devices(way)[0]?.which === 'all');
+  const box = page.locator('.set-box').first(), words = box.getByRole('textbox', { name: 'Signature' });
+  await way.press(box.getByRole('button').first());
+  await words.focus();
+  await page.keyboard.type('Maya, until five');
+  const other = await page.context().newPage();
+  await other.bringToFront();
+  way.maya.box.deliver({ from: OSCAR, subject: 'One more proof', text: 'With the new blue.' });
+  await told.shows({ title: 'Oscar Lind', body: 'One more proof' });
+  expect(await told.press('Oscar Lind')).toBeNull();
+  await expect(way.toasts).toContainText('New mail is in the inbox.');
+  await expect(words).toContainText('Maya, until five');
+  await page.bringToFront();
+  await way.press(way.button('Open', way.toasts));
+  await expect(page.locator('.thread')).toHaveAttribute('aria-label', /One more proof/);
+  await other.close();
+});
+
+test('the last mailbox goes, its notice goes too, and when another one comes this device hears of its mail as before', async ({ way }) => {
+  const told = await Told.in(way), { page } = way;
+  await page.reload();
+  await ready(page);
+  await switchOn(way);
+  await pick(way, 'Which mail', 'All in the inbox');
+  await until(() => devices(way)[0]?.which === 'all');
+  await shut(way);
+  // The page is open, and nobody looks at it.
+  const other = await page.context().newPage();
+  await other.bringToFront();
+  way.maya.box.deliver({ from: BEA, subject: 'Before it goes' });
+  await told.shows({ title: 'New mail' });
+  for (const { id } of ((await way.caller.ask('me')).body as { mailboxes: { id: string }[] }).mailboxes) expect((await way.caller.ask('removeMailbox', { params: { id }, in: { sure: 'yes' } })).status).toBe(200);
+  await until(() => devices(way).length === 0, 'the device is still there');
+  await expect(page.getByRole('heading', { name: 'Bring in your mail' })).toBeVisible();
+  await told.shows();
+  await other.close();
+  const { box, id } = way.one.connect('u_maya', 'maya@papermill.example');
+  await way.one.live(id);
+  await until(() => devices(way)[0]?.which === 'all', 'the device did not come back');
+  await leave(way);
+  box.deliver({ from: OSCAR, subject: 'To the new address' });
+  await told.shows({ title: 'New mail' });
+});
+
 test('whoever looks at the page gets no notice, and reading a mail anywhere takes its notice away', async ({ way, browser }) => {
   const told = await Told.in(way);
   await way.caller.ask('settings', { in: { notify: 'all' } });
@@ -201,6 +252,10 @@ test('a sign-in that ran out and is made again brings it back as it was. One tha
   await way.page.keyboard.press('Enter');
   await until(() => devices(way)[0]?.quiet === JSON.stringify({ from: '23:30', to: '07:00', zone: 'Europe/Berlin' }), 'the hours were not kept');
   await expect.poll(() => way.page.evaluate(() => localStorage.getItem('deft-email:notices'))).toContain('23:30');
+  // As if she had chosen them in India and has come home since.
+  way.one.store.db.prepare('UPDATE push_devices SET quiet = ?').run(JSON.stringify({ from: '23:30', to: '07:00', zone: 'Asia/Kolkata' }));
+  await way.page.reload();
+  await until(() => devices(way)[0]?.quiet === JSON.stringify({ from: '23:30', to: '07:00', zone: 'Europe/Berlin' }), 'the hours go by the clock of the other place');
   way.one.store.db.prepare('UPDATE sessions SET until = 1').run();
   way.watch.quietly(/401$/);
   await way.page.reload();
@@ -215,6 +270,7 @@ test('a sign-in that ran out and is made again brings it back as it was. One tha
   await far.ask('dropDevice', { params: { id: all[0].id } });
   // What the caller of this test asks for at the end goes with the session that is good now.
   way.caller.session = far.session;
+  way.watch.quietly(/POST .*devices 409$/);
   await way.page.reload();
   await expect.poll(() => way.page.evaluate(() => localStorage.getItem('deft-email:notices')), { timeout: 15_000 }).toBeNull();
   expect([devices(way), told.browser.got]).toEqual([[], []]);
@@ -223,13 +279,12 @@ test('a sign-in that ran out and is made again brings it back as it was. One tha
   const { devices: now } = (await far.ask('devices')).body;
   await far.ask('dropDevice', { params: { id: now[0].id } });
   await way.page.evaluate((address) => { localStorage.setItem('test push address', address); }, told.service.browser().endpoint);
-  way.watch.quietly(/POST .*devices 409$/);
   await way.page.reload();
   await expect.poll(() => way.page.evaluate(() => [localStorage.getItem('deft-email:notices'), localStorage.getItem('test push')]), { timeout: 15_000 }).toEqual([null, null]);
   expect(devices(way)).toEqual([]);
 });
 
-test('a page that opens when the sign-in is over takes away what still stands on the screen of the device, and the number on the icon', async ({ way }) => {
+test('a page that opens when the sign-in is over takes away what still stands on the screen of the device, and the number on the icon. The choice comes back with the person', async ({ way }) => {
   await way.page.context().addInitScript(() => { Object.assign(navigator, { setAppBadge: async (n: number) => { localStorage.setItem('test badge', String(n)); }, clearAppBadge: async () => { localStorage.setItem('test badge', 'none'); } }); });
   const told = await Told.in(way);
   await way.page.reload();
@@ -241,8 +296,9 @@ test('a page that opens when the sign-in is over takes away what still stands on
   await leave(way);
   way.maya.box.deliver({ from: BEA, subject: 'Between us', messageId: 'between@made-up.example' });
   await told.shows({ title: 'Bea Oduya', body: 'Between us' });
+  // Nobody was here for longer than a sign-in lasts, and the browser knows that by itself.
   way.one.store.db.prepare('UPDATE sessions SET until = 1').run();
-  way.watch.quietly(/401$/);
+  await way.page.evaluate(() => { const key = 'deft-email:session'; localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), until: 1 })); });
   await way.page.goto(way.url);
   await expect(way.button('Sign in with Deft')).toBeVisible();
   await told.shows();
@@ -250,6 +306,7 @@ test('a page that opens when the sign-in is over takes away what still stands on
   await way.press(way.button('Sign in with Deft'));
   await way.allow();
   await expect(way.row('Between us')).toBeVisible();
+  await until(() => devices(way)[0]?.which === 'all', 'the choice did not come back');
   way.caller.session = (await way.one.signIn('u_maya', way.one.page())).session;
 });
 
