@@ -169,6 +169,30 @@ test('a reply that is begun and not saved stays as it is, and the text goes in w
   expect(await of(page)).toHaveLength(1);
 });
 
+test('what was agreed can go into a reply that is begun, and begins one where there is none', async ({ page }) => {
+  await open(page, 'defty');
+  await reply(page, 'home');
+  await page.keyboard.type('Dear Amara, this is what we have: ');
+  await saved(page);
+  if (isPhone(page)) await uncover(page);
+  await page.getByRole('button', { name: 'Ask Defty' }).click();
+  await button(page, 'What was agreed?').click();
+  // Nothing goes there by itself.
+  await expect(panel(page)).toContainText('They agreed on Thursday at 10.');
+  if (!isPhone(page)) await expect(editor(page)).toHaveText('Dear Amara, this is what we have:');
+  await button(page, 'Put it into my reply').click();
+  await expect(panel(page)).toHaveCount(0);
+  await expect(editor(page)).toHaveText(/^Dear Amara, this is what we have:\s*They agreed on Thursday at 10\. The price is still open\.$/);
+  await saved(page);
+  expect(await of(page)).toHaveLength(1);
+  if (isPhone(page)) { await uncover(page); await page.getByRole('button', { name: 'Back to the list' }).click(); }
+  await ask(page, 'lead');
+  await field(page).fill('When do they meet?');
+  await button(page, 'Ask').click();
+  await button(page, 'Put it into my reply').click();
+  await expect(editor(page)).toHaveText('They agreed on Thursday at 10. The price is still open.');
+});
+
 test('a reply that is begun while Defty writes stays, and the draft of Defty goes', async ({ page }) => {
   await open(page, 'defty');
   await say(page, { hold: true });
@@ -350,6 +374,9 @@ test('who may only read a mailbox asks what was agreed, and is offered no reply'
   await ask(page);
   await expect(button(page, 'What was agreed?')).toBeEnabled();
   await expect(button(page, 'Draft a reply')).toHaveCount(0);
+  await button(page, 'What was agreed?').click();
+  await expect(panel(page)).toContainText('Check it in the mail.');
+  await expect(button(page, 'Put it into my reply')).toHaveCount(0);
 });
 
 test('D opens it, Escape closes it, and Tab and Enter ask', async ({ page }) => {
