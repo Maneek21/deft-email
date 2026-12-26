@@ -53,7 +53,7 @@ export const screens = (browser: Browser, name: string, title: string, touch: bo
       await page.emulateMedia({ colorScheme: 'dark' });
       await see('the page turns dark by itself', () => expect(page.locator('html')).toHaveClass('dark'));
       await see('in the dark the words of the open mail can still be read', () => expect.poll(() => contrast(page), { timeout: 5000 }).toBeGreaterThan(4.5));
-    }, `${on}-turned-dark`);
+    }, touch ? undefined : 'desk-turned-dark');
     for (const one of [...pages, page]) await one.context().close();
   } finally { await it.close(); }
 });

@@ -22,14 +22,16 @@ export function join({ from, to, parts, speed, commit, client }: { from: string;
   rmSync(to, { recursive: true, force: true });
   for (const one of ['videos', 'sheets']) mkdirSync(path(to, one), { recursive: true });
   const all: Summary = { commit, client, node: '', browser: '', passed: 0, failed: 0, films: [], speed: speedOf(speed), checks: [], pictures: [] };
+  const made = new Map(parts.flatMap((part) => { const file = path(from, part, 'part.json'); return existsSync(file) ? [[part, JSON.parse(readFileSync(file, 'utf8')) as PartFile] as const] : []; }));
+  /** 01, 02 and on, and 001 when there are a hundred. */
+  const digits = Math.max(2, String([...made.values()].reduce((sum, one) => sum + one.pictures.length, 0)).length);
   for (const part of parts) {
-    const file = path(from, part, 'part.json');
-    if (!existsSync(file)) { all.checks.push({ part, step: 'The whole part', check: 'it was made', ok: false, error: 'It left nothing. Look at the log of its job.' }); continue; }
-    const one = JSON.parse(readFileSync(file, 'utf8')) as PartFile;
+    const one = made.get(part);
+    if (!one) { all.checks.push({ part, step: 'The whole part', check: 'it was made', ok: false, error: 'It left nothing. Look at the log of its job.' }); continue; }
     Object.assign(all, { node: one.node, browser: one.browser });
     for (const { step, says, ok, error } of one.checks) all.checks.push({ part, step, check: says, ok, ...(error === undefined ? {} : { error }) });
     for (const { file: name, step, shows } of one.pictures) {
-      const next = `${String(all.pictures.length + 1).padStart(2, '0')}-${name.replace(/^\d+-/, '')}`;
+      const next = `${String(all.pictures.length + 1).padStart(digits, '0')}-${name.replace(/^\d+-/, '')}`;
       copyFileSync(path(from, part, 'pictures', name), path(to, next));
       all.pictures.push({ file: next, part, step, shows });
     }

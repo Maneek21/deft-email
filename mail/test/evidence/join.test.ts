@@ -28,6 +28,12 @@ test('the pictures of all parts are numbered in the order of the story, and each
   expect(all).toMatchObject({ commit: 'c0ffee', client: 'beef', node: 'v22', browser: 'Chromium 1', failed: 0, films: [{ file: 'videos/1-first.webm', sheet: 'sheets/1-first.png', seconds: 61.5, megabytes: 2 }] });
   expect(JSON.parse(readFileSync(path(to, 'summary.json'), 'utf8'))).toEqual(all);
 });
+test('a hundred pictures still lie in their order', () => {
+  part('1-first', { pictures: Array.from({ length: 100 }, (_, i) => ({ file: `${String(i + 1).padStart(2, '0')}-p.png`, step: 'A step', shows: ['it is so'] })) });
+  const all = run(['1-first']).pictures.map((one) => one.file);
+  expect([all[0], all[99]]).toEqual(['001-p.png', '100-p.png']);
+  expect(all).toEqual([...all].sort());
+});
 test('one check that fails counts, and stands in front', () => {
   part('1-first', { checks: [{ step: 'A step', says: 'it is so', ok: true }, { step: 'Another', says: 'it is dark', ok: false, error: 'it is light' }] });
   const all = run(['1-first']);
