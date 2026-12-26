@@ -111,7 +111,7 @@ What a part gives to the others. Call these, do not write them again.
 
 ### `push`
 
-- **Whoever adds a way for mail to come in calls `arrived` for it**, with the same conditions as `sync/changes.ts`: new, unread, in the inbox, from somebody else, of the last day. Nothing else makes a notice.
+- **Whoever adds a way for mail to come in calls `arrived` for it**, with the same conditions as `sync/changes.ts`: new, unread, in the inbox, from somebody else who is not blocked, of the last day, and with its head. Nothing else makes a notice.
 - A device belongs to one person and to the sign-in it was switched on with (`sessions.root`). `sweep` throws its address away with either, and when no mailbox is left that the person may read. It listens to `session-ended`, `stopped` and `mailbox-gone`, and looks again after every event.
 - Nobody uses a session by being told something, so background work asks `auth.alive` and `auth.check`, never `auth.still`: that one makes a session last longer.
 - `going` stands in the row before anything leaves. What became of it nobody knows after a stop or a lost answer, and then it is not said again.
