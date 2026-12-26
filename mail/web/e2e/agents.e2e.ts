@@ -89,8 +89,9 @@ test('while the key is made the window stays, and a key that nobody can see any 
   await page.clock.runFor(4000);
   await expect(page.getByRole('dialog', { name: 'The key of Claude Code' })).toBeVisible();
   await put(page, { slow: 0 });
+  await page.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => {} } }); });
   await button(page, 'Copy: Command').click();
-  await page.keyboard.press('Control+C');
+  await expect(page.getByRole('status').filter({ hasText: 'Copied' })).toBeVisible();
   await button(page, 'Done').click();
   // The page goes somewhere else in that moment, as when a notice was pressed.
   await button(page, 'Add an agent').click();
