@@ -89,11 +89,15 @@ export async function town(browser: Browser, page: string, look: Parameters<Brow
   };
 }
 
-/** Now and then Playwright does not hear from Firefox that a page has come, while all of it stands there. So it is asked for once more. */
+/** Now and then Playwright does not hear from Firefox that a page has come, while all of it stands there. Some addresses work only once, so it is asked for again only when it is truly not there. */
 export async function visit(page: Page, url: string): Promise<void> {
-  const load = page.goto(url).then(() => true, (error: Error) => { if (!/interrupted by another navigation/.test(error.message)) throw error; return false; });
-  if (page.context().browser()?.browserType().name() !== 'firefox') { await load; return; }
-  if (!await Promise.race([load, new Promise<false>((go) => { setTimeout(go, 5000, false); })])) await page.goto(url);
+  const go = () => page.goto(url).then(() => true, (error: Error) => { if (!/interrupted by another navigation/.test(error.message)) throw error; return false; });
+  if (page.context().browser()?.browserType().name() !== 'firefox') { await go(); return; }
+  await page.evaluate(() => { (window as unknown as { before: boolean }).before = true; });
+  const load = go();
+  load.catch(() => {});
+  if (await Promise.race([load, new Promise<false>((done) => { setTimeout(done, 5000, false); })])) return;
+  if (await page.evaluate(() => (window as unknown as { before?: boolean }).before === true)) await page.goto(url);
 }
 /** Email in the frame inside of the frame. */
 export const inside = (page: Page): FrameLocator => page.frameLocator('iframe[title="Email"]').frameLocator('iframe[title="Email"]');

@@ -291,9 +291,9 @@ test('it has the colours of Deft, also where the person chose others for its own
   await deft(page, 'Light');
   await expect(email.locator('html')).toHaveClass('light');
   const own = await context.newPage();
-  await own.emulateMedia({ colorScheme: 'dark' });
   await visit(own, EMAIL);
   await expect(row(own, SUBJECT)).toBeVisible();
+  await own.emulateMedia({ colorScheme: 'dark' });
   await expect(own.locator('html')).toHaveClass('dark');
   await expect(email.locator('html')).toHaveClass('light');
 });
