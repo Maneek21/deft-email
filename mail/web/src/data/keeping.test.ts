@@ -404,6 +404,93 @@ test('words of a closed tab that the store still refuses: thrown away they do no
   await open();
   expect(texts(one)).toEqual([]);
 });
+test('a disk that is full between throwing away and undoing: the draft is there again, and goes in as soon as there is room', async () => {
+  const one = await it.open();
+  await it.offline();
+  const id = write(one, { html: '<div>Only here</div>' });
+  await settle();
+  const back = one.mail.drafts.drop(id, 60_000), lies = async () => (await it.store(one)).writing.filter((x) => x.id === id).map((x) => [x.body.html, x.thrown !== undefined]);
+  await until(async () => (await lies())[0]?.[1] === true);
+  const room = full('writing');
+  expect(back()).toBe(true);
+  await until(() => one.mail.atRisk() === 1);
+  await settle();
+  expect([texts(one), await lies()]).toEqual([['Only here'], []]);
+  one.mail.leaveWords();
+  expect(it.kept.get(WORDS)).toContain('Only here');
+  room();
+  await until(() => one.mail.atRisk() === 0);
+  expect([texts(one), await lies()]).toEqual([['Only here'], [['<div>Only here</div>', false]]]);
+});
+test('a saved draft that was thrown away and undone while the disk was full is not thrown away by the next page', async () => {
+  const one = await it.open(), id = write(one, { html: '<div>Saved long ago</div>' });
+  await until(() => one.mail.drafts.state(id) === 'saved');
+  await settle();
+  const draft = plans()[0]!.id, back = one.mail.drafts.drop(draft, 100);
+  await until(async () => (await it.store(one)).writing.some((x) => x.id === draft && x.thrown !== undefined));
+  full('writing');
+  expect(back()).toBe(true);
+  await settle();
+  one.mail.leaveWords();
+  it.kill(one);
+  const two = await it.open();
+  await settle(150);
+  expect([plans().map((x) => x.id), texts(two)]).toEqual([[draft], ['Saved long ago']]);
+});
+test('undone while the disk was full, with a second page that was opened in the time to undo: that one does not throw it away either', async () => {
+  const one = await it.open(), id = write(one);
+  await until(() => one.mail.drafts.state(id) === 'saved');
+  await settle();
+  const draft = plans()[0]!.id, back = one.mail.drafts.drop(draft, 400);
+  await until(async () => (await it.store(one)).writing.some((x) => x.id === draft && x.thrown !== undefined));
+  const two = await it.open();
+  expect([two.mail.drafts.thrown.has(draft), texts(two)]).toEqual([true, []]);
+  full('writing');
+  expect(back()).toBe(true);
+  await until(() => !two.mail.drafts.thrown.has(draft));
+  await settle();
+  expect([plans().map((x) => x.id), texts(one)]).toEqual([[draft], ['Here it is.']]);
+});
+test('thrown away during its first save and undone after the answer: it lies in the store once, under the name of the server', async () => {
+  const one = await it.open(), real = it.server.fetch;
+  let held = false, go = () => {};
+  const line = new Promise<void>((done) => { go = done; });
+  it.server.fetch = async (url, init) => { if (init?.method === 'POST' && String(url).endsWith('/drafts')) { held = true; await line; } return real(url, init); };
+  const id = write(one);
+  await until(() => held);
+  const back = one.mail.drafts.drop(id, 60_000);
+  go();
+  await until(() => one.mail.drafts.thrown.get(id)?.one.draft);
+  expect(back()).toBe(true);
+  await settle();
+  const [draft] = plans();
+  expect((await it.store(one)).writing.filter((x) => x.body.subject === 'Plan').map((x) => [x.id, x.thrown])).toEqual([[draft!.id, undefined]]);
+  // The next page does not throw it away either.
+  it.kill(one);
+  const two = await it.open();
+  await settle();
+  expect([plans().length, texts(two)]).toEqual([1, ['Here it is.']]);
+  two.mail.drafts.drop(draft!.id);
+  await until(() => plans().length === 0);
+});
+test.each(['deleted', 'sent'])('typed without a line, the page loaded anew, and the draft was %s on the phone meanwhile: the words are there as a draft of their own', async (how) => {
+  let one = await it.open();
+  const id = write(one);
+  await until(() => one.mail.drafts.state(id) === 'saved');
+  await settle();
+  const draft = plans()[0]!.id, { revision } = plans()[0]!;
+  await it.offline();
+  one.mail.drafts.write(draft, { html: '<div>Typed on the train</div>' });
+  one = await it.reload(one);
+  expect(texts(one)).toEqual(['Typed on the train']);
+  it.server.turn('offline', false);
+  const headers = { authorization: 'Bearer stand-in', 'x-email-server': '1' };
+  const { ok } = await it.server.fetch(`/api/drafts/${draft}${how === 'sent' ? '/send' : ''}`, how === 'sent' ? { method: 'POST', headers, body: JSON.stringify({ revision, key: crypto.randomUUID() }) } : { method: 'DELETE', headers });
+  expect(ok).toBe(true);
+  await until(() => plans().some((x) => x.html === '<div>Typed on the train</div>'));
+  await settle();
+  expect([texts(one), plans().length, plans()[0]!.id === draft]).toEqual([['Typed on the train'], 1, false]);
+});
 test('a disk that is full in the middle of a word: the letters that waited for room do not go over the later ones', async () => {
   const one = await it.open();
   await it.offline();
@@ -468,9 +555,10 @@ test('another tab writes in the same draft before the store takes the words of a
   await settle();
   expect([texts(two), (await it.store(two)).writing.map((x) => x.body.html!.replace(/<[^>]+>/g, '')).filter((x) => both.includes(x)).sort()]).toEqual([both, both]);
   await it.offline(false);
-  await until(() => plans().length === 2);
+  const lie = () => plans().map((x) => x.html.replace(/<[^>]+>/g, '')).sort();
+  await until(() => both.every((x) => lie().includes(x)));
   await settle();
-  expect(plans().map((x) => x.html.replace(/<[^>]+>/g, '')).sort()).toEqual(both);
+  expect(lie()).toEqual(both);
 });
 test('words of a closed tab do not go over what was saved in the same draft since: they are the other version', async () => {
   const one = await it.open(), two = await it.open(), id = write(one);

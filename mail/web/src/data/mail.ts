@@ -159,7 +159,7 @@ export class Mail {
       forget: (id, mark) => { void this.copy?.dropWriting(id, mark); this.uploads.forget(id); },
       hear: async (draft) => await this.copy?.hearWriting(draft, this.me?.server ?? '') ?? null,
       throw: async (one, until) => { await this.copy?.throwWriting(one, until); }, bring: async (one) => { await this.copy?.bringWriting(one); },
-      end: async (id, draft) => await this.copy?.endWriting(id, draft) ?? null, look: () => void this.catchUp(), rest: (id, on) => this.uploads.rest(id, on),
+      end: async (id, draft, other) => await this.copy?.endWriting(id, draft, other) ?? null, look: () => void this.catchUp(), rest: (id, on) => this.uploads.rest(id, on),
       renamed: (from, to) => { this.uploads.move(from, to); this.waiting = this.waiting.map((one) => (one.what.is === 'send' && one.what.draft === from ? { ...one, what: { ...one.what, draft: to } } : one)); const n = this.counted.get(from); if (n !== undefined) { this.counted.delete(from); this.counted.set(to, n); } },
       parted: (from, to) => {
         this.uploads.move(from, to, true);
