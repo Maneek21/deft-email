@@ -78,7 +78,7 @@ const seen = new WeakMap<object, { all: Map<string, Seen>; letters: number }>();
  * The words that a person sees of this HTML, and what is left out of them. They are remembered, also for a whole mail: a list and a search ask for many at once, and an assistant can read the same thread again and again, while everybody else waits for the one place where mail is looked through.
  * `quick`: not all of it is needed. What was looked through whole serves for that too, and not the other way round.
  */
-function look({ store }: Pick<Deps, 'store'>, html: string, quick = false): Promise<SeenWords> {
+export function look({ store }: Pick<Deps, 'store'>, html: string, quick = false): Promise<SeenWords> {
   if (!html) return Promise.resolve({ text: '', left: [] });
   const here = seen.get(store) ?? { all: new Map<string, Seen>(), letters: 0 }, { all } = here, whole = createHash('sha256').update(html).digest('base64url'), key = quick ? `${whole} quick` : whole;
   seen.set(store, here);

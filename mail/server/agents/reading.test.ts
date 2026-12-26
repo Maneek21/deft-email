@@ -54,6 +54,17 @@ describe('mail that comes between two parts of a long thread', () => {
     const next = await agent.must('read_thread', { thread });
     expect(next.mails_newest_first.map((it: any) => [it.from_the_mail.text.slice(0, 10), it.new])).toEqual([['In between', true], ['xxxxxxxxxx', false]]);
   });
+  test('keeps its thread in its group, until the assistant has read it. An answer of the person does not', async () => {
+    box.deliver({ from: ANA, subject: 'Short', text: 'x' });
+    await one.live(mailbox);
+    const thread = threadOf('Short'), [root] = box.mails(), { version } = await agent.must('read_thread', { thread }), group = async (version: number) => (await agent.must('file_threads', { threads: [{ thread, version }], do: 'group', group: 'rest' })).threads[0], row = () => one.store.mail(mailbox).row(thread)!;
+    await comes({ subject: 'Re: Short', text: 'Please call me today?', answers: [root!.messageId!] }, 2, thread);
+    const before = row().group;
+    expect(await group(version)).toEqual({ thread, done: false, why_not: 'New mail has come in this thread since. Look at it first, then choose the group.' });
+    expect([row().group, one.store.db.prepare('SELECT count(*) FROM groups').pluck().get()]).toEqual([before, 0]);
+    expect(await group((await agent.must('read_thread', { thread })).version)).toMatchObject({ done: true });
+    expect(row().group).toBe('rest');
+  });
   test('a part that is read late takes back nothing that was read whole since', async () => {
     box.deliver({ from: ANA, subject: 'Long', text: 'x'.repeat(ROOM + 100) });
     await one.live(mailbox);
@@ -91,6 +102,24 @@ describe('heavy mail', () => {
     const go = setInterval(() => line.waits.forEach((it) => it.go()), 5);
     onTestFinished(() => clearInterval(go));
     await Promise.all(greedy);
+  });
+  test('saved replies are looked through one after the other, and in the same line as what else this key reads', async () => {
+    box.deliver({ from: ANA, subject: 'Heavy', text: 'words' });
+    await one.live(mailbox);
+    for (let i = 0; i < 5; i++) expect((await maya.ask('newReply', { in: { key: uuid(), name: `Reply ${i}`, mailbox: null, html: `<div>reply ${i}</div>` } })).status).toBe(200);
+    const line = heavy(), other = new Assistant(one.running.url, one.agent('u_maya', ['read'], [mailbox]).key), all = agent.must('saved_replies');
+    await until(() => line.waits.length === 1, 'nothing is looked at');
+    const after = agent.must('list_threads');
+    const quick = other.must('read_thread', { thread: threadOf('Heavy') });
+    await until(() => line.waits.length === 2, 'the other one is not looked at');
+    await new Promise((go) => setTimeout(go, 100));
+    expect(line.waits.map((it) => /reply \d/.test(it.html))).toEqual([true, false]);
+    line.waits[1]!.go();
+    await quick;
+    const go = setInterval(() => line.waits.forEach((it) => it.go()), 5);
+    onTestFinished(() => clearInterval(go));
+    expect((await all).replies.map((it: any) => it.text)).toEqual(Array.from({ length: 5 }, (_, i) => `reply ${i}`));
+    await after;
   });
   test('a mail that was looked through is not looked through again, and one that takes too long is left alone for a while', async () => {
     box.deliver({ from: ANA, subject: 'Once', html: '<p>Read me</p>' }); box.deliver({ from: ANA, subject: 'Never', html: '<p>This never ends</p>' });

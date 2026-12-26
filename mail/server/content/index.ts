@@ -9,7 +9,7 @@
  * - sync and threads: `readOptionsFor` (into the store), `messageFor`, `wholeMessage`, `whyMissing` (out of it).
  * - send: `messageIdFor`, `needsUtf8`, `subjectFor`, `quoteBlock`, `checkFile`, `rawOf`, `toAnswer`, `filePart`, `filesToPassOn` with `ORIGINAL`; for lists `pressOut`; for invitations `inviteAnswer`; `plainDraft` for both.
  * - replies: `cleanReplyApart`.
- * - agents: `seenWordsApart`, `withoutSigns`.
+ * - agents: `seenWordsApart`, `plainWordsApart`, `withoutSigns`.
  * - the page of one message: `shared/message-page.ts`. It needs nothing of the server.
  */
 import type { SignedThing } from '../auth/index.ts';
@@ -22,7 +22,7 @@ import { downloadHeaders, SHOWN } from './files.ts';
 import { Pictures, Refused } from './outside.ts';
 import { rawOf, wholeMessage } from './serve.ts';
 
-export { buildMailApart, cleanReplyApart, mailInviteApart, mailWayOutApart, originalFilesApart, readFileApart, readForQuoteApart, readForStoreApart, readMailApart, readWholeApart, seenWordsApart } from './apart.ts';
+export { buildMailApart, cleanReplyApart, mailInviteApart, mailWayOutApart, originalFilesApart, readFileApart, readForQuoteApart, readForStoreApart, readMailApart, plainWordsApart, readWholeApart, seenWordsApart } from './apart.ts';
 export { CannotBuild, messageIdFor, needsUtf8, plainDraft, quoteBlock, referencesFor, type BuiltMail, type FileBytes, type MailToBuild } from './build.ts';
 export { checkFile, downloadHeaders, realType, safeName, SHOWN, typeOf, type FileCheck } from './files.ts';
 export { inviteAnswer, readInvite, type Answer, type ReadInvite } from './invite.ts';
