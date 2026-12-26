@@ -2,12 +2,14 @@
  * Puts a backup in place of the workspace file. The server must be stopped: the lock makes sure of that.
  * A backup is a picture of an earlier moment, and nobody knows what went out after it. So nothing that was waiting goes out by itself, nobody stays signed in, and every page must begin again.
  *   npm run restore -- <file>
+ * Without a file it takes the newest one in DEFT_EMAIL_BACKUPS.
  */
 import { existsSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CannotStart, readConfig, type Config } from '../config.ts';
 import { masterKey, vault, type Vault } from './cipher.ts';
+import { timeOf } from './backup.ts';
 import { COPY } from './copy.ts';
 import { openFile, Unreadable, type Db } from './file.ts';
 import { migrations as auth } from '../auth/faces.ts';
@@ -134,8 +136,9 @@ export function restore(config: Pick<Config, 'data' | 'key' | 'keyFile'>, file: 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const say = (line: string) => console.log(line);
   try {
-    if (!process.argv[2]) throw new CannotStart('Say which backup: npm run restore -- <file>');
-    restore(readConfig(process.env), process.argv[2], say);
+    const config = readConfig(process.env), { backups } = config, newest = backups && existsSync(backups) ? readdirSync(backups).filter((name) => timeOf(name) !== null).sort().at(-1) : undefined, file = process.argv[2] ?? (newest && join(backups!, newest));
+    if (!file) throw new CannotStart(`${backups ? `There is no backup in ${backups}. ` : ''}Say which backup: npm run restore -- <file>`);
+    restore(config, file, say);
   } catch (error) {
     console.error(error instanceof CannotStart ? error.message : error);
     process.exitCode = 1;

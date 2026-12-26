@@ -394,6 +394,12 @@ describe('restore', () => {
     expect((await run(process.execPath, [script, newest()], { env })).stdout).toContain('Start the server now.');
     const wrong = await run(process.execPath, [script], { env }).catch((error: { code: number; stderr: string }) => error) as { code: number; stderr: string };
     expect([wrong.code, wrong.stderr.trim()]).toEqual([1, 'Say which backup: npm run restore -- <file>']);
+    // With the folder set it takes the newest one there, and nothing that is no backup.
+    const { backups } = one!.config, last = newest();
+    writeFileSync(join(backups!, 'z-something-else.txt'), '');
+    expect((await run(process.execPath, [script], { env: { ...env, DEFT_EMAIL_BACKUPS: backups! } })).stdout).toContain(`Restored from ${last}.`);
+    const empty = await run(process.execPath, [script], { env: { ...env, DEFT_EMAIL_BACKUPS: data } }).catch((error: { code: number; stderr: string }) => error) as { code: number; stderr: string };
+    expect([empty.code, empty.stderr.trim()]).toEqual([1, `There is no backup in ${data}. Say which backup: npm run restore -- <file>`]);
     await begin();
   });
 });

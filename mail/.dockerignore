@@ -1,0 +1,9 @@
+**/node_modules
+dist
+test-results
+playwright-report
+.dev
+.env
+.env.*
+**/*.test.ts
+**/*.e2e.ts
