@@ -197,20 +197,20 @@ docker compose up -d --wait
 
 *`sudo ls /mnt/disk/email` shows a file whose name begins with `email-`.*
 
-**Bring it back.** The second command takes the newest backup.
+**Bring it back.** The second command takes the newest backup, and Email starts only when that has worked.
 
 ```sh
-docker compose stop
-docker compose run --rm email node dist/server/store/restore.js
+docker compose stop &&
+docker compose run --rm email node dist/server/store/restore.js &&
 docker compose up -d --wait
 ```
 
-*The second command says `Restored from` and the name of the backup.* Everybody signs in again, and their mail is fetched anew. Mail that was waiting is not sent by itself, because it may have gone out already: each person decides. For another backup than the newest, write its name behind `restore.js`, for example `/backups/email-2026-01-31T10-00-00-000Z.backup`.
+*It says `Restored from` and the name of the backup.* When it says anything else, put that right first. Email that is started before that begins anew, without your data. Everybody signs in again, and their mail is fetched anew. Mail that was waiting is not sent by itself, because it may have gone out already: each person decides. For another backup than the newest, write its name behind `restore.js`, for example `/backups/email-2026-01-31T10-00-00-000Z.backup`.
 
 **On a new server** do steps 1 to 4 from above first, connect the disk, and name its folder in `.env`. Then give Email the key that you copied, before you bring the backup back as above. The first command takes a few minutes. After the second one paste the key, press Enter, and then Ctrl and D together:
 
 ```sh
-docker compose build
+docker compose build &&
 docker compose run --rm -T email sh -c 'umask 077; cat > /key/new && test -s /key/new && mv /key/new /key/master.key'
 ```
 

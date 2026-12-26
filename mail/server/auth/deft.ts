@@ -61,16 +61,18 @@ export function createDeft(config: Config, now: () => number) {
     try { return found ?? await (looking ??= findDeft(config).then((one) => { if (one.known || !onThisMachine(config.deft.url)) found = one; return one; }).finally(() => { looking = null; })); }
     catch (error) {
       if (!(error instanceof Nowhere)) throw error;
-      // A proxy can have no answer to this one question and pass on all others. Then what was set counts, until the next question.
-      if (error.busy && !onThisMachine(config.deft.url)) return asSet(config);
+      // A proxy can have no answer to this one question and pass on all others. Then what was set counts, until the next question. Only of a Deft on this computer nobody may have said where its API is.
+      if (error.busy && (config.deft.api !== config.deft.url || !onThisMachine(config.deft.url))) return asSet(config);
       throw error.wrong ? new WrongAddress() : new DeftAway(false);
     }
   };
   /** The name Deft has for its tools. It stands in every sign-in. */
   const resource = async () => `${(await where()).goesBy}${TOOLS_AT}`;
 
-  const ask = async (path: string, init: RequestInit, waitMs = 15_000): Promise<{ status: number; body: Record<string, unknown> }> => {
+  /** `last`: may still say no, right before the question leaves. */
+  const ask = async (path: string, init: RequestInit, waitMs = 15_000, last?: () => void): Promise<{ status: number; body: Record<string, unknown> }> => {
     const base = await where().then(({ api }) => wayTo(config, api)).catch((error: unknown) => { throw error instanceof Refusal ? error : error instanceof Nowhere ? new WrongAddress() : new DeftAway(false); });
+    last?.();
     let answer: Response;
     try { answer = await fetch(`${base}${path}`, { ...init, redirect: 'error', signal: AbortSignal.timeout(waitMs) }); }
     catch (error) {
@@ -133,9 +135,9 @@ export function createDeft(config: Config, now: () => number) {
       if (body.ok !== true || body.principal_kind !== 'human' || typeof body.org_id !== 'string' || typeof body.user_id !== 'string') throw new DeftSaysNo(403, 'not-a-person', '');
       return { workspace: body.org_id, person: body.user_id };
     },
-    async call(access: string, tool: Tool, args: Record<string, unknown>): Promise<unknown> {
+    async call(access: string, tool: Tool, args: Record<string, unknown>, last?: () => void): Promise<unknown> {
       if (!Object.hasOwn(TOOLS, tool)) throw new Error('this tool is not on the list');
-      const { status, body } = await ask(`${TOOLS_AT}/tools/call`, json({ name: tool, arguments: args }, access));
+      const { status, body } = await ask(`${TOOLS_AT}/tools/call`, json({ name: tool, arguments: args }, access), undefined, last);
       if (status !== 200) throw no(status, body);
       const text = (body.content as { text?: string }[] | undefined)?.[0]?.text ?? '';
       if (body.isError) {
@@ -147,10 +149,10 @@ export function createDeft(config: Config, now: () => number) {
       try { return JSON.parse(text); } catch { throw new DeftAway(true); }
     },
     /** The bytes of a file, to the address `drive_upload_prepare` gave. Only an address of this Deft is taken. */
-    async upload(prepared: { upload_url: string; headers: Record<string, string> }, bytes: Uint8Array<ArrayBuffer>): Promise<void> {
+    async upload(prepared: { upload_url: string; headers: Record<string, string> }, bytes: Uint8Array<ArrayBuffer>, last?: () => void): Promise<void> {
       const { goesBy } = await where();
       if (!prepared.upload_url.startsWith(`${goesBy}/api/mcp-drive-upload/`)) throw new Error('the address for the file is not one of this Deft');
-      const { status, body } = await ask(prepared.upload_url.slice(goesBy.length), { method: 'PUT', headers: { 'X-Deft-Upload-Token': prepared.headers['X-Deft-Upload-Token'] ?? '', 'Content-Type': prepared.headers['Content-Type'] ?? 'application/octet-stream' }, body: bytes }, 120_000);
+      const { status, body } = await ask(prepared.upload_url.slice(goesBy.length), { method: 'PUT', headers: { 'X-Deft-Upload-Token': prepared.headers['X-Deft-Upload-Token'] ?? '', 'Content-Type': prepared.headers['Content-Type'] ?? 'application/octet-stream' }, body: bytes }, 120_000, last);
       if (status !== 200) throw new DeftSaysNo(status, String(body.code ?? 'upload'), String(body.error ?? ''));
     },
   };
