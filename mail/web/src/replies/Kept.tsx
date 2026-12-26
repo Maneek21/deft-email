@@ -24,6 +24,8 @@ const placed = (all: Reply[], one: Reply, before: string | null) => { const rest
 const make = async (one: { name: string; html: string; mailbox: string | null }, before: string | null = null) => { const made = await mail.call('newReply', { in: { key: crypto.randomUUID(), ...one, ...(before === null ? {} : { before }) } }); show((all) => placed(all, made, before)); return made; };
 /** The one the person was looking at. Not when somebody has changed it since. */
 const drop = async ({ id, version }: Reply) => { await mail.call('dropReply', { at: { id }, in: { seen: version } }); show((all) => all.filter((one) => one.id !== id)); };
+/** With those that are open here and that somebody has deleted meanwhile: what was typed in them stays. Each stands where it stood. */
+const withOpen = (all: Reply[], before: Reply[], open: string[]) => { const list = [...all]; before.forEach((one, i) => { if (open.includes(one.id) && !list.some((x) => x.id === one.id)) list.splice(list.findIndex((x) => x.id === before[i - 1]?.id) + 1, 0, one); }); return list; };
 /** A step back that did not work says so. */
 const back = (what: () => Promise<unknown>) => () => void what().catch((error: unknown) => { toast(why(error)); });
 
@@ -52,33 +54,33 @@ export function SaveReply({ html, lost, box }: { html: string; lost: number; box
 
 /** In the settings. Those who can not send from any mailbox have nothing to call them for. */
 export function SavedReplies() {
-  const all = useMail((m) => m.replies), boxes = useMail((m) => m.me?.mailboxes) ?? NONE, writes = boxes.some(sends), [open, setOpen] = useState<string[]>([]), more = useRef<HTMLButtonElement>(null), was = useRef(open), section = useRef<HTMLElement>(null);
+  const all = useMail((m) => m.replies), boxes = useMail((m) => m.me?.mailboxes) ?? NONE, writes = boxes.some(sends), [open, setOpen] = useState<string[]>([]), more = useRef<HTMLButtonElement>(null), was = useRef(open), section = useRef<HTMLElement>(null), stood = useRef<Reply[]>([]), shown = stood.current = withOpen(all ?? [], stood.current, open), there = (one: Reply) => all?.some((x) => x.id === one.id) ?? false;
   // Each has a form of its own, so opening another one takes no words away.
   const begin = (id: string) => setOpen((all) => [...all, id]), end = (id: string) => setOpen((all) => all.filter((one) => one !== id));
   useEffect(() => { void mail.askReplies(); }, []);
   // The keyboard goes back to where the form was opened.
   useLayoutEffect(() => { const closed = was.current.find((id) => !open.includes(id)); if (closed) (closed === 'new' ? more.current : section.current?.querySelector<HTMLElement>(`[data-reply="${CSS.escape(closed)}"] [data-do="change"]`))?.focus(); was.current = open; }, [open]);
   if (!writes && !all?.length) return null;
-  const lists = [{ id: null, name: 'Only you' }, ...boxes.filter(sends).map((one) => ({ id: one.id, name: `Everybody who sends from ${one.name}` }))].map((one) => ({ ...one, replies: (all ?? []).filter((reply) => reply.mailbox === one.id) })).filter((one) => one.replies.length);
+  const lists = [{ id: null, name: 'Only you' }, ...boxes.filter(sends).map((one) => ({ id: one.id, name: `Everybody who sends from ${one.name}` }))].map((one) => ({ ...one, replies: shown.filter((reply) => reply.mailbox === one.id) })).filter((one) => one.replies.length);
   return <section ref={section} aria-labelledby="set-replies"><h2 id="set-replies" tabIndex={-1}>Saved replies</h2><p className="quiet small-text">Texts you often write. Call one while you write: type / at the beginning of an empty line.</p>
     {lists.map((list) => <div key={list.id ?? ''} role="group" aria-label={list.name}>{(lists.length > 1 || list.id) && <p className="set-label">{list.name}</p>}
-      <ul className="kept-replies">{list.replies.map((one, i) => <li key={one.id} data-reply={one.id}>{open.includes(one.id) ? <Form reply={one} onDone={() => end(one.id)} /> : <One reply={one} list={list.replies} at={i} onOpen={() => begin(one.id)} next={() => section.current?.querySelector<HTMLElement>('#set-replies')?.focus()} />}</li>)}</ul></div>)}
-    {open.includes('new') ? <div className="kept-new"><Form reply={null} onDone={() => end('new')} /></div> : <button ref={more} type="button" className="btn secondary" onClick={() => begin('new')}><Plus size={14} aria-hidden="true" />New saved reply</button>}</section>;
+      <ul className="kept-replies">{list.replies.map((one) => <li key={one.id} data-reply={one.id}>{open.includes(one.id) ? <Form reply={one} gone={!there(one)} onDone={() => end(one.id)} /> : <One reply={one} list={list.replies.filter(there)} onOpen={() => begin(one.id)} next={() => section.current?.querySelector<HTMLElement>('#set-replies')?.focus()} />}</li>)}</ul></div>)}
+    {open.includes('new') ? <div className="kept-new"><Form reply={null} gone={false} onDone={() => end('new')} /></div> : <button ref={more} type="button" className="btn secondary" onClick={() => begin('new')}><Plus size={14} aria-hidden="true" />New saved reply</button>}</section>;
 }
 let moved = 0;
-function One({ reply, list, at, onOpen, next }: { reply: Reply; list: Reply[]; at: number; onOpen: () => void; /** Its line is gone: the keyboard goes on from there. */ next: () => void }) {
-  const line = useRef<HTMLDivElement>(null), after = (one: Reply) => list[list.indexOf(one) + 1]?.id ?? null;
+function One({ reply, list, onOpen, next }: { reply: Reply; list: Reply[]; onOpen: () => void; /** Its line is gone: the keyboard goes on from there. */ next: () => void }) {
+  const line = useRef<HTMLDivElement>(null), at = list.indexOf(reply), after = (all: Reply[]) => all[all.findIndex((one) => one.id === reply.id) + 1]?.id ?? null;
   const put = async (before: string | null) => { const now = await mail.call('changeReply', { at: { id: reply.id }, in: { before } }); show((all) => placed(all, now, before)); };
   const move = async (by: -1 | 1) => {
-    const was = after(reply), before = by === -1 ? list[at - 1]!.id : list[at + 2]?.id ?? null;
+    const was = after(list), before = by === -1 ? list[at - 1]!.id : list[at + 2]?.id ?? null;
     try { await put(before); } catch (error) { toast(why(error)); return; }
     dismiss(moved);
-    moved = toast(`“${reply.name}” moved ${by === -1 ? 'up' : 'down'}.`, { ms: 4000, undo: back(() => put(was)) });
+    moved = toast(`“${reply.name}” moved ${by === -1 ? 'up' : 'down'}.`, { ms: 4000, undo: back(async () => { if (after((mail.replies ?? []).filter((one) => one.mailbox === reply.mailbox)) !== before) throw new Trouble('moved-since', 'Somebody has changed the order since.', null); await put(was); }) });
     // At the end of the list the button that was pressed rests.
     requestAnimationFrame(() => { const [up, down] = line.current?.querySelectorAll<HTMLButtonElement>('[data-do="up"], [data-do="down"]') ?? []; if (document.activeElement === document.body || (document.activeElement as HTMLButtonElement).disabled) (up?.disabled ? down : up)?.focus(); });
   };
   const away = async () => {
-    const before = after(reply);
+    const before = after(list);
     try { await drop(reply); } catch (error) { toast(why(error)); return; }
     next();
     toast(`“${reply.name}” is deleted.`, { ms: 8000, undo: back(() => make({ name: reply.name, html: reply.html, mailbox: reply.mailbox }, before)) });
@@ -88,8 +90,8 @@ function One({ reply, list, at, onOpen, next }: { reply: Reply; list: Reply[]; a
       <IconButton icon={Pencil} size={14} data-do="change" label={`Change ${reply.name}`} tip="Change" onClick={onOpen} /><IconButton icon={Trash2} size={14} data-do="delete" label={`Delete ${reply.name}`} tip="Delete" onClick={() => void away()} /></>}</div>;
 }
 
-/** Written with the same tools as a mail. A picture stands in the reply itself, and has a name only while it is changed here. */
-function Form({ reply, onDone }: { reply: Reply | null; onDone: () => void }) {
+/** Written with the same tools as a mail. A picture stands in the reply itself, and has a name only while it is changed here. `gone`: somebody has deleted it meanwhile, so what stands here is kept as a new one. */
+function Form({ reply, gone, onDone }: { reply: Reply | null; gone: boolean; onDone: () => void }) {
   const pictures = useRef(new Map<string, string>()), named = (data: string) => { const id = `picture-${pictures.current.size + 1}`; pictures.current.set(id, data); return id; };
   const [start] = useState(() => { const page = pageOf(reply?.html ?? ''); for (const img of page.querySelectorAll('img')) img.setAttribute('src', `mail-file:${named(img.getAttribute('src') ?? '')}`); return page.innerHTML; });
   const rich = useRef<Rich>(null), cancel = useRef<HTMLButtonElement>(null), pick = useRef<HTMLInputElement>(null), phone = usePhone(), id = useId(), boxes = useManaged(), [name, setName] = useState(reply?.name ?? ''), [who, setWho] = useState<string | null>(null), [marks, setMarks] = useState(''), [link, setLink] = useState<string | null>(null), [busy, setBusy] = useState(false), [wrong, setWrong] = useState(''), [typed, setTyped] = useState(false), [seen, setSeen] = useState(reply?.version);
@@ -106,29 +108,33 @@ function Form({ reply, onDone }: { reply: Reply | null; onDone: () => void }) {
     const html = page.innerHTML, words = name.trim(), bad = !html ? 'Write something first.' : tooMuch(html);
     if (bad) return setWrong(bad);
     if (!words || busy) return;
+    const at = document.activeElement as HTMLElement | null;
     setBusy(true); setWrong('');
     try {
-      if (!reply) { const made = await make({ name: words, html, mailbox: who }); onDone(); toast(`Saved as “${made.name}”.`, { undo: back(() => drop(made)) }); return; }
+      if (!reply || gone) { const made = await make({ name: words, html, mailbox: reply ? reply.mailbox : who }); onDone(); toast(`Saved as “${made.name}”.`, { undo: back(() => drop(made)) }); return; }
       const change = async (to: { name: string; html: string; seen?: number }) => { const now = await mail.call('changeReply', { at: { id: reply.id }, in: to }); show((all) => all.map((one) => (one.id === now.id ? now : one))); return now; };
       const now = await change({ name: words, html, seen });
       onDone(); toast('Saved.', { undo: back(() => change({ name: reply.name, html: reply.html, seen: now.version })) });
     } catch (error) {
-      if (!reply || !(error instanceof Trouble) || error.code !== 'changed-since') return setWrong(why(error));
-      // Theirs stands in the list, and the next press is for that one.
+      if (!reply || gone || !(error instanceof Trouble) || !['changed-since', 'not-found'].includes(error.code)) return setWrong(why(error));
+      // Theirs stands in the list, and the next press is for that one. When there is none any more, the form says so by itself.
       await mail.askReplies();
-      setSeen(mail.replies?.find((one) => one.id === reply.id)?.version);
-      setWrong(`${error.text} Save again to put yours in its place, or cancel to see theirs.`);
-    } finally { setBusy(false); }
+      const theirs = mail.replies?.find((one) => one.id === reply.id);
+      setSeen(theirs?.version);
+      if (theirs) setWrong(`${error.text} Save again to put yours in its place, or cancel to see theirs.`);
+    } finally { setBusy(false); /* Where the person was, when it did not work. */ requestAnimationFrame(() => { if (document.activeElement === document.body) at?.focus(); }); }
   };
   return <form className="card-form kept-form" aria-label={reply ? `Change ${reply.name}` : 'New saved reply'} onSubmit={(event) => void save(event)}
     onKeyDown={(event) => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); /* What was typed is not gone with one key. */ if (changed) cancel.current!.focus(); else onDone(); } }}>
-    <label>Name<input className="input" autoFocus value={name} maxLength={100} autoComplete="off" onChange={(event) => { setName(event.target.value); setWrong(''); }} /></label>
+    {/* While it is being saved nothing more is typed: that would be gone with the form. */}
+    <label inert={busy}>Name<input className="input" autoFocus value={name} maxLength={100} autoComplete="off" onChange={(event) => { setName(event.target.value); setWrong(''); }} /></label>
     {!reply && <ForWhom value={who} boxes={boxes} onChange={setWho} />}
-    <div role="group" aria-labelledby={id}><p id={id} className="set-label">Text</p><div className="signature-field"><RichText start={start} label="Text" placeholder="Hi {first name}," api={rich} onType={() => { setTyped(true); setWrong(''); }} onMarks={setMarks} onPictures={(files) => void add(files)} owns={(file) => pictures.current.has(file)} picture={(file) => Promise.resolve(pictures.current.get(file) ?? null)} />
+    <div role="group" aria-labelledby={id} inert={busy}><p id={id} className="set-label">Text</p><div className="signature-field"><RichText start={start} label="Text" placeholder="Hi {first name}," api={rich} onType={() => { setTyped(true); setWrong(''); }} onMarks={setMarks} onPictures={(files) => void add(files)} owns={(file) => pictures.current.has(file)} picture={(file) => Promise.resolve(pictures.current.get(file) ?? null)} />
       {link !== null && <LinkForm start={link} onDone={(address) => { setLink(null); if (address === null) rich.current!.focus(); else rich.current!.setLink(address); }} />}
       <div className="composer-foot"><Tools marks={marks} run={(tool) => { if (tool === 'link') setLink(link === null ? rich.current!.link() ?? '' : null); else rich.current!.run(tool); }} phone={phone} others={[{ id: 'picture', icon: ImagePlus, label: 'Picture in the text', run: () => pick.current!.click(), wide: true }]} />
         <input ref={pick} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden aria-label="Pictures for the text" onChange={(event) => { void add([...event.target.files ?? []]); event.target.value = ''; }} /></div></div></div>
     <p className="quiet small-text">{'{first name}'} becomes the first name of the one you write to. When it is not known, it is left out.</p>
+    {gone && <p className="wrong" role="alert">Somebody has deleted this reply meanwhile. Save keeps yours as a new one.</p>}
     {wrong && <p className="wrong" role="alert">{wrong}</p>}
     <div className="card-foot"><button ref={cancel} type="button" className="btn ghost small" onClick={onDone}>Cancel</button><button type="submit" className="btn secondary small" disabled={!name.trim() || busy} aria-busy={busy}>Save</button></div></form>;
 }

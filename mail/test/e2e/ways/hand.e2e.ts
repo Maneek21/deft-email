@@ -232,13 +232,14 @@ test('a thread that comes back by itself is told too, and its notice stands unti
   await until(() => devices(way)[0]?.says === 'who');
   await shut(way);
   // It was read long ago, and it needs nobody.
-  await way.open(subject);
   const at = `${way.url}/t/${await way.row(subject).getAttribute('data-row')}`;
+  await way.open(subject);
   await way.menu('Snooze');
   await way.choose(/^Tomorrow/);
   await expect(way.toasts).toContainText('Undo');
   await expect(way.row(subject)).toHaveCount(0);
-  await until(() => way.one.store.db.prepare('SELECT 1 FROM snoozes').get(), 'the server does not know of it');
+  // The row goes at once, and the press reaches the server a moment later.
+  await until(() => way.one.store.db.prepare('SELECT 1 FROM snoozes').get(), 'the server has not heard of it');
   await leave(way);
   await told.nothingMore(0);
   way.later(2 * DAY);
@@ -248,7 +249,8 @@ test('a thread that comes back by itself is told too, and its notice stands unti
   await way.page.addInitScript(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' }); });
   await way.page.goto(at);
   await expect(way.page.locator('.mail-frame').first()).toBeAttached();
-  await expect(way.row(subject)).toBeVisible();
+  // On a phone the thread lies over the list.
+  if (!way.touch) await expect(way.row(subject)).toBeVisible();
   // Longer than it takes until the page looks at what stands there.
   await ready(way.page);
   await way.page.waitForTimeout(4000);

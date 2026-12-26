@@ -26,9 +26,9 @@ describe('mine', () => {
     expect(await names()).toEqual(['Thanks', 'Hours', 'Way to us']);
     await maya.ask('changeReply', { params: { id: thanks.body.id }, in: { before: null } });
     expect(await names()).toEqual(['Hours', 'Way to us', 'Thanks']);
-    expect((await maya.ask('changeReply', { params: { id: hours.body.id }, in: { name: ' Opening hours ', html: '<p>Nine to <b>five</b>.</p>' } })).body).toMatchObject({ name: 'Opening hours', html: '<p>Nine to <b>five</b>.</p>', mayChange: true });
+    expect((await maya.ask('changeReply', { params: { id: hours.body.id }, in: { name: ' Opening hours ', html: '<p>Nine to <b>five</b>.</p>', seen: hours.body.version } })).body).toMatchObject({ name: 'Opening hours', html: '<p>Nine to <b>five</b>.</p>', mayChange: true });
     // Thrown away, and put back where it stood.
-    await maya.ask('dropReply', { params: { id: hours.body.id } });
+    await maya.ask('dropReply', { params: { id: hours.body.id }, in: { seen: (await all()).find((it) => it.id === hours.body.id)!.version } });
     expect(await names()).toEqual(['Way to us', 'Thanks']);
     await add('Hours', { before: (await all())[0]!.id });
     expect(await names()).toEqual(['Hours', 'Way to us', 'Thanks']);
@@ -62,13 +62,13 @@ describe('for everybody in a mailbox', () => {
     const [{ id }] = await all(hanne) as [Reply];
     expect((await hanne.ask('changeReply', { params: { id }, in: { name: 'x' } })).status).toBe(404);
     one.share(hello, 'u_hanne', 'manage');
-    expect((await hanne.ask('changeReply', { params: { id }, in: { name: 'New prices' } })).status).toBe(200);
+    expect((await hanne.ask('changeReply', { params: { id }, in: { name: 'New prices', seen: (await all(hanne))[0]!.version } })).status).toBe(200);
     for (const may of ['read', 'sort'] as const) { one.share(hello, 'u_hanne', may); expect(await names(hanne)).toEqual([]); }
   });
   test('whoever looks after the mailbox no more gets nothing of it, also not with the key of one they made', async () => {
     one.share(hello, 'u_hanne', 'manage');
     const key = randomUUID(), { body } = await add('Prices', { mailbox: hello, key }, hanne);
-    await maya.ask('changeReply', { params: { id: body.id }, in: { html: '<p>New ones.</p>' } });
+    await maya.ask('changeReply', { params: { id: body.id }, in: { html: '<p>New ones.</p>', seen: body.version } });
     one.share(hello, 'u_hanne', 'read');
     const again = await add('Prices', { key }, hanne);
     expect([again.status, JSON.stringify(again.body).includes('New ones')]).toEqual([404, false]);
@@ -80,6 +80,8 @@ describe('for everybody in a mailbox', () => {
     expect(theirs.version).toBeGreaterThan(first.version);
     expect((await change(maya, { html: '<p>Mine.</p>', seen: first.version })).body.error).toMatchObject({ code: 'changed-since', text: 'Somebody has changed this reply meanwhile.' });
     expect((await maya.ask('dropReply', { params: { id: first.id }, in: { seen: first.version } })).status).toBe(409);
+    // Whoever does not say what they saw has not seen it.
+    expect([(await change(maya, { html: '<p>Mine.</p>' })).status, (await maya.ask('dropReply', { params: { id: first.id } })).status]).toEqual([409, 409]);
     expect((await all())[0]!.html).toBe('<p>Theirs.</p>');
     // The answer was lost, and the same press comes once more. Its place in the list is no word of anybody.
     expect((await change(hanne, { html: '<p>Theirs.</p>', seen: first.version })).body.version).toBe(theirs.version);
@@ -135,6 +137,6 @@ test('what is kept is clean: words, looks, links and small pictures, and nothing
   expect(kept).not.toMatch(/script|onclick|tracker|javascript/i);
   // Cleaned once more it is the same, however often it is changed.
   expect(cleanReply(kept)).toBe(kept);
-  expect(['<p><br></p>', '<img src="https://tracker.example/1.png">', '<img src="data:image/svg+xml,<svg/>">'].map(cleanReply)).toEqual(['', '', '']);
+  expect(['<p><br></p>', '<img src="https://tracker.example/1.png">', '<img src="data:image/svg+xml,<svg/>">', '<img src="data:image/svg+xml,<svg/>" alt="src=">'].map(cleanReply)).toEqual(['', '', '', '']);
   expect(cleanReply(`<img src="${dot}">`)).toContain(dot);
 });
