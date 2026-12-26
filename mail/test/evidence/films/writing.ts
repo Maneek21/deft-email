@@ -1,7 +1,7 @@
 import { expect, test, type Locator } from '@playwright/test';
 import { Film, make } from '../film.ts';
 import { Hand } from '../hand.ts';
-import { BEA, cover, IVO, MAYA, OSCAR, pdf } from '../letters.ts';
+import { BEA, cover, IVO, OSCAR, pdf } from '../letters.ts';
 import { showMail } from '../window.ts';
 import { beforeMinute, enter, until, world } from '../world.ts';
 

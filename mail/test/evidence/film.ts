@@ -57,17 +57,17 @@ export class Part {
   protected begins(_name: string): void {}
   /** What moves has come to its end. */
   protected async holds(): Promise<void> { await new Promise((go) => setTimeout(go, 400)); }
-  /** Listens to what the page complains about, for `quiet`. */
-  hear(page: Page, but?: RegExp): void {
+  /** Listens to what goes wrong in the page without a word on it. Of a request that was refused or lost the browser speaks by itself. */
+  hear(page: Page): void {
     page.on('pageerror', (error) => this.#wrong.push(String(error.stack ?? error)));
-    page.on('console', (line) => { if (line.type() === 'error' && !/Failed to load resource/.test(line.text()) && !but?.test(line.text())) this.#wrong.push(line.text()); });
+    page.on('console', (line) => { if (line.type() === 'error' && !/Failed to load resource/.test(line.text())) this.#wrong.push(line.text()); });
   }
   readonly #wrong: string[] = [];
   protected say(step: string, says: string, ok: boolean, error?: string): void { this.checks.push({ step, says, ok, ...(ok || error === undefined ? {} : { error }) }); }
   /** Writes down what was seen. `broken`: what stopped the story before its end. */
   async end(broken?: unknown): Promise<void> {
     if (broken) this.say('The whole part', 'it comes to its end', false, short(broken));
-    this.say('The whole part', 'the page does not complain in its console', !this.#wrong.length, this.#wrong.join(' | ').slice(0, 1000));
+    this.say('The whole part', 'no error in the console, apart from requests that were refused or lost', !this.#wrong.length, this.#wrong.join(' | ').slice(0, 1000));
     const film = await this.join().catch((error: unknown) => { this.say('The film', 'it can be put together', false, short(error)); return null; });
     rmSync(join(this.dir, 'frames'), { recursive: true, force: true });
     const all: PartFile = { part: this.name, title: this.title, node: process.version, browser: `Chromium ${this.browser.version()}`, checks: this.checks, pictures: this.pictures, film };
