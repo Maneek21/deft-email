@@ -78,7 +78,12 @@ export function begin(): void {
 
   let looked = Date.now();
   const look = () => { if (Date.now() - looked < 10 * MINUTE) return; looked = Date.now(); quietly(worker().then((at) => at?.update())); };
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { look(); renew(); } });
+  let seen = Date.now();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { look(); renew(); return; }
+    // It can have been ended on another device since.
+    if (Date.now() - seen > 10 * MINUTE) { seen = Date.now(); quietly(upkeep()); }
+  });
   setInterval(() => { look(); renew(); }, HOUR);
   quietly(navigator.serviceWorker.register('/worker.js', { updateViaCache: 'none' }).then(async (at) => {
     follow(at.installing);

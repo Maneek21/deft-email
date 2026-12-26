@@ -43,5 +43,5 @@ export const kept = {
   /** Whether the server tells this device. */
   on(): boolean { const one = kept.get(); return one !== null && !one.again; },
   /** The session is over. Whoever signs out by hand, or is not let in any more, hears nothing here until they choose it again. */
-  over(ended: boolean): void { const one = kept.get(); if (one) kept.set(ended ? { ...one, again: true } : null); },
+  over(ended: boolean): void { const one = kept.get(); if (one && !(ended && one.again)) kept.set(ended ? { ...one, again: true } : null); },
 };

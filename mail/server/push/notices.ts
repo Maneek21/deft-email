@@ -50,7 +50,10 @@ export function timeIn(zone: string, at: number): string {
 /** From ten in the evening to seven in the morning goes over midnight. */
 export function isQuiet(quiet: Notices['quiet'], at: number): boolean {
   if (!quiet) return false;
-  const now = timeIn(quiet.zone, at), { from, to } = quiet;
+  let now: string;
+  // A zone that was known when it was chosen, and is not in this version of Node.
+  try { now = timeIn(quiet.zone, at); } catch { return false; }
+  const { from, to } = quiet;
   return from < to ? now >= from && now < to : now >= from || now < to;
 }
 

@@ -128,7 +128,7 @@ describe('quiet hours', () => {
     // Berlin is an hour ahead in winter and two in summer.
     for (const [time, is] of [['2026-12-08T20:59:00Z', false], ['2026-12-08T21:00:00Z', true], ['2026-12-09T05:59:00Z', true], ['2026-12-09T06:00:00Z', false], ['2026-07-08T20:00:00Z', true], ['2026-07-09T05:00:00Z', false]] as const) expect([time, isQuiet(night, at(time))]).toEqual([time, is]);
     for (const [time, is] of [['2026-12-08T06:29:00Z', false], ['2026-12-08T06:30:00Z', true], ['2026-12-08T08:00:00Z', false]] as const) expect([time, isQuiet(noon, at(time))]).toEqual([time, is]);
-    expect(isQuiet(null, 0)).toBe(false);
+    expect([isQuiet(null, 0), isQuiet({ ...night, zone: 'Moon/Base' }, at('2026-12-08T23:00:00Z'))]).toEqual([false, false]);
   });
   test('nothing is said in them, and one notice afterwards tells of what is still unread', async () => {
     const { maya, box, id } = await begin(), browser = service.browser();

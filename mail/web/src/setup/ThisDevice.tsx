@@ -33,10 +33,11 @@ function Links() {
 }
 
 const START: Notices = { says: 'that', which: 'needs', quiet: null }, NIGHT = { from: '22:00', to: '07:00' };
-const WHY: Record<Exclude<Can, 'yes'>, string> = {
+const why = (may: Exclude<Can, 'yes'>): string => ({
   no: 'This browser cannot do that.', home: 'On an iPhone or iPad this works when Email is on the Home Screen. Open it from there.',
-  denied: 'Your browser does not allow it. Change that beside the address of this page.',
-};
+  // An app has no address to press beside.
+  denied: onHome() ? 'Your device does not allow it. Change that in its settings, under notifications.' : 'Your browser does not allow it. Change that beside the address of this page.',
+})[may];
 const said = (hour: string) => clock(new Date(`2000-01-01T${hour}`).getTime());
 /** What a device hears, in a few words. */
 const heard = ({ says, which, quiet }: Notices) => `${says === 'who' ? 'Who and what about' : 'Only that there is mail'}, ${which === 'needs' ? 'when it needs you' : 'for everything in the inbox'}${quiet ? `, quiet from ${said(quiet.from)} to ${said(quiet.to)}` : ''}`;
@@ -55,9 +56,9 @@ function WhileClosed() {
   const offered = on || may === 'yes';
   return <div className="set-part">
     {offered ? <Choice legend="Tell me also while Email is closed" value={on ? 'on' : 'off'} options={[['off', 'No'], ['on', 'Yes']]} onChange={(next) => { if (busy) return; if (next === 'on') void start(); else if (here) void end(here); }} />
-      : <div role="group" aria-label="Tell me also while Email is closed"><p className="set-title">Tell me also while Email is closed</p><p className="quiet small-text">{WHY[may as Exclude<Can, 'yes'>]}</p></div>}
+      : <div role="group" aria-label="Tell me also while Email is closed"><p className="set-title">Tell me also while Email is closed</p><p className="quiet small-text">{why(may as Exclude<Can, 'yes'>)}</p></div>}
     {busy && !on && <p className="set-note" role="status">Asking your browser</p>}
-    {wrong && <p className="set-note tone-blocked" role="alert">{wrong.text} {wrong.fix}</p>}
+    {wrong && <p className="wrong" role="alert">{wrong.text} {wrong.fix}</p>}
     {on && <><Choice legend="What it says" note="It can stand on a locked screen." value={is.says} options={[['that', 'Only that there is mail'], ['who', 'Who and what about']]} onChange={(says) => void change({ says })} />
       <Choice legend="Which mail" value={is.which} options={[['needs', 'What needs me'], ['all', 'All in the inbox']]} onChange={(which) => void change({ which })} />
       <Choice legend="Quiet hours" note="Mail that comes meanwhile is told in one notice afterwards." value={is.quiet ? 'on' : 'off'} options={[['off', 'None'], ['on', 'Every day']]} onChange={(next) => void change({ quiet: next === 'on' ? { ...NIGHT, zone: Intl.DateTimeFormat().resolvedOptions().timeZone } : null })} />

@@ -20,7 +20,8 @@ async function fill(): Promise<void> {
   // The server got a newer page in this very moment: then its worker comes next.
   if (!page.ok || !(await page.clone().text()).includes(MARK)) throw new Error('this is another page');
   const store = await caches.open(MINE);
-  await Promise.all([...FILES].map(async (file) => { const answer = await fetch(file); if (!answer.ok) throw new Error('a file is not there'); await store.put(file, answer); }));
+  // A proxy that wants a sign-in answers everything with a page of its own.
+  await Promise.all([...FILES].map(async (file) => { const answer = await fetch(file); if (!answer.ok || /html/.test(answer.headers.get('content-type') ?? '')) throw new Error('a file is not there'); await store.put(file, answer); }));
   await store.put(PAGE, page);
 }
 /** The files of the page before stay as well: one that is still open asks for its parts when it needs them. */
@@ -29,14 +30,27 @@ async function tidy(): Promise<void> {
   await Promise.all(others.slice(0, -1).map((name) => caches.delete(name)));
 }
 
+/** What goes past this file, where the browser can do that. It is not even woken for it. */
+const PAST = [
+  ...['/api/*', '/mcp', '/signed-in'].map((pathname) => ({ condition: { urlPattern: { pathname } }, source: 'network' })),
+  // A page in a frame of Deft goes past it too. This file only hears of it, to leave its files alone as well.
+  { condition: { requestMode: 'navigate', requestDestination: 'iframe' }, source: 'race-network-and-fetch-handler' },
+];
+type Routed = { addRoutes?: (rules: typeof PAST) => Promise<void> };
+/** Null when this file was started anew since: then it is known only whether the browser has the word for it. */
+let past: boolean | null = null;
+
 self.addEventListener('install', (event) => {
-  // Where the browser can do that it goes past this file for everything of the server, and does not have to wake it.
-  const past = ['/api/*', '/mcp', '/signed-in'].map((pathname) => ({ condition: { urlPattern: { pathname } }, source: 'network' }));
-  try { void (event as unknown as { addRoutes?: (rules: unknown) => Promise<void> }).addRoutes?.(past)?.catch(() => {}); } catch { /* another way of saying it: the rules below hold all the same */ }
-  event.waitUntil(fill());
+  const routed = event as unknown as Routed;
+  event.waitUntil(Promise.all([fill(), Promise.resolve().then(() => routed.addRoutes!(PAST)).then(() => { past = true; }, () => { past = false; })]));
   void self.skipWaiting();
 });
-self.addEventListener('activate', (event) => event.waitUntil(Promise.all([tidy(), self.registration.navigationPreload?.enable()]).catch(() => {})));
+/** The browser can ask the server for the page while this file is still waking up. It asks a second time for whatever is not answered here, so it may do that only when all of that goes past. */
+async function ahead(): Promise<void> {
+  const its = self.registration.navigationPreload, can = past ?? 'addRoutes' in ((self as unknown as { InstallEvent?: { prototype: Routed } }).InstallEvent?.prototype ?? {});
+  await (can ? its?.enable() : its?.disable());
+}
+self.addEventListener('activate', (event) => event.waitUntil(Promise.all([tidy(), ahead()]).catch(() => {})));
 
 /** The inbox and a thread. The way back from Deft, a file of a mail and everything else is for the server alone. */
 const isPage = (path: string) => path === '/' || path === PAGE || path.startsWith('/t/');
@@ -50,7 +64,7 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/assets/') && !url.search && !framed.has(event.clientId)) event.respondWith(file(event));
 });
 
-/** The server comes first, so nobody ever sees an old page while it answers. The browser has asked it already, before this file was awake. */
+/** The server comes first, so nobody ever sees an old page while it answers. Mostly the browser has asked it already, before this file was awake (`ahead`). */
 async function open(event: FetchEvent): Promise<Response> {
   const asked = Promise.resolve(event.preloadResponse as Promise<Response | undefined>).then((answer) => answer ?? fetch(event.request));
   // Somebody who never answers does not hold up the next worker.
