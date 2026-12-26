@@ -6,7 +6,7 @@
   "type": "module",
   "engines": { "node": ">=22.22.2" },
   "scripts": {
-    "check": "tsc -p tsconfig.json && tsc -p tsconfig.web.json",
+    "check": "tsc -p tsconfig.json && tsc -p tsconfig.web.json && tsc -p tsconfig.worker.json",
     "test": "vitest run && vitest run --config scripts/vitest.config.ts",
     "build": "node scripts/build.ts",
     "start": "node dist/server/main.js",

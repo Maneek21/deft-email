@@ -6,6 +6,7 @@ import { ArrowLeft, ChevronDown, ChevronRight, Plus, X } from 'lucide-react';
 import type { Mailbox } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
 import type { Out } from '../data/routes.ts';
+import { kept } from '../hand/early.ts';
 import { ask } from '../lib/actions.ts';
 import { allowed, askToNotify, canNotify } from '../lib/notify.ts';
 import { leaveSetup } from '../lib/back.ts';
@@ -18,16 +19,12 @@ import { BoxMark } from '../ui/Shell.tsx';
 import { isAddress } from '../write/address.ts';
 import { LinkForm, RichText, Tools, type Rich } from '../write/RichText.tsx';
 import '../write/write.css';
+import { Choice } from './Choice.tsx';
+import { ThisDevice } from './ThisDevice.tsx';
 import { FAR } from './words.ts';
 import './setup.css';
 
 type Choices = Out<'me'>['settings'];
-/** Some choices in a row, of which one is on. They are radio buttons underneath, so the arrow keys work. */
-function Choice<T extends string | number>({ legend, note, value, options, onChange }: { legend: string; note?: string; value: T; options: [T, string][]; onChange: (value: T) => void }) {
-  const id = useId();
-  return <fieldset className="choice" aria-describedby={note ? `${id}-note` : undefined}><legend>{legend}</legend>{note && <p id={`${id}-note`} className="quiet small-text">{note}</p>}<div className="segments">{options.map(([one, name]) => <label key={one} data-on={one === value || undefined}><input type="radio" name={id} checked={one === value} onChange={() => onChange(one)} />{name}</label>)}</div></fieldset>;
-}
-
 export function Settings() {
   const me = useMail((m) => m.me), phone = usePhone(), top = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => { top.current?.focus(); }, []);
@@ -43,6 +40,7 @@ export function Settings() {
         <Choice legend="Pictures from outside" note="They tell the sender that you opened the mail." value={settings.pictures} options={[['ask', 'Ask me'], ['show', 'Always show']]} onChange={(pictures) => put({ pictures })} />
         <Choice legend="Colours" value={settings.theme} options={[['system', 'Same as the device'], ['light', 'Light'], ['dark', 'Dark']]} onChange={(theme) => put({ theme })} />
         <Notifications value={settings.notify} onChange={(notify) => put({ notify })} /></section>
+      {!framed && <ThisDevice />}
       {(me.role === 'owner' || me.role === 'admin') && <Server />}
       <section aria-labelledby="set-you"><h2 id="set-you">You</h2><p>{me.person.name}, {me.person.email}, in {me.workspace.name}.</p>
         {framed ? <p className="quiet">You are signed in here as long as you are signed in to Deft.</p> : <button type="button" className="btn secondary" onClick={() => set({ overlay: { kind: 'sign-out' } })}>Sign out</button>}<p className="quiet small-text set-far">{FAR}</p></section>
@@ -51,8 +49,10 @@ export function Settings() {
 
 function Notifications({ value, onChange }: { value: Choices['notify']; onChange: (value: Choices['notify']) => void }) {
   const [may, setMay] = useState(allowed), pick = (next: Choices['notify']) => { onChange(next); if (next !== 'none' && may === 'default') void askToNotify().then(setMay); };
+  // Where the server tells the device, that choice counts, and this one is for the others.
+  const told = useMail(() => !framed && kept.on());
   return <><Choice legend="Tell me about new mail" value={value} options={[['needs', 'When it needs me'], ['all', 'Always'], ['none', 'Never']]} onChange={pick} />
-    {value !== 'none' && may !== 'granted' && <p className="set-note" role="status">{!canNotify() ? (framed ? 'This does not work inside of Deft. Open Email in its own tab.' : 'This browser cannot do that.') : may === 'denied' ? 'Your browser does not allow it. Change that beside the address of this page.' : <>Your browser has to allow it first. <button type="button" className="text-link" onClick={() => void askToNotify().then(setMay)}>Allow it</button></>}</p>}</>;
+    {told ? <p className="set-note">On this device the choice under “This device” counts.</p> : value !== 'none' && may !== 'granted' && <p className="set-note" role="status">{!canNotify() ? (framed ? 'This does not work inside of Deft. Open Email in its own tab.' : 'This browser cannot do that.') : may === 'denied' ? 'Your browser does not allow it. Change that beside the address of this page.' : <>Your browser has to allow it first. <button type="button" className="text-link" onClick={() => void askToNotify().then(setMay)}>Allow it</button></>}</p>}</>;
 }
 
 const HEALTH = (box: Mailbox): { text: string; tone?: 'review' } => (box.health.state === 'signed-out' ? { text: 'Signed out', tone: 'review' } : box.health.state === 'trouble' ? { text: box.health.text, tone: 'review' } : box.health.state === 'filling' ? { text: 'Your mail is coming in' } : { text: `Checked ${whenIn(box.health.checkedAt)}` });
@@ -76,14 +76,18 @@ function Box({ box, open: first }: { box: Mailbox; open: boolean }) {
       {asking ? <div className="notice" data-tone="blocked" role="alert"><p><strong>{lost ? 'Disconnect it all the same?' : `Disconnect ${box.name}?`}</strong> {lost ?? 'Its mail, drafts and snoozes are deleted here. Nothing changes at your mail provider.'}</p><span className="set-row"><button type="button" className="btn ghost small" autoFocus onClick={() => { setAsking(false); setLost(null); }}>Keep it</button><button type="button" className="btn danger small" onClick={() => void remove()}>Disconnect</button></span></div>
         : <button type="button" className="btn ghost small set-remove tone-blocked" onClick={() => setAsking(true)}>Disconnect this mailbox</button>}</>}</div>}</div></li>;
 }
+/** While something here is typed and not saved, a notice that is pressed does not lead away from it. */
+const useUnsaved = (changed: boolean) => useEffect(() => { if (!changed) return; set((s) => ({ unsaved: s.unsaved + 1 })); return () => set((s) => ({ unsaved: s.unsaved - 1 })); }, [changed]);
 function Name({ box }: { box: Mailbox }) {
   const [name, setName] = useState(box.name), changed = name.trim() !== box.name;
+  useUnsaved(changed);
   return <form className="card-form set-line" onSubmit={(event) => { event.preventDefault(); if (name.trim() && changed) void ask(mail.call('changeMailbox', { at: { id: box.id }, in: { name: name.trim() } })).then((now) => { if (now) { mail.connected(now); toast('Saved.', { ms: 2500 }); } }); }}><label className="grow">Name in the menu<input className="input" value={name} maxLength={200} onChange={(event) => setName(event.target.value)} /></label><button type="submit" className="btn secondary" disabled={!changed || !name.trim()}>Save</button></form>;
 }
 /** Written with the same tools as a mail. */
 function Signature({ box }: { box: Mailbox }) {
   const rich = useRef<Rich>(null), phone = usePhone(), start = useRef(/<[a-z][^>]*>/i.test(box.signature) ? box.signature : box.signature.split('\n').map((line) => { const one = document.createElement('div'); one.textContent = line; return one.outerHTML; }).join('')), [marks, setMarks] = useState(''), [changed, setChanged] = useState(false), id = useId();
   const save = async () => { const signature = rich.current!.html(), now = await ask(mail.call('changeMailbox', { at: { id: box.id }, in: { signature } })); if (now) { mail.connected(now); if (rich.current?.html() === signature) setChanged(false); toast('Saved.', { ms: 2500 }); } };
+  useUnsaved(changed);
   const [link, setLink] = useState<string | null>(null);
   return <div className="set-signature" role="group" aria-labelledby={id}><p id={id} className="set-label">Signature</p>
     <div className="signature-field"><RichText start={start.current} label="Signature" placeholder="Your name, and how to reach you" api={rich} onType={() => setChanged(true)} onMarks={setMarks} />
@@ -92,6 +96,7 @@ function Signature({ box }: { box: Mailbox }) {
 }
 function Addresses({ box }: { box: Mailbox }) {
   const [adding, setAdding] = useState(false), [name, setName] = useState(box.sendAs[0]?.name ?? ''), [email, setEmail] = useState(''), [wrong, setWrong] = useState(''), field = useRef<HTMLInputElement>(null), more = useRef<HTMLButtonElement>(null);
+  useUnsaved(adding && email !== '');
   const add = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!isAddress(email.trim())) { setWrong('That does not look like an email address.'); field.current!.focus(); return; }

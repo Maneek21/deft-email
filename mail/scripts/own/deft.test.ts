@@ -137,6 +137,28 @@ describe('what an answer says about another address is not believed', () => {
     const other: string = await site(answers(() => other)), half: string = await site(answers(() => half, { get [ABOUT](): [number, unknown] { return [200, about(half, { authorization_endpoint: `${other}/oauth/authorize` })]; } }));
     expect(await no(half)).toContain('For whoever runs this Deft');
   });
+  test('a Deft on this computer as it is installed: only its API says anything about it, and its pages name the API to the browser', async () => {
+    const policy = (...names: string[]) => ({ 'Content-Security-Policy': `default-src 'self'; connect-src 'self' ${names.join(' ')}; frame-ancestors 'none'` });
+    const pages: string = await site((path, say) => (path === '/' ? say(307, '', { Location: '/dashboard', ...policy('http://127.0.0.1:1', api, api.replace('http', 'ws')) }) : say(404, 'Not here')));
+    const api: string = await site(answers(() => api, { get [ABOUT](): [number, unknown] { return [200, about(api, { authorization_endpoint: `${pages}/oauth/authorize` })]; } }));
+    for (const typed of [pages, api, `${pages}/inbox`, pages.replace('127.0.0.1', 'localhost')]) expect(await look(typed)).toEqual({ ok: true, deft: pages, api });
+    // Pages that name an API that belongs to other pages, and an API whose pages name another one.
+    const stranger = await site((path, say) => (path === '/' ? say(200, '', policy(api)) : say(404, ''))), left = await site((_, say) => say(200, '', policy('http://127.0.0.1:1')));
+    expect(await look(stranger)).toEqual({ ok: true, deft: pages, api });
+    const alone: string = await site(answers(() => alone, { get [ABOUT](): [number, unknown] { return [200, about(alone, { authorization_endpoint: `${left}/oauth/authorize` })]; } }));
+    expect(await no(alone)).toContain('For whoever runs this Deft');
+    // Pages that say that they belong to another Deft are believed, also when they name this API to the browser.
+    const torn: string = await site((path, say) => (path === '/' ? say(200, '', policy(own)) : path === ABOUT ? say(200, about(torn)) : say(404, ''))), own: string = await site(answers(() => own, { get [ABOUT](): [number, unknown] { return [200, about(own, { authorization_endpoint: `${torn}/oauth/authorize` })]; } }));
+    expect(await no(own)).toContain('For whoever runs this Deft');
+    // Nobody is sent from this computer to the internet by that.
+    const asked = internet({ 'http://localhost:3000': (_, say) => say(404, '', policy('https://evil.example')), 'https://evil.example': answers(() => 'https://evil.example') });
+    expect(await no('localhost:3000')).toContain('is not Deft');
+    expect(asked.every((one) => new URL(one).origin === 'http://localhost:3000')).toBe(true);
+    // And on the internet pages say nothing of the kind.
+    const far = internet({ [TEAM]: (_, say) => say(404, '', policy(REAL)), [REAL]: answers(() => REAL) });
+    expect(await no('team.example')).toContain('is not Deft');
+    expect(far.every((one) => one.startsWith(TEAM))).toBe(true);
+  });
   test('no more than 64 KB of an answer is read', async () => {
     let sent = 0;
     const server = createServer((_, to) => { to.writeHead(200, { 'Content-Type': 'application/json' }); const more = () => { while (!to.destroyed && sent < 50_000_000) { sent += 65_536; if (!to.write(' '.repeat(65_536))) return void to.once('drain', more); } to.end('{}'); }; more(); });

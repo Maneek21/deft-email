@@ -771,6 +771,16 @@ describe('what a person can choose from', () => {
     await one.deft.reachable();
   });
 
+  test('the first project of a new Deft is there as soon as it is made', async () => {
+    const it = await begin(), names = async () => (await it.page.ask('places')).body.projects.map((project: { name: string }) => project.name), all = one.deft.projects.splice(0);
+    expect(await names()).toEqual([]);
+    one.deft.projects.push(all[0]!);
+    expect(await names()).toEqual(['Website']);
+    // From then on the list is kept for a while, as ever.
+    one.deft.projects.push(all[1]!);
+    expect(await names()).toEqual(['Website']);
+  });
+
   test('of more projects than Deft lists, the others are found by their name', async () => {
     const it = await begin(), places = async (project?: string) => (await it.page.ask('places', project === undefined ? {} : { in: { project } })).body;
     for (let i = 0; i < 120; i++) one.deft.projects.unshift({ id: `pr_${i}`, workspace: 'w_studio', name: `Client ${String(i).padStart(3, '0')}`, prefix: `C${i}` });

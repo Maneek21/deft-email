@@ -1,0 +1,205 @@
+/**
+ * What is said to a device, and when. Mail that comes is written down for each device in the step that stores it (`arrived`). A moment later, when no more comes, all of it goes out as one notice.
+ * One mail makes one notice for each device, or none: that it goes is written down before it leaves, and what nobody knows the end of is not sent again.
+ */
+import type { Notices } from '../../shared/api.ts';
+import type { Address } from '../../shared/types.ts';
+import type { Who } from '../auth/access.ts';
+import { Refusal, type Deps } from '../http.ts';
+import { digest, newId } from '../store/cipher.ts';
+import { messageName, type Marks } from '../store/names.ts';
+import { isFilling, sql } from '../sync/file.ts';
+import { deviceBy, devicesOf, drop, ownKeys, personOf, sweep, wayTo, type DeviceRow } from './devices.ts';
+import { push } from './door.ts';
+import { seal, signed } from './seal.ts';
+
+const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
+/** So long nothing more must have come before it is said, and so long it waits at the most. */
+export const GATHER = { ms: 2 * SECOND, most: 15 * SECOND };
+/** What was told is remembered for longer than mail counts as new (sync/changes.ts). */
+const KEPT = 3 * DAY;
+/** So long a push service may hold a notice back for a device that is off. By then the person may not read this mail any more. */
+const HOLDS = 4 * HOUR;
+/** After so many clear noes in a row nobody is behind an address any more. */
+const REFUSALS = 3;
+/** A browser lets only a few pushes a day end without showing anything, and speaks for itself after that. */
+const CLEARS = 4;
+/** What a notice names at the most. The whole of it has to fit into one push. */
+const THREADS = 40, TITLE = 120, BODY = 240;
+/** For whoever runs a push service, when this server has no address of its own on the internet. */
+const HOME = 'https://github.com/Maneek21/deft-email';
+
+/** What goes to the browser. `needs`: how many threads need the person now, for the icon. */
+export type Notice = { tag: string; title: string; body: string; threads: string[]; needs: number } | { clear: string[]; needs: number };
+type Row = { device: string; same: string; mail: string; /** Null: its mailbox is not here any more. */ mailbox: string | null; at: number; state: 'waits' | 'going' | 'told'; notice: string | null };
+
+/** Mail that has just come into an inbox. Call it in the step that stores it. */
+export function arrived({ store, access }: Pick<Deps, 'store' | 'access'>, mailbox: string, mails: Marks[]): void {
+  if (!mails.length) return;
+  const put = store.db.prepare('INSERT OR IGNORE INTO push_mail (device, same, mail, mailbox, at) VALUES (?, ?, ?, ?, ?)');
+  for (const { id, person } of devicesOf({ store })) if (access.right(person, mailbox)) for (const marks of mails) put.run(id, digest(marks.messageId ?? '', marks.mark), messageName(mailbox, marks), mailbox, store.now());
+}
+
+const clockIn = new Map<string, Intl.DateTimeFormat>();
+/** The time on the clock of a zone, as 07:30. Throws for a zone that does not exist. */
+export function timeIn(zone: string, at: number): string {
+  let clock = clockIn.get(zone);
+  if (!clock) clockIn.set(zone, clock = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }));
+  return clock.format(at);
+}
+/** From ten in the evening to seven in the morning goes over midnight. */
+export function isQuiet(quiet: Notices['quiet'], at: number): boolean {
+  if (!quiet) return false;
+  let now: string;
+  // A zone that was known when it was chosen, and is not in this version of Node.
+  try { now = timeIn(quiet.zone, at); } catch { return false; }
+  const { from, to } = quiet;
+  return from < to ? now >= from && now < to : now >= from || now < to;
+}
+
+const line = (text: string, most: number): string => { const all = [...text.replace(/\s+/g, ' ').trim()]; return all.length > most ? `${all.slice(0, most - 1).join('')}…` : all.join(''); };
+const nameOf = ({ name, email }: Address): string => name || email;
+
+const NOWHERE = { open: false, thread: '', at: 0, from: { name: '', email: '' }, subject: '' };
+/** How a mail stands for the person: still unread in the inbox, or not. Null: it is not here now, because its mailbox is being filled. */
+function stands({ store }: Pick<Deps, 'store'>, mailbox: string, mail: string): { open: boolean; thread: string; at: number; from: Address; subject: string } | null {
+  const file = store.mail(mailbox), one = sql(file, "SELECT thread, at, unread = 1 AND place = 'inbox' AS open, head FROM messages WHERE plain = ? ORDER BY open DESC, id LIMIT 1").get(mail) as { thread: string; at: number; open: number; head: string } | undefined;
+  if (!one) return isFilling(store, mailbox) ? null : NOWHERE;
+  const { from, subject } = JSON.parse(one.head) as { from: Address; subject: string };
+  return { open: one.open === 1, thread: one.thread, at: one.at, from, subject };
+}
+const needsNow = ({ store, access }: Pick<Deps, 'store' | 'access'>, who: Who): number => access.mailboxes(who).reduce((sum, id) => sum + store.mail(id).counts('inbox').needs.count, 0);
+
+export function startNotices(deps: Deps): () => Promise<void> {
+  const { store, auth, access, events, inside, config, stopping } = deps, { db, now } = store;
+  /** As it stands for this person. In a mailbox they may not read any more there is nothing for them. */
+  const standsFor = (who: Who, row: Row) => (row.mailbox !== null && access.may(who, 'read', { mailbox: row.mailbox }) ? stands(deps, row.mailbox, row.mail) : NOWHERE);
+  const rowsOf = db.prepare<[string, string], Row>('SELECT * FROM push_mail WHERE state = ? AND device = ? ORDER BY at, mail'), mark = db.prepare('UPDATE push_mail SET state = ?, notice = ? WHERE device = ? AND mail = ?'), wasTold = db.prepare('SELECT 1 FROM push_mail WHERE device = ? AND same = ? AND notice IS NOT NULL');
+  const turn = (rows: Row[], state: Row['state'] | 'over', notice?: string | null) => db.transaction(() => { for (const row of rows) mark.run(state, notice === undefined ? row.notice : notice, row.device, row.mail); })();
+  let timer: NodeJS.Timeout | undefined, running: Promise<void> | null = null, rings = 0, again = false, over = false, wrong = 0;
+
+  /** Its push service has asked for time. A moment far ahead comes from a clock that was set back. */
+  const notBefore = ({ next_at }: DeviceRow): number => (next_at !== null && next_at - now() < 2 * DAY ? next_at : 0);
+  /** Sends one, with a last look right before it leaves. False when it did not go because of that look, or could not. */
+  const send = async (one: DeviceRow, notice: Notice, mailboxes: string[]): Promise<'told' | 'waits' | 'over'> => {
+    const keys = ownKeys(deps), way = wayTo(deps, one), topic = digest('clear' in notice ? notice.clear[0]! : notice.tag);
+    class Stopped extends Error {}
+    let said: Awaited<ReturnType<typeof push>>;
+    try {
+      said = await push(config, way.endpoint, seal(JSON.stringify(notice), way.keys), () => ({
+        Authorization: signed(keys, way.endpoint, config.url.startsWith('https:') ? config.url : HOME, now()), 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream',
+        // While the device is off, a newer notice with the same name takes the place of the one that waits for it.
+        TTL: String(HOLDS / SECOND), Urgency: 'normal', Topic: topic,
+      }), () => {
+        const still = deviceBy(deps, one.id), who = still && still.sealed.equals(one.sealed) ? personOf(deps, still) : null;
+        if (!who || !mailboxes.every((mailbox) => access.may(who, 'read', { mailbox }))) throw new Stopped();
+      }, stopping);
+    } catch (error) { if (error instanceof Stopped) return 'waits'; throw error; }
+    const set = (what: string, ...values: unknown[]) => db.prepare(`UPDATE push_devices SET ${what} WHERE id = ?`).run(...values, one.id);
+    if (said.is === 'taken' || said.is === 'unsure') { set('said_at = ?, next_at = NULL, tries = 0, refusals = 0', now()); return 'told'; }
+    if (said.is === 'gone') { drop(deps, one.id); return 'over'; }
+    if (said.is === 'later') { set('next_at = ?, tries = tries + 1', now() + Math.max(said.ms, Math.min(HOUR, 30 * SECOND * 2 ** Math.min(one.tries, 10)))); return 'waits'; }
+    if (one.refusals + 1 >= REFUSALS) { drop(deps, one.id); deps.log('A push service refused a device again and again. The device is told nothing more until it is switched on anew.'); } else set('refusals = refusals + 1');
+    return 'over';
+  };
+
+  /** Asks Deft when the last yes is older than five minutes. Without an answer it waits. */
+  const letIn = async ({ person }: DeviceRow): Promise<boolean> => { try { await auth.check(person, 'work'); return true; } catch (error) { if (error instanceof Refusal) sweep(deps); return false; } };
+  /** Everything that waits for this device, as one notice. */
+  const tell = async (one: DeviceRow): Promise<void> => {
+    if (!await letIn(one)) return;
+    const who = personOf(deps, one), waits = rowsOf.all('waits', one.id);
+    if (!who || !waits.length) return;
+    const found = new Map<string, { row: Row; needed: boolean } & NonNullable<ReturnType<typeof stands>>>(), not: Row[] = [];
+    for (const row of waits) {
+      const it = standsFor(who, row);
+      // It comes with the rest of its mailbox, or its time is over.
+      if (!it) { if (now() - row.at > DAY) not.push(row); continue; }
+      const needed = it.open && store.mail(row.mailbox!).row(it.thread)?.group === 'needs', other = found.get(row.same);
+      // Of several copies of one mail one is told: the one that needs the person, if there is such a one.
+      if (!it.open || (one.which === 'needs' && !needed) || wasTold.get(one.id, row.same) || (other && (other.needed || !needed))) { not.push(row); continue; }
+      if (other) not.push(other.row);
+      found.set(row.same, { row, needed, ...it });
+    }
+    turn(not, 'over', null);
+    const open = [...found.values()];
+    if (!open.length) return;
+    // The newest last, by its own time.
+    open.sort((a, b) => a.at - b.at);
+    const rows = open.map((it) => it.row), threads = [...new Set(open.map((it) => it.thread).reverse())], newest = open.at(-1)!, needs = needsNow(deps, who);
+    let notice: Extract<Notice, { tag: string }>;
+    if (one.says === 'that') {
+      // One notice stands for all of them, and the next takes its place.
+      const before = rowsOf.all('told', one.id).filter((row) => row.notice === 'mail').flatMap((row) => { const it = standsFor(who, row); return it?.open ? [it.thread] : []; });
+      notice = { tag: 'mail', title: 'New mail', body: 'Open Email to read it.', threads: [...new Set([...threads, ...before.reverse()])].slice(0, THREADS), needs };
+    } else if (threads.length === 1) notice = { tag: threads[0]!, title: line(nameOf(newest.from), TITLE), body: line(newest.subject, BODY) || '(no subject)', threads, needs };
+    else notice = { tag: newId('n'), title: `${threads.length.toLocaleString('en-US')} new threads`, body: line([...new Set(open.map((it) => nameOf(it.from)).reverse())].slice(0, 3).join(', '), BODY), threads: threads.slice(0, THREADS), needs };
+    // Written down before it leaves. When the server stops in between, nobody knows, and it is not said again.
+    turn(rows, 'going', notice.tag);
+    let state: 'told' | 'waits' | 'over' = 'waits';
+    try { state = await send(one, notice, [...new Set(rows.map((row) => row.mailbox!))]); } finally { turn(rows, state, state === 'waits' ? null : notice.tag); if (state === 'waits') ring(); }
+  };
+
+  /** Notices whose mail was read or moved since, on any device, go from this one too, where its browser lets a push do that. */
+  const takeAway = async (one: DeviceRow): Promise<void> => {
+    const who = personOf(deps, one);
+    if (!one.clears || !who || notBefore(one) > now()) return;
+    const all = Map.groupBy(rowsOf.all('told', one.id), (row) => row.notice), done = [...all].slice(-200).filter(([, rows]) => rows.every((row) => standsFor(who, row)?.open === false)).slice(0, THREADS), rows = done.flatMap(([, its]) => its);
+    if (!done.length) return;
+    // While another notice stands there, the browser has something to show. Without one it lets this happen only now and then.
+    const lately = (JSON.parse(one.cleared) as number[]).filter((at) => at <= now() && now() - at < DAY), last = all.size === done.length;
+    // A page that is open there hears it too, and does it itself.
+    if ((last && lately.length >= CLEARS) || events.hears(db.prepare('SELECT id FROM sessions WHERE coalesce(root, id) = ?').pluck().all(one.root) as string[])) return turn(rows, 'over');
+    if (!await letIn(one)) return;
+    turn(rows, 'over');
+    let state: 'told' | 'waits' | 'over' = 'waits';
+    // What could not go now goes with one of the next rounds.
+    try { state = await send(one, { clear: done.map(([notice]) => notice!), needs: needsNow(deps, who) }, []); } finally { if (state === 'waits') turn(rows, 'told'); }
+    if (last && state === 'told') db.prepare('UPDATE push_devices SET cleared = ? WHERE id = ?').run(JSON.stringify([...lately, now()]), one.id);
+  };
+
+  const round = async (): Promise<void> => {
+    sweep(deps);
+    db.prepare("DELETE FROM push_mail WHERE at < ?").run(now() - KEPT);
+    let next = Infinity;
+    const all = devicesOf(deps), due = all.filter((one) => {
+      const at = db.prepare("SELECT min(at) AS first, max(at) AS last FROM push_mail WHERE state = 'waits' AND device = ?").get(one.id) as { first: number | null; last: number };
+      if (at.first === null) return false;
+      const from = Math.max(Math.min(at.last + GATHER.ms, at.first + GATHER.most, now() + GATHER.most), notBefore(one));
+      if (from > now()) { next = Math.min(next, from - now()); return false; }
+      return !isQuiet(one.quiet === null ? null : JSON.parse(one.quiet) as Notices['quiet'], now());
+    });
+    // Some at a time: a slow one does not hold up the others. For one device it is one thing after the other: otherwise a word that the last notice goes can take the new one with it.
+    const away = async ({ id }: DeviceRow) => { const still = deviceBy(deps, id); if (still) await takeAway(still); };
+    const line = [...due.map((one) => async () => { await tell(one); await away(one); }), ...all.filter((one) => !due.includes(one)).map((one) => () => away(one))];
+    await Promise.all(Array.from({ length: 20 }, async () => {
+      for (let work = line.shift(); work && !over; work = line.shift()) try { await work(); wrong = 0; } catch (error) { if (!over && wrong++ % 20 === 0) deps.log(`push: one device could not be told: ${(error as { code?: string })?.code ?? (error as Error)?.name}`); }
+    }));
+    if (next < Infinity) ring(Math.min(MINUTE, next));
+  };
+  const run = (): Promise<void> => {
+    if (over) return Promise.resolve();
+    if (running) { again = true; return running; }
+    return running = round().catch((error: unknown) => { if (!over) deps.log(`push: ${(error as { code?: string })?.code ?? (error as Error)?.name}`); }).finally(() => { running = null; if (again) { again = false; ring(); } });
+  };
+  /** The next round, after so long at the most. */
+  const ring = (ms = GATHER.ms) => {
+    const at = performance.now() + ms;
+    if (over || (timer && at >= rings)) return;
+    clearTimeout(timer); rings = at;
+    timer = setTimeout(() => { timer = undefined; void run(); }, ms);
+  };
+
+  // What was on its way when the server stopped: nobody knows whether it came.
+  db.prepare("UPDATE push_mail SET state = 'told' WHERE state = 'going'").run();
+  sweep(deps);
+  const said = () => ring(), ended = () => sweep(deps), clock = setInterval(() => void run(), MINUTE);
+  inside.on('said', said).on('session-ended', ended).on('stopped', ended).on('mailbox-gone', ended);
+  ring();
+  return async () => {
+    over = true;
+    clearTimeout(timer); clearInterval(clock);
+    inside.off('said', said).off('session-ended', ended).off('stopped', ended).off('mailbox-gone', ended);
+    await running;
+  };
+}

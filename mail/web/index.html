@@ -6,8 +6,16 @@
     <meta name="color-scheme" content="light dark" />
     <!-- The server may write the address of its Deft here. Without it the page learns it from the sign-in. See FRAME.md. -->
     <meta name="deft-address" content="" />
+    <!-- Which files this page belongs to. The build writes it, see files.ts. -->
+    <meta name="page-mark" content="__PAGE_MARK__" />
     <title>Email</title>
     <link rel="icon" type="image/webp" href="/src/assets/icon.webp" />
+    <!-- Installed it is an app with a window of its own. -->
+    <link rel="manifest" href="/app.webmanifest" crossorigin="use-credentials" />
+    <link rel="apple-touch-icon" href="/app/apple-180.png" />
+    <meta name="apple-mobile-web-app-title" content="Email" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FBFAF7" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0F0E0D" />
   </head>
   <body><div id="root"></div><script type="module" src="/main.tsx"></script></body>
 </html>
