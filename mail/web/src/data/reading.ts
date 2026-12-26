@@ -1,0 +1,111 @@
+/**
+ * What is read from the server for the threads: the open one, what stands beside it, the pictures of a draft, and the texts that are kept on this device.
+ * It belongs to `Mail` and works on its fields; it is a file of its own because the first picture does not need it.
+ */
+import type { Message } from '../../../shared/types.ts';
+import { Trouble } from './client.ts';
+import { KEEP_IN_MEMORY, type Mail } from './mail.ts';
+import { missing as textsFor } from './tidy.ts';
+import { makes } from './waiting.ts';
+
+const TEXTS = 25;
+/** So often the copy is put in order. */
+const TIDY = 10 * 60_000;
+
+/** `n`: how often it came older than what is known of it. The server gives an older one on purpose while it cannot fetch a mail, so the pauses grow. */
+export async function fetchThread(m: Mail, id: string, n = 0) {
+  const key = `thread ${id}`, life = m.life, asked = m.book.asking();
+  if (m.loading.has(key) || !m.session) return;
+  m.loading.add(key);
+  try {
+    const thread = await m.call('thread', { at: { id } });
+    if (life !== m.life || m.isGone(thread.mailbox)) return;
+    // Gone while it was read. When it is on the screen the server is asked again what became of it.
+    if (!m.book.still([thread], asked).length) { m.loading.delete(key); if (m.current === id && n < 5) void fetchThread(m, id, n + 1); return; }
+    m.put(thread);
+    const { messages: _, ...row } = thread;
+    m.book.show([row]);
+    if (thread.id !== id) { m.drafts.moved(id, thread.id); if (m.current === id) m.current = thread.id; m.onJoined(id, thread.id); m.threads.delete(id); }
+    void m.copy?.keepThreads([thread], m.world.now(), true);
+    m.changed();
+    // It has changed while it was read.
+    if (n < 5 && thread.version < (m.book.base.get(thread.id)?.version ?? 0)) setTimeout(() => { if (life === m.life && m.current === thread.id && (m.threads.get(thread.id)?.version ?? 0) < (m.book.base.get(thread.id)?.version ?? 0)) void fetchThread(m, thread.id, n + 1); }, n ? m.wait(n) : 0);
+  } catch (error) {
+    if (life !== m.life || !(error instanceof Trouble)) return;
+    if (error.status === 404) m.threads.delete(id);
+    if (!m.threads.has(id)) { m.missing.set(id, error); m.changed(); }
+  } finally { m.loading.delete(key); }
+}
+
+/** Texts for the inbox, a few at a time while nothing else is going on, so that opening does not wait and works offline. */
+export async function fill(m: Mail) {
+  if (m.filling || !m.copy) return;
+  m.filling = true;
+  const life = m.life;
+  try {
+    await new Promise((go) => setTimeout(go, m.world.hurry ? 0 : 400));
+    for (;;) {
+      if (life !== m.life || !m.line.up || m.phase !== 'in' || !m.copy) return;
+      const { copy } = m, now = m.world.now(), missing = textsFor(copy, m.book.base.values(), now, TEXTS), known = missing.map((id) => m.book.base.get(id)!.version);
+      if (!missing.length) break;
+      const asked = m.book.asking(), all = m.stay((await m.call('threadsById', { in: { ids: missing } })).threads);
+      if (life !== m.life) return;
+      const threads = m.book.still(all, asked);
+      await copy.keepThreads(threads, now);
+      if (life !== m.life) return;
+      for (const thread of threads) if (m.threads.size < KEEP_IN_MEMORY || m.threads.has(thread.id)) m.put(thread);
+      // What the server does not give, or what the copy does not keep, is not asked for again and again. What came in meanwhile is.
+      if (missing.some((id, i) => (copy.texts.get(id) ?? -1) < known[i]!)) break;
+      m.changed();
+    }
+    // The clock of the device can go back too.
+    if (Math.abs(m.world.now() - m.trimmedAt) < TIDY) return;
+    m.trimmedAt = m.world.now();
+    await m.copy?.trim(m.trimmedAt);
+  } catch { /* the next event starts it again */ } finally { m.filling = false; }
+}
+
+export async function beside(m: Mail, id: string) {
+  const { life, beat } = m, turn = (m.asks.get(id) ?? 0) + 1;
+  m.asks.set(id, turn); m.unasked.delete(id);
+  // An answer to an older question comes too late. And what came in since this one was asked is newer than the answer.
+  const quiet = async <T>(ask: Promise<T>, take: (one: T) => void) => {
+    try { const one = await ask; if (life !== m.life || m.asks.get(id) !== turn) return; take(one); for (const it of m.came) if (it.at > beat) m.put_(it); m.changed(); }
+    catch (error) { if (life === m.life && error instanceof Trouble && error.passing) m.unasked.add(id); /* shown as not known */ }
+  };
+  await Promise.all([
+    quiet(m.call('panel', { at: { id } }).then((one) => { m.unknown.delete(id); return one; }, (error: unknown) => { if (life === m.life && error instanceof Trouble && !error.silent && !m.unknown.has(id)) { m.unknown.add(id); m.changed(); } throw error; }), (one) => m.panels.set(id, one)),
+    quiet(m.call('notes', { at: { id } }), ({ notes }) => m.notes.set(id, notes)),
+    quiet(m.call('links', { at: { id } }), ({ links }) => { m.links.set(id, links); for (const one of m.unsure) if (links.some((link) => link.key === makes(one)!.in.key)) m.settled(one); }),
+  ]);
+}
+
+/** The mail's own pictures: from the copy, or from the server and then into the copy. */
+export async function pictures(m: Mail, message: Message, files: string[], show: (file: string, blob: Blob) => void): Promise<void> {
+  const missing: string[] = [], { life } = m;
+  for (const file of files) { const blob = await m.copy?.picture(message, file); if (life !== m.life) return; if (blob) show(file, blob); else missing.push(file); }
+  // A mail of ours can be asked for its files once it lies in the mailbox. It is drawn anew then.
+  if (!missing.length || (message.outgoing && message.id.endsWith(`.${message.outgoing.id}`))) return;
+  const { files: addresses } = await m.call('addresses', { at: { id: message.id }, in: { outside: false } });
+  await Promise.all(missing.map(async (file) => {
+    if (!addresses[file]) return;
+    const answer = await m.world.fetch(addresses[file]);
+    if (!answer.ok) return;
+    const blob = await answer.blob();
+    if (life !== m.life) return;
+    show(file, blob);
+    await m.copy?.keepPicture(message, file, blob);
+  }));
+}
+
+/** A picture that stands in the text of a draft. */
+export async function draftPicture(m: Mail, draft: string, file: string): Promise<string | null> {
+  const { urls } = m.uploads, id = m.drafts.all.get(draft)?.draft?.id, name = m.uploads.names.get(file) ?? m.drafts.all.get(draft)?.names?.[file] ?? file, known = urls.get(file) ?? urls.get(name), life = m.life;
+  if (known || !id) return known ?? null;
+  try {
+    const { show } = await m.call('draftFile', { at: { id, file: name } }), answer = show ? await m.world.fetch(show) : null;
+    if (!answer?.ok) return null;
+    const bytes = await answer.blob();
+    return life === m.life && m.drafts.all.has(draft) ? urls.get(name) ?? m.uploads.show(draft, name, bytes) : null;
+  } catch { return null; }
+}

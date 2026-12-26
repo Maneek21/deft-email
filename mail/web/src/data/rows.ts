@@ -1,0 +1,54 @@
+/** What a press does to a row before the server has answered, and which lists a row stands in. No state here. */
+import type { z } from 'zod';
+import type { Action, Group, Label, Place, ThreadRow, Where } from '../../../shared/types.ts';
+
+type Whole = z.input<typeof Action>;
+type Strip<T> = T extends unknown ? Omit<T, 'id' | 'threads'> : never;
+/** The part of an action that says what to do. */
+export type Do = Strip<Whole>;
+/** A thread as the person saw it: the version the server is told, and the newest mail that was there. */
+export type Seen = { id: string; seen: number; at: number };
+export type Query = { where: Where; mailbox?: string; label?: string; group?: Group };
+
+const withSent = (row: ThreadRow, place: Place): Place[] => (row.places.includes('sent') ? [place, 'sent'] : [place]);
+
+/** The row as it will look. Mail that came after the press stays where it is, so a move then changes nothing here. */
+export function pressed(row: ThreadRow, one: Do, sawAt: number, labels: ReadonlyMap<string, Label>): ThreadRow {
+  const newer = row.at > sawAt;
+  switch (one.do) {
+    case 'move': return newer ? row : { ...row, places: one.to === 'bin' ? ['bin'] : withSent(row, one.to), snoozedUntil: null };
+    case 'snooze': return newer ? row : { ...row, places: withSent(row, 'snoozed'), snoozedUntil: one.until };
+    case 'read': return !one.read || !newer ? { ...row, unread: !one.read } : row;
+    case 'star': return { ...row, starred: one.star };
+    case 'group': return { ...row, group: one.group, why: one.group === 'rest' ? null : one.group === row.group ? row.why : one.group === 'needs' ? 'You moved it here' : 'You are waiting for an answer' };
+    case 'own': return { ...row, owner: one.person };
+    case 'label': {
+      if (labels.get(one.label)?.kind !== 'folder') return { ...row, labels: one.on ? [...row.labels.filter((id) => id !== one.label), one.label] : row.labels.filter((id) => id !== one.label) };
+      if (newer) return row;
+      // A thread is in one folder at a time, and not in the inbox with it.
+      const others = row.labels.filter((id) => labels.get(id)?.kind !== 'folder');
+      return { ...row, labels: one.on ? [...others, one.label] : others, places: withSent(row, one.on ? 'archive' : 'inbox'), snoozedUntil: null };
+    }
+  }
+}
+
+const HIDDEN = new Set<Place>(['spam', 'bin']);
+export function belongs(row: ThreadRow, q: Query): boolean {
+  if (q.mailbox && row.mailbox !== q.mailbox) return false;
+  if (q.label && !row.labels.includes(q.label)) return false;
+  if (q.group && row.group !== q.group) return false;
+  switch (q.where) {
+    case 'starred': return row.starred && row.places.some((one) => !HIDDEN.has(one));
+    case 'all': return row.places.some((one) => !HIDDEN.has(one));
+    case 'drafts': return row.draft !== null;
+    case 'scheduled': return row.sending === 'scheduled';
+    default: return row.places.includes(q.where);
+  }
+}
+export const keyOf = (q: Query) => [q.where, q.mailbox ?? '', q.label ?? '', q.group ?? ''].join('|');
+/** Newest first. The id settles a tie, so that two rows never swap places. */
+export const newest = (a: ThreadRow, b: ThreadRow) => b.at - a.at || (a.id < b.id ? 1 : -1);
+
+/** What an undo puts back: only what an action can change. */
+export type Before = Pick<ThreadRow, 'places' | 'group' | 'why' | 'unread' | 'starred' | 'labels' | 'owner' | 'snoozedUntil'>;
+export const before = ({ places, group, why, unread, starred, labels, owner, snoozedUntil }: ThreadRow): Before => ({ places, group, why, unread, starred, labels, owner, snoozedUntil });
