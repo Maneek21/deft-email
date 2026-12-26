@@ -39,7 +39,7 @@ type Row = { id: number; agent: string; what: string; thread: string | null; at:
 /** A page of it for the person whose agents they are, the newest first. An old line gets a new time when its thing is looked at once more, so the time comes before the number. The subject is the one that the thread has now, and it is there only while they may read it. So is a draft to open and an action to take back. */
 export function logOf({ store, access }: Pick<Deps, 'store' | 'access'>, who: Who, cursor: string | undefined): Answer<'agentLog'> {
   const { db, now } = store, [, before, number] = /^(\d{1,15})\.(\d{1,15})$/.exec(cursor ?? '') ?? [];
-  const rows = db.prepare(`SELECT l.id, a.name AS agent, l.what, l.thread, l.at, d.id AS draft, t.id AS action, t.undo_until, t.undone_at, iif(t.id IS NULL, 0, (SELECT count(*) FROM agent_log o WHERE o.agent = l.agent AND o.what = l.what)) AS threads FROM agent_log l JOIN agents a ON a.id = l.agent
+  const rows = db.prepare(`SELECT l.id, a.name AS agent, l.what, l.thread, l.at, d.id AS draft, t.id AS action, t.undo_until, t.undone_at, iif(t.id IS NULL, 0, (SELECT count(*) FROM json_each(t.answer, '$.threads') WHERE value ->> 'ok')) AS threads FROM agent_log l JOIN agents a ON a.id = l.agent
     LEFT JOIN actions t ON t.id = substr(l.what, instr(l.what, ' ') + 1) AND t.person = a.person LEFT JOIN drafts d ON d.id = substr(l.what, instr(l.what, ' ') + 1) AND d.person = a.person AND d.sent_at IS NULL
     WHERE a.person = ? AND l.at >= ? AND (l.at, l.id) < (?, ?) ORDER BY l.at DESC, l.id DESC LIMIT ?`).all(who.person.id, now() - KEPT, Number(before ?? Number.MAX_SAFE_INTEGER), Number(number ?? Number.MAX_SAFE_INTEGER), PAGE + 1) as Row[];
   const page = rows.slice(0, PAGE), last = page.at(-1);

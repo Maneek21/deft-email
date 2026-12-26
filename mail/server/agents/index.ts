@@ -6,8 +6,6 @@ import { newId } from '../store/cipher.ts';
 import { logOf, tidyLog } from './log.ts';
 
 export { mcp } from './mcp.ts';
-/** What was done with one key and one thing is asked for with every line of the list, and before every line that is written. */
-export const migrations = ['CREATE INDEX agent_log_what ON agent_log (agent, what)'];
 
 type Agent = z.infer<typeof Shape>;
 type Row = { id: string; name: string; may: string; made_at: number; used_at: number | null };
