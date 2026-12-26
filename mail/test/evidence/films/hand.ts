@@ -85,7 +85,7 @@ test('at hand', ({ browser }) => make(new Film('14-at-hand', 'At hand', browser)
       await see('one less needs her, and the number follows', async () => { await expect.poll(badge, { timeout: 10_000 }).toBe(before - 1); expect(needs()).toBe(before - 1); });
     }, 'one-less', () => right.hand.page);
     film.aside = 'The browser asks her once whether she agrees. Here it is told to say yes';
-    await film.step('Email shall open the addresses on other pages', async (see) => {
+    await film.step('She lets Email open the addresses on other pages', async (see) => {
       const own = await context.newCDPSession(page);
       await own.send('Page.setRPHRegistrationMode', { mode: 'autoAccept' });
       await hand.thisDevice();
