@@ -10,7 +10,7 @@ import { remember, type Over, type Place } from './place.ts';
 export const WHY: Record<More, string> = {
   files: 'To save files, Email needs one more permission from Deft. It is used only when you press Save.',
   events: 'To put events in your calendar, Email needs one more permission from Deft. It is used only when you press Save.',
-  defty: 'To ask Defty, Email needs one more permission from Deft. It is used only when you press a button here. The first one takes you to Deft.',
+  defty: 'To ask Defty, Email needs one more permission from Deft. It is used only when you press a button here. The first press asks Deft for it.',
 };
 /** What the panel of Defty begins with when somebody comes back from there. It is taken once. */
 export const brought: { defty: { thread: string; text: string; told: string | null } | null } = { defty: null };

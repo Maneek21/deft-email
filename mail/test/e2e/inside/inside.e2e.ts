@@ -272,6 +272,29 @@ test('one more permission out of the frame: it is given in a tab of its own, and
   await expect(page).toHaveURL(`${DEFT}/calendar?event=${place.one.deft.events[0]!.id as string}`);
 });
 
+test('asking Defty out of the frame: the permission is given in a tab of its own, the words stay in the panel, and the draft lies in the frame', async ({ place }) => {
+  const { defty } = place.one.deft;
+  defty.knows = true;
+  const context = await place.browser(), page = await place.deft(context, MAYA), email = inside(page), panel = email.getByRole('region', { name: 'Defty' });
+  await enter(context, page);
+  await press(page, row(email, SUBJECT).locator('[data-main]'));
+  await press(page, email.getByRole('button', { name: 'Ask Defty' }));
+  await expect(panel).toContainText('Email needs one more permission from Deft.');
+  await panel.getByLabel('What should Defty do?').fill('say yes, propose Friday');
+  const draft = panel.getByRole('button', { name: 'Draft a reply' }), tab = await opens(context, () => press(page, draft));
+  await allow(tab, 'Maya');
+  // Its own window has the panel too, with the words in it. Neither of the two asks anything by itself.
+  await expect(tab.getByRole('region', { name: 'Defty' }).getByLabel('What should Defty do?')).toHaveValue('say yes, propose Friday');
+  await tab.close();
+  await email.locator('html').evaluate(() => { dispatchEvent(new Event('focus')); });
+  await expect(panel).not.toContainText('Email needs one more permission from Deft.');
+  await expect(panel.getByLabel('What should Defty do?')).toHaveValue('say yes, propose Friday');
+  expect(defty.questions).toEqual([]);
+  await press(page, draft);
+  await expect(email.getByRole('textbox', { name: 'Message' })).toContainText('Friday suits me.');
+  expect(defty.questions).toHaveLength(1);
+});
+
 test('only the page of Deft at the top is heard', async ({ place }) => {
   const context = await place.browser(), page = await place.deft(context, MAYA), email = inside(page);
   await enter(context, page);
