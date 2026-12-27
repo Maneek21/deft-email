@@ -98,9 +98,6 @@ export const command = (id: string) => COMMANDS.find((one) => one.id === id)!;
 export function runCommand(id: string) { const one = command(id); if (!one.ready || one.ready()) one.run(); }
 
 const KEYS = new Map(COMMANDS.flatMap((one) => one.keys.map((key) => [key, one] as const)));
-const NAMES: Record<string, string> = { mod: MOD, shift: 'Shift', ArrowDown: '↓', ArrowUp: '↑', Escape: 'Esc' };
-/** "shift+u" and "g i" as the caps to draw. */
-export const caps = (key: string) => key.split(/[+ ](?=.)/).map((one) => NAMES[one] ?? (one.length === 1 ? one.toUpperCase() : one));
 
 /** A sign that a keyboard has only behind AltGr, or behind the option key of a Mac. Windows says Ctrl and Alt for that key. */
 const bySecondHand = (event: KeyboardEvent) => event.key.length === 1 && !/[\p{L}\p{N}\s]/u.test(event.key) && (event.getModifierState('AltGraph') || (event.altKey && (isMac || event.ctrlKey)));
