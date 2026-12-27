@@ -566,6 +566,8 @@ export class Mail {
     const down = trouble?.silent ?? false;
     if (!down) this.heardAt = this.world.now();
     if (trouble?.code === 'server-restored') { void this.restored(); return; }
+    // The device has its line, and still nobody answers.
+    if (down && !this.line.up && this.line.why === 'device' && this.world.online()) { this.line = { ...this.line, why: 'server' }; this.changed(); }
     if (down === !this.line.up) return;
     this.line = { up: !down, since: this.world.now(), why: down && this.world.online() ? 'server' : 'device' };
     if (down) { this.stale = true; this.beat_(); }
@@ -589,10 +591,14 @@ export class Mail {
   /** What the browser says about its network. */
   network(up: boolean) {
     // The lines break before the browser says why, and until then it looked as if the server were away.
-    if (!up && !this.line.up && this.line.why === 'server') { this.line = { ...this.line, why: 'device' }; this.changed(); }
-    if (!up && this.line.up) { this.line = { up: false, since: this.world.now(), why: 'device' }; this.stale = true; this.pulses = 0; this.beat_(); this.changed(); }
+    const { line } = this, turn = (why: Line['why']) => { this.line = { ...line, why }; this.changed(); };
+    if (!up && !line.up && line.why === 'server') { this.away = this.world.now() - line.since > 5000; turn('device'); }
+    if (!up && this.line.up) { this.away = false; this.line = { up: false, since: this.world.now(), why: 'device' }; this.stale = true; this.pulses = 0; this.beat_(); this.changed(); }
+    // The server was away before the device was. That is what is true again.
+    if (up && !line.up && line.why === 'device' && this.away) turn('server');
     if (up) { this.nudge?.(); this.stream?.now(); if (this.phase === 'in') void this.network_(); }
   }
+  private away = false;
 
   // ── What the server tells ───────────────────────────────────────
   private hear({ n, event }: Numbered) {
