@@ -356,7 +356,7 @@ textarea.input { display: block; padding-block: 7px; resize: none; }
 [data-dragging] :is(.nav-row, .title-button)[data-over] { background: var(--accent-fill) !important; color: var(--on-primary-container) !important; } [data-dragging] [data-over] :is(svg, .place-title, .count, span) { color: inherit !important; }
 /* The bar over the list while something is chosen. */
 .chosen-bar { gap: 2px; font-size: .8125rem; line-height: 1.125rem; }
-.head-check { z-index: 1; left: 6px; bottom: auto; height: 4.25rem; } .head-check:is(:hover, [data-on]), .head-check:has(+ .list-top:hover) { opacity: 1; } @media (hover: none) { .head-check:not([data-on]) { display: none; } }
+.head-check { z-index: 1; left: 6px; bottom: auto; height: 4.25rem; padding-top: 6px; } .head-check:is(:hover, [data-on]), .head-check:has(+ .list-top:hover) { opacity: 1; } @media (hover: none) { .head-check:not([data-on]) { display: none; } }
 .page-title { font-size: 1.8125rem; line-height: 2.25rem; overflow-wrap: anywhere; }
 @media (max-width: 45em) {
   .chosen-bar .icon-button { flex: 0 1 44px; min-width: 40px; } .chosen-bar p { padding-left: 4px; font-size: .875rem; } .chosen-bar { gap: 0; padding: 0 2px; }
