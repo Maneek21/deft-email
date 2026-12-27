@@ -97,12 +97,16 @@ export function change(ids: string[], what: Do, text: string | ((n: number) => s
   if (!ids.length) return;
   // What we wrote ourselves lies in Sent and nowhere else. Only the bin takes it from there.
   if ((what.do === 'move' && what.to !== 'bin') || what.do === 'snooze' || (what.do === 'label' && mail.book.labels.get(what.label)?.kind === 'folder')) { ids = ids.filter((id) => !onlySent(id)); if (!ids.length) { closeOverlay(); toast('Your own mail stays in Sent.', { ms: 4000 }); return; } }
-  const s = get(), next = leaves ? after(ids, visible(), then) : undefined, wasOpen = s.current, done = mail.act(ids, what);
+  const go = leaves && onward(ids, then), wasOpen = get().current, done = mail.act(ids, what);
   if (!done) return;
   set({ selected: new Set(), overlay: null });
-  // On a phone the list comes back; beside the list, the next thread opens.
-  if (leaves && wasOpen && ids.includes(wasOpen)) { if (s.opened && isPhone()) { mail.current = null; set({ current: null, opened: false }); } else show(next ?? null); }
+  if (go) go();
   toast(typeof text === 'string' ? text : text(ids.length), { acts: done.acts, undo: () => { done.undo(); if (wasOpen && ids.includes(wasOpen) && !isPhone()) show(wasOpen); } });
+}
+/** Where one goes when these leave the list, asked before they do. On a phone the list comes back; beside the list, the next thread opens. */
+export function onward(ids: string[], then: 'next' | 'previous' = 'next'): () => void {
+  const next = after(ids, visible(), then), { current } = get();
+  return () => { if (current && ids.includes(current)) { if (get().opened && isPhone()) { mail.current = null; set({ current: null, opened: false }); } else show(next ?? null); } };
 }
 function after(ids: string[], list: string[], then: 'next' | 'previous') {
   // What has left the list already is looked for where it stood.

@@ -10,7 +10,7 @@ const mail = (id: string, more: Partial<Message>): Message => ({ id, thread: '',
 const rows = [
   row('report', { subject: 'Annual report', people: [{ ...who('Marcus Hale'), team: false, me: false }], unread: true, labels: ['l1'], at: NOW - DAY }),
   row('sent', { subject: 'Benches', people: [{ ...ME, team: true, me: true }], places: ['sent'], at: NOW - 20 * DAY }),
-  row('old', { subject: 'Old report', people: [{ ...who('Ruth Ade'), team: false, me: false }], places: ['archive'], at: NOW - 200 * DAY, starred: true }),
+  row('old', { subject: 'Old report', people: [{ ...who('Ruth Ade'), team: false, me: false }], places: ['archive'], at: NOW - 200 * DAY, starred: true, muted: true }),
   row('junk', { subject: 'Report your prize', people: [{ ...who('Prize Desk'), team: false, me: false }], places: ['spam'], at: NOW - 2 * DAY }),
 ];
 const texts = new Map<string, Thread>([
@@ -21,7 +21,7 @@ const labels: Label[] = [{ id: 'l1', mailbox: 'ines', kind: 'label', name: 'Clie
 const look = (typed: string) => { const { found, unsure } = searchHere(readTerms(typed, NOW), { rows, texts: (id) => texts.get(id), labels, mine: new Set([ME.email]) }); return { ids: found.map((one) => one.row.id), unsure }; };
 
 test('the words are read as the server reads them', () => {
-  for (const typed of ['spring plan', '"spring plan" -draft', 'from:amara to:felix cc:"Lena Quist"', '-to:felix', 'in:archive -in:inbox in:clients label:Clients', 'before:2026-12-01 after:2026-11 before:1.12.2026', 'newer_than:2w -older_than:6m older:1y newer:3h', 'is:unread is:read is:starred has:file has:stars in:trash', 'before:tomorrow larger:5m from: is:odd', 'from: "Marcus Hale" 12:30', '„so“ -', 'subject:invoice subject:"-"']) expect(readTerms(typed, NOW).map(({ typed: _, ...one }) => one), typed).toEqual(readQuery(typed, NOW));
+  for (const typed of ['spring plan', '"spring plan" -draft', 'from:amara to:felix cc:"Lena Quist"', '-to:felix', 'in:archive -in:inbox in:clients label:Clients', 'before:2026-12-01 after:2026-11 before:1.12.2026', 'newer_than:2w -older_than:6m older:1y newer:3h', 'is:unread is:read is:starred is:muted -is:muted in:muted has:file has:stars in:trash', 'before:tomorrow larger:5m from: is:odd', 'from: "Marcus Hale" 12:30', '„so“ -', 'subject:invoice subject:"-"']) expect(readTerms(typed, NOW).map(({ typed: _, ...one }) => one), typed).toEqual(readQuery(typed, NOW));
 });
 test('places, people, labels and dates work on what is here', () => {
   expect(look('report').ids).toEqual(['report', 'old']);
@@ -36,6 +36,8 @@ test('places, people, labels and dates work on what is here', () => {
   expect(look('after:2026-11-01 is:read').ids).toEqual(['sent']);
   expect(look('from:me').ids).toEqual(['sent']);
   expect(look('is:starred').ids).toEqual(['old']);
+  expect(look('is:muted').ids).toEqual(['old']);
+  expect(look('report -is:muted').ids).toEqual(['report']);
 });
 test('the text of the mail is looked at, by the beginnings of words and without accents', () => {
   expect(look('printer').ids).toEqual(['report']);

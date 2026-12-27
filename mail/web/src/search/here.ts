@@ -6,7 +6,7 @@ import type { Label, Message, Place, Thread, ThreadRow } from '../../../shared/t
 
 type In = Place | 'anywhere';
 export type Term = { not: boolean; /** As it stands in the field. */ typed: string } & (
-  | { is: 'words' | 'from' | 'to' | 'cc' | 'subject'; text: string; exact: boolean } | { is: 'file' } | { is: 'unread'; on: boolean } | { is: 'starred' }
+  | { is: 'words' | 'from' | 'to' | 'cc' | 'subject'; text: string; exact: boolean } | { is: 'file' } | { is: 'unread'; on: boolean } | { is: 'starred' } | { is: 'muted' }
   | { is: 'place'; place: In } | { is: 'label'; name: string } | { is: 'before' | 'after'; at: number });
 const PLACES: Record<string, In> = { inbox: 'inbox', snoozed: 'snoozed', archive: 'archive', archived: 'archive', sent: 'sent', spam: 'spam', junk: 'spam', bin: 'bin', trash: 'bin', anywhere: 'anywhere', all: 'anywhere' };
 export const FIELDS = /^(from|to|cc|subject|has|is|in|label|before|after|older_than|newer_than|older|newer)$/;
@@ -40,6 +40,7 @@ export function readTerms(typed: string, now: number): Term[] {
     else if (name === 'has' && /^(files?|attachments?)$/.test(low)) terms.push({ ...base, is: 'file' });
     else if (name === 'is' && (low === 'unread' || low === 'read')) terms.push({ ...base, is: 'unread', on: low === 'unread' });
     else if (/^(is|in|has)$/.test(name) && /^(starred|stars?)$/.test(low)) terms.push({ ...base, is: 'starred' });
+    else if (name === 'is' && low === 'muted') terms.push({ ...base, is: 'muted' });
     else if ((name === 'in' || name === 'is') && Object.hasOwn(PLACES, low)) terms.push({ ...base, is: 'place', place: PLACES[low]! });
     else if (name === 'label' || name === 'in') terms.push({ ...base, is: 'label', name: text });
     else if (at !== null) terms.push({ ...base, is: name === 'before' || name.startsWith('older') ? 'before' : 'after', at });
@@ -72,6 +73,7 @@ export function searchHere(terms: Term[], { rows, texts, labels, mine }: World):
       case 'file': return mail ? mail.files.some((one) => !one.inline) : row.files > 0;
       case 'unread': return (row.unread && (!mail || mail.unread)) === term.on;
       case 'starred': return row.starred;
+      case 'muted': return row.muted === true;
       case 'place': return term.place === 'anywhere' || places.includes(term.place);
       case 'label': return named(term.name).some((id) => row.labels.includes(id));
       case 'before': return (mail ?? row).at < term.at;

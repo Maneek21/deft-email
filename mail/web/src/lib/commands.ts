@@ -97,7 +97,7 @@ export const boxCommands = (): Command[] => [{ id: 'box-all', name: 'All mailbox
 export const command = (id: string) => COMMANDS.find((one) => one.id === id)!;
 export function runCommand(id: string) { const one = command(id); if (!one.ready || one.ready()) one.run(); }
 
-const KEYS = new Map(COMMANDS.flatMap((one) => one.keys.map((key) => [key, one] as const)));
+export const KEYS = new Map(COMMANDS.flatMap((one) => one.keys.map((key) => [key, one] as const)));
 const NAMES: Record<string, string> = { mod: MOD, shift: 'Shift', ArrowDown: '↓', ArrowUp: '↑', Escape: 'Esc' };
 /** "shift+u" and "g i" as the caps to draw. */
 export const caps = (key: string) => key.split(/[+ ](?=.)/).map((one) => NAMES[one] ?? (one.length === 1 ? one.toUpperCase() : one));

@@ -6,6 +6,7 @@ import { Mail } from '../data/mail.ts';
 import { placeOf } from '../data/session.ts';
 import { day, now } from './time.ts';
 import { tabsOf } from '../data/tabs.ts';
+import type { MenuItem } from '../ui/bits.tsx';
 import type { EventDraft, PageDraft, TaskDraft } from '../deft/drafts.ts';
 
 export type Overlay = Shown & { /** What stood there before this was opened over it. It comes back as it was. */ under?: Overlay };
@@ -19,8 +20,8 @@ type Shown =
   | { kind: 'leave-list'; message: string; thread: string; way: 'press' | 'mail' | 'page'; to: string; from: string }
   /** `kept`: what stood in the card before, when it is opened again. */
   | { kind: 'task'; id: string; kept?: TaskDraft } | { kind: 'save'; id: string; picked?: { text: string; message: string | null }; kept?: PageDraft } | { kind: 'event'; id: string; invite?: Invite; kept?: EventDraft; told?: string }
-  /** A time for a mail to go out. */
-  | { kind: 'later'; title: string; verb: string; anchor: DOMRect | null; run: (at: number) => void }
+  /** A time for a mail to go out. `once`: another way for it to go, at once and for this one time. */
+  | { kind: 'later'; title: string; verb: string; anchor: DOMRect | null; run: (at: number) => void; once?: MenuItem }
   /** When to say that nobody has answered. `on`: what was chosen before, and null takes it away. */
   | { kind: 'if-nobody'; anchor: DOMRect | null; on: Remind | null; run: (when: Remind | null) => void }
   /** The saved replies that can be called from this mailbox. */

@@ -9,6 +9,7 @@ import { fits, seldom } from '../lib/also.ts';
 import { editor } from '../lib/back.ts';
 import { boxCommands, caps, COMMANDS, searchFor, type Command, type CommandGroup } from '../lib/commands.ts';
 import { GROUPS, placeOf } from '../lib/lists.ts';
+import { mute, muteWord } from '../lib/mute.ts';
 import { printThread } from '../lib/print.ts';
 import { closeOverlay, get, isPhone, mail, maySend, maySort, set, useApp, useMail, type Overlay } from '../lib/store.ts';
 import { clockFor, now, toField, twice, whenFull } from '../lib/time.ts';
@@ -193,6 +194,7 @@ function moreItems(ids: string[], first: ThreadRow, at?: DOMRect): MenuItem[] {
     ...(may ? [{ label: unread ? 'Mark read' : 'Mark unread', icon: unread ? MailOpen : Mail, keys: caps(unread ? 'shift+i' : 'shift+u'), run: () => { toggleUnread(ids); if (phone) set({ opened: false }); } },
     ...(phone ? [] : [{ label: starred ? 'Remove the star' : 'Star', icon: Star, keys: ['S'], run: () => toggleStar(ids) }]),
     { label: 'Label', icon: Tag, keys: ['L'], run: over('label') }, { label: 'Move to', icon: MoveRight, keys: ['V'], run: over('move') },
+    { label: muteWord(ids.filter((id) => maySort(id))), icon: BellOff, keys: ['M'], run: () => mute(ids) },
     ...(first.places.includes('inbox') || (at && back) ? [] : [{ label: 'Back to the inbox', icon: CornerUpLeft, run: () => moveTo(ids, 'inbox') }])] as MenuItem[] : []),
     ...always(ids),
     ...(ids.some(waitsFor) ? [{ label: 'Remind me if nobody answers', icon: Bell, keys: ['W'], run: () => setTimeout(() => set({ overlay: { kind: 'remind', ids: ids.filter(waitsFor), ...(at ? { at } : {}) } }), 0) }] : []),
@@ -228,7 +230,7 @@ function Over({ overlay }: { overlay: Overlay }) {
   switch (overlay.kind) {
     case 'palette': return <Palette />;
     case 'help': return <Help />;
-    case 'later': return <Menu label={overlay.title} anchor={overlay.anchor} align="end" onClose={() => set((s) => (s.overlay === overlay ? { overlay: null } : {}))} items={timeItems(overlay.run, overlay.verb)} />;
+    case 'later': return <Menu label={overlay.title} anchor={overlay.anchor} align="end" onClose={() => set((s) => (s.overlay === overlay ? { overlay: null } : {}))} items={[...timeItems(overlay.run, overlay.verb), ...(overlay.once ? [{ custom: null }, overlay.once] : [])]} />;
     case 'if-nobody': return <Menu label="Remind me if nobody answers" anchor={overlay.anchor} align="end" onClose={() => set((s) => (s.overlay === overlay ? { overlay: null } : {}))} items={remindItems(overlay.run, overlay.on)} />;
     case 'replies': return <RepliesMenu overlay={overlay} />;
     case 'save-reply': return <SaveReply html={overlay.html} lost={overlay.lost} box={overlay.box} />;

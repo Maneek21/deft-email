@@ -3,7 +3,7 @@ import type { Address } from '../../../shared/types.ts';
 
 /** The words before a colon that mean something. They are Gmail's. */
 export const HELP: { example: string; says: string }[] = [
-  { example: 'from:amara', says: 'who wrote it' }, { example: 'to:felix', says: 'who got it' }, { example: 'subject:invoice', says: 'words in the subject' }, { example: 'has:file', says: 'with an attachment' }, { example: 'is:unread', says: 'or is:starred' },
+  { example: 'from:amara', says: 'who wrote it' }, { example: 'to:felix', says: 'who got it' }, { example: 'subject:invoice', says: 'words in the subject' }, { example: 'has:file', says: 'with an attachment' }, { example: 'is:unread', says: 'or is:starred, is:muted' },
   { example: 'in:archive', says: 'a place or a label' }, { example: 'before:2026-12-01', says: 'older than a day' }, { example: 'newer_than:2w', says: 'of the last two weeks' }, { example: '"spring plan"', says: 'exactly these words' }, { example: '-draft', says: 'without this word' },
 ];
 type Term = { not: boolean; key: string; value: string };

@@ -1,13 +1,14 @@
 import '../styles/later.css';
 import { Fragment, memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { Archive, ArrowLeft, Bell, BookOpen, CalendarDays, ChevronDown, ChevronUp, Clock, CornerUpLeft, EllipsisVertical, Forward, Lock, MapPin, PanelRight, PenLine, Repeat, ReplyAll, ShieldAlert, SquareCheck, Star, Trash2 } from 'lucide-react';
+import { Archive, ArrowLeft, Bell, BellOff, BookOpen, CalendarDays, ChevronDown, ChevronUp, Clock, CornerUpLeft, EllipsisVertical, Forward, Lock, MapPin, PanelRight, PenLine, Repeat, ReplyAll, ShieldAlert, SquareCheck, Star, Trash2 } from 'lucide-react';
 import type { Address, Attachment, Invite, Message, Thread as ThreadType, ThreadRow } from '../../../shared/types.ts';
 import { archive, archiveWord, goTo, moveTo, step, toggleStar } from '../lib/actions.ts';
 import { hasStep } from '../lib/deeds.ts';
 import { leaveThread } from '../lib/back.ts';
 import { askDefty, caps, command, into, runCommand, showDetails } from '../lib/commands.ts';
 import { clean } from '../lib/html.ts';
+import { mute } from '../lib/mute.ts';
 import { calledBefore, get, mail, maySend, maySort, set, toast, useApp, useMail, useToday, whenBack } from '../lib/store.ts';
 import { clock, dayDiff, when, whenFull, whenIn } from '../lib/time.ts';
 import { dateHere, dayName, monthShort } from '../lib/dates.ts';
@@ -232,6 +233,7 @@ function Links({ row }: { row: ThreadRow }) {
   return <div className="links">
     {mailbox?.shared && <span className="chip">{mailbox.email}</span>}
     {row.waits && <button type="button" className="chip wait-chip" data-tip="Change or end it" onClick={() => set({ overlay: { kind: 'remind', ids: [row.id] } })}><Bell size={12} aria-hidden="true" /><span className="ellipsis">{row.waits.back ? unanswered(row.waits) : `Reminds you ${whenIn(row.waits.until)}, if nobody answers`}</span></button>}
+    {row.muted && <button type="button" className="chip" disabled={mailbox?.may === 'read'} data-tip="New mail in this thread skips the inbox" onClick={() => mute([row.id])}><BellOff size={12} aria-hidden="true" />Muted<span className="chip-do">Unmute</span></button>}
     {mine.map((one) => <button key={one.id} type="button" className="chip" disabled={mailbox?.may === 'read'} aria-label={`${one.kind === 'folder' ? 'Folder' : 'Label'} ${one.name}, change`} onClick={() => set({ overlay: { kind: 'label', ids: [row.id] } })}><LabelMark label={one} size={12} />{one.name}</button>)}
     <LinkChips id={row.id} />
     {notes > 0 && <button type="button" className="chip note-chip" onClick={() => runCommand('note')}><Lock size={12} aria-hidden="true" />{many(notes, 'private note')}</button>}

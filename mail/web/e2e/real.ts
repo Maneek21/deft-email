@@ -268,6 +268,13 @@ export class RealSite {
         this.names.set(name!, mail.thread);
         return true;
       }
+      // One more mail in a thread, from somebody who wrote there before.
+      case 'arriveOn': {
+        const seed = seeds(this.at).find((x) => x.id === args[0])!, from = person(seed.m.find(([who]) => who !== 'me')![0]), { id, box: world } = box(seed.box ?? 'ines'), messageId = `${seed.id}-more-${one.now()}@made-up.example`, last = [...one.store.mail(id).byMessageId(`${seed.id}-1@made-up.example`)][0]!;
+        world.deliver({ from: { name: from.name, email: from.email }, to: [{ name: '', email: BOXES.find((x) => x.id === (seed.box ?? 'ines'))!.email }], subject: `Re: ${last.subject}`, text: args[1] as string, messageId, answers: [`${seed.id}-1@made-up.example`], at: one.now(), unread: true });
+        await until(() => sql(one.store.mail(id), 'SELECT 1 FROM messages WHERE message_id = ?').get(messageId), 'the mail did not come in');
+        return true;
+      }
       case 'answers': { const { id, box: world } = box(args[0]); world.away = { on: args[1] !== null, from: null, until: null, text: 'I am away and answer when I am back.', outside: null, who: 'everybody', ...args[1] as object }; await this.look(id); return true; }
       case 'may': {
         const { id } = box(args[0]);
