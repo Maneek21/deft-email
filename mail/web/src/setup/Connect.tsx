@@ -1,6 +1,6 @@
 /** Bringing in a mailbox: the address, how to sign in there, and then the mail itself. One question at a time, and the way back is always there. */
 import '../styles/later.css';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, ExternalLink } from 'lucide-react';
 import type { Mailbox } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
@@ -19,6 +19,9 @@ type Door = { host: string; port: string; tls: 'tls' | 'starttls' };
 type Said = { text: string; fix: string | null };
 const PORTS = { imap: { tls: '993', starttls: '143' }, smtp: { tls: '465', starttls: '587' } };
 const said = (error: unknown): Said => { if (!(error instanceof Trouble)) throw error; return error; };
+
+/** A long address goes on in the next line behind its @ or a dot, and not in the middle of a name. */
+const again_ = ({ name }: Mailbox) => <>Sign in to {name.split(/(?<=[@.])/).map((part, i) => <Fragment key={i}>{i > 0 && <wbr />}{part}</Fragment>)} again</>;
 
 /** `again`: a mailbox that was signed out. Its address is known. */
 export function Connect({ again }: { again?: Mailbox }) {
@@ -79,7 +82,7 @@ export function Connect({ again }: { again?: Mailbox }) {
     const go = (event: React.FormEvent) => { event.preventDefault(); const address = email.trim(); if (!isAddress(address)) { setWrong({ text: 'That does not look like an email address.', fix: 'Write it like ines@studio.example.' }); return; } void ask(address); };
     return <div className="first-run"><form className="first-box" onSubmit={go} noValidate aria-label="Your address">
       {(others || again) && <button type="button" className="btn ghost back" onClick={leave}><ArrowLeft size={14} aria-hidden="true" />Back</button>}
-      <div className="first-words"><h1 className="page-title">{again ? `Sign in to ${again.name} again` : others ? 'Connect another mailbox' : 'Bring in your mail'}</h1><p className="lede">{again ? 'Nothing that is here is lost.' : 'Your mail stays with your mail provider. You can disconnect at any time.'}</p></div>
+      <div className="first-words"><h1 className="page-title">{again ? again_(again) : others ? 'Connect another mailbox' : 'Bring in your mail'}</h1><p className="lede">{again ? 'Nothing that is here is lost.' : 'Your mail stays with your mail provider. You can disconnect at any time.'}</p></div>
       <div className="card-form"><label>Email address<input className="input big-input" type="email" name="email" autoComplete="email" autoCapitalize="off" spellCheck={false} autoFocus={!again} onFocus={(event) => { if (!again) event.target.select(); }} readOnly={Boolean(again)} value={email} aria-invalid={wrong !== null || undefined} aria-describedby={wrong ? 'connect-wrong' : undefined} onChange={(event) => { setEmail(event.target.value); setWrong(null); cancel(); }} /></label></div>
       <Wrong said={wrong} />
       <button type="submit" className="btn primary wide" disabled={busy !== null} aria-busy={busy !== null}>{busy ? 'Looking up your mail provider' : 'Continue'}</button>
@@ -114,7 +117,7 @@ function How({ email, known, again, busy, wrong, top, onBack, onCancel, onPasswo
   const cannot = page === 'microsoft' && known.steps.length > 0;
   return <div className="first-run"><form className="first-box" onSubmit={go} noValidate aria-label={`Sign in at ${known.provider}`}>
     <button type="button" className="btn ghost back" onClick={onBack}><ArrowLeft size={14} aria-hidden="true" />Back</button>
-    <div className="first-words"><h1 className="page-title" ref={top} tabIndex={-1}>{again ? `Sign in to ${again.name} again` : byHand ? 'Connect your mailbox' : `Connect ${known.provider}`}</h1><p className="lede address">{email}</p></div>
+    <div className="first-words"><h1 className="page-title" ref={top} tabIndex={-1}>{again ? again_(again) : byHand ? 'Connect your mailbox' : `Connect ${known.provider}`}</h1><p className="lede address">{email}</p></div>
     {again && again.health.state === 'signed-out' && <p>{again.health.text} {page ? '' : again.health.fix}</p>}
     {steps.length > 0 && <ol className="steps">{steps.map((one, i) => <li key={i}>{one.text}{one.url && <> <a className="text-link" href={/^https:\/\//.test(one.url) ? one.url : undefined} target="_blank" rel="noopener noreferrer">Open<ExternalLink size={12} aria-hidden="true" /><span className="sr-only"> step {i + 1} in a new tab</span></a></>}</li>)}</ol>}
     {byPassword && <div className="card-form">
