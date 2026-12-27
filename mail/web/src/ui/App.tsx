@@ -4,7 +4,7 @@ import { fetched } from '../data/client.ts';
 import { archive, archiveWord, goTo } from '../lib/actions.ts';
 import { leaveThread } from '../lib/back.ts';
 import { focusSearch, onKey, runCommand } from '../lib/commands.ts';
-import { calledBefore, closeOverlay, framed, get, idle, isPhone, mail, mainName, maySend, maySort, set, theme, toast, unsay, useApp, useMail, useToday, WIDE } from '../lib/store.ts';
+import { calledBefore, closeOverlay, framed, get, idle, isPhone, mail, mainName, maySend, maySort, set, theme, toast, unsay, useApp, useMail, useToday, WIDE, WIDER } from '../lib/store.ts';
 import { isRead } from '../lib/lists.ts';
 import { many, names } from '../lib/text.ts';
 import { compose, openDraft } from '../write/index.tsx';
@@ -68,7 +68,7 @@ export function App() {
 }
 
 function Home() {
-  const phone = usePhone(), wide = useMedia(WIDE), empty = useMail((m) => m.me !== null && m.me.mailboxes.length === 0);
+  const phone = usePhone(), beside = useApp((s) => s.wide && !framed), room = [useMedia(WIDE), useMedia(WIDER)], wide = room[Number(beside)], empty = useMail((m) => m.me !== null && m.me.mailboxes.length === 0);
   const opened = useApp((s) => s.opened), current = useApp((s) => s.current), writing = useApp((s) => s.writing), rail = useApp((s) => s.rail), several = useApp((s) => s.selected.size > 1), known = useMail((m) => Boolean(current && m.book.row(current))), fresh = useApp((s) => s.alone), overlay = useApp((s) => s.overlay !== null), chosen = useApp((s) => s.setup);
   const setup = chosen ?? (empty ? 'connect' : null), over = setup !== null && (phone || empty), canAsk = useMail((m) => Boolean(m.deft?.defty));
   // The panel of Defty has the question and what was typed. While it is open its mail stays under the settings, out of sight.

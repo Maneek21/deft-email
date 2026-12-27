@@ -119,9 +119,11 @@ export const holdToasts = (on: boolean) => { for (const { id } of state.toasts) 
 
 /** When the browser has nothing else to do. Safari does not know the word. */
 export const idle = (run: () => void) => { if ('requestIdleCallback' in window) window.requestIdleCallback(run, { timeout: 400 }); else setTimeout(run, 150); };
-/** Room is counted in letters, not in points: whoever has larger letters has less of it, as if the page was enlarged. 720 and 1180 px with letters as they come. */
-export const PHONE = '(max-width: 45em)', WIDE = '(min-width: 73.8125em)';
+/** Room is counted in letters, not in points: whoever has larger letters has less of it, as if the page was enlarged. 720 and 1180 px with letters as they come. The details need more of it beside the menu with names, or the mail between them has none. */
+export const PHONE = '(max-width: 45em)', WIDE = '(min-width: 73.8125em)', WIDER = '(min-width: 85.3125em)';
 export const isPhone = () => matchMedia(PHONE).matches;
+/** Whether the details stand beside the mail. Otherwise they come over it. */
+export const railFits = (s: State = state) => matchMedia(s.wide && !framed ? WIDER : WIDE).matches;
 /** One window less: the one that was under it is there again. */
 export const closeOverlay = () => set((s) => ({ overlay: s.overlay?.under ?? null }));
 export const framed = window.parent !== window;

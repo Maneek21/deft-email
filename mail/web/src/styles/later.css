@@ -198,8 +198,11 @@ textarea.input { display: block; padding-block: 7px; resize: none; }
 .wrong { color: var(--status-blocked-fg); font-size: .8125rem; font-weight: 500; }
 .btn.wide { min-height: 38px; width: 100%; }
 .chip .ring { width: 10px; height: 10px; border-width: 1.5px; }
-@media (max-width: 73.75em) {
-  .thread-bar .pill:not(:has(.defty-mark)) { font-size: 0; gap: 0; padding: 0 8px; }
+/* The names of the buttons over a thread go when they have no room beside each other, whatever took it. The one of Defty goes last. */
+@media (min-width: 45.0625em) {
+  .thread-bar { container: bar / inline-size; }
+  @container bar (max-width: 35.75em) { .pill:not(:has(.defty-mark)) { font-size: 0; gap: 0; padding: 0 8px; } }
+  @container bar (max-width: 30em) { .pill { font-size: 0; gap: 0; padding: 0 8px; } }
 }
 @media (max-width: 62.5em) {
   .thread-scroll { padding-inline: 18px; }

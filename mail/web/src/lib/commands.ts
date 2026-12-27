@@ -4,7 +4,7 @@ import { begins, compose } from '../write/index.tsx';
 import { archive, archiveWord, checkMail, chooseBy, goTo, listShown, markRead, moveTo, seen, setTheme, show, step, sortable, targets, toggleSelect, toggleStar, undoLast, visible, waitsFor } from './actions.ts';
 import { closeTop, editor, windowOpen } from './back.ts';
 import { WHERE } from './lists.ts';
-import { framed, get, isPhone, mail, maySend, sends, set, WIDE, type State } from './store.ts';
+import { framed, get, isPhone, mail, maySend, railFits, sends, set, type State } from './store.ts';
 
 export const isMac = /mac|iphone|ipad/i.test(navigator.platform);
 export const MOD = isMac ? '⌘' : 'Ctrl';
@@ -17,12 +17,11 @@ const openOver = (kind: 'palette' | 'help') => set(({ overlay }) => (overlay?.ki
 export const openCommands = () => openOver('palette');
 const waiting = () => (get().writing ? [] : targets().filter(waitsFor));
 const over = (kind: 'snooze' | 'move' | 'label' | 'more' | 'remind') => () => { const ids = kind === 'more' ? targets() : kind === 'remind' ? waiting() : sortable(); if (ids.length) set({ overlay: { kind, ids } }); };
-const wide = () => matchMedia(WIDE).matches;
 
 // The field gets the keyboard within the same tap or key: a phone opens its keyboard only then, and no letter is lost.
 export const focusSearch = () => { flushSync(() => set({ opened: false, setup: null, search: get().search ?? '' })); document.querySelector<HTMLInputElement>('#mail-search')?.focus(); };
-export const showDetails = () => { if (wide()) set((s) => ({ rail: !s.rail })); else set({ overlay: { kind: 'details' } }); };
-export function writeNote() { flushSync(() => set(wide() ? { rail: true } : { overlay: { kind: 'details' } })); const go = () => document.querySelector<HTMLTextAreaElement>('#team-note')?.focus(); go(); if (document.activeElement?.id !== 'team-note') setTimeout(go, 50); }
+export const showDetails = () => { if (railFits()) set((s) => ({ rail: !s.rail })); else set({ overlay: { kind: 'details' } }); };
+export function writeNote() { flushSync(() => set(railFits() ? { rail: true } : { overlay: { kind: 'details' } })); const go = () => document.querySelector<HTMLTextAreaElement>('#team-note')?.focus(); go(); if (document.activeElement?.id !== 'team-note') setTimeout(go, 50); }
 /** The panel closes nothing: whoever is writing a reply goes on with it below. */
 export const askDefty = () => { const id = seen(); if (id && mail.deft?.defty) set({ asking: id }); };
 /** The keyboard goes to the messages of this thread, as soon as they are drawn: Thread.tsx looks here. `named`: the thread that the address of the page asked for. */
