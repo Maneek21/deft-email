@@ -222,7 +222,8 @@ test('what was typed for a reply that has not begun is offered again, also when 
   await page.keyboard.press('Escape');
   // Longer than a moment: whoever is in the middle of a sentence goes on with it, and no letter is a key for the thread.
   await slow(6000);
-  await rows.nth(5).click(); await page.keyboard.press('r'); await page.keyboard.type('Soon');
+  await turn(page, 'mailFrom', 'more', 'lena', 'One more thing');
+  await row(page, 'more').locator('[data-main]').click(); await page.keyboard.press('r'); await page.keyboard.type('Soon');
   await expect(toasts).toContainText('What you type waits for it.', { timeout: 6000 });
   await expect(page.locator('.composer')).toHaveCount(0);
   await page.keyboard.type(', else e');
@@ -263,7 +264,8 @@ test('a word that is no command does not close a setting that is not saved', asy
   test.skip(isPhone(page));
   await open(page);
   await openSettings(page);
-  const name = page.getByLabel(/^Name in the menu/).first();
+  const box = page.locator('.set-box').first(), name = box.getByLabel(/^Name in the menu/);
+  await box.getByRole('button').first().click();
   await name.fill('Ines, at work');
   await command(page, 'zeppelin'); await page.keyboard.press('Enter');
   await expect(page.locator('.palette-row')).toHaveCount(0);
