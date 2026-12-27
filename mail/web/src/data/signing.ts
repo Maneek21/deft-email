@@ -97,7 +97,7 @@ export async function comeBack(mail: Mail, place: Place): Promise<void> {
 export async function unsentAll(m: Mail): Promise<{ drafts: number; presses: number }> {
   const { visit } = m, who = m.session?.who, kept = await m.copy?.unsent(), held = who ? await m.world.tabs?.held().catch(() => []) ?? [] : [];
   if (visit !== m.visit) return { drafts: 0, presses: 0 };
-  const risky = new Set([m.name]), others = held.reduce((sum, one) => { const [, tab, n, whose] = /^risk (\S+) (\d+) (.*)$/s.exec(one) ?? []; if (!tab || tab === m.name || whose !== nameOf(who!)) return sum; risky.add(tab); return sum + Number(n); }, 0);
+  const risky = new Set<string>([m.name]), others = held.reduce((sum, one) => { const [, tab, n, whose] = /^risk (\S+) (\d+) (.*)$/s.exec(one) ?? []; if (!tab || tab === m.name || whose !== nameOf(who!)) return sum; risky.add(tab); return sum + Number(n); }, 0);
   // What another tab is still bringing into the store: it left a copy of its words (`leaveWords`), and that goes with the sign-out too.
   const coming = who ? m.keeper.words<{ id: string }>(nameOf(who)).flatMap(([tab, all]) => (risky.has(tab) ? [] : all.map((one) => one.id))) : [];
   return { drafts: new Set([...m.drafts.unsaved().filter((id) => m.drafts.isMine(id)), ...[...kept?.drafts ?? [], ...coming].map((id) => m.drafts.all.now(id))]).size + others, presses: new Set([...m.waiting.map((one) => one.n), ...kept?.presses ?? []]).size };
