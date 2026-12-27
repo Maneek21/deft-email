@@ -13,7 +13,9 @@ import { PAGE } from './world.ts';
 /** Her own mailbox, and the domain in which it lies. */
 export const HER = { name: MAYA.name, email: 'maya.lindqvist@outlook.example' };
 const AT_MICROSOFT = ['outlook.example', 'studio.example'], ask = dns.resolveMx;
-dns.resolveMx = async (domain) => (AT_MICROSOFT.includes(domain) ? [{ exchange: `${domain.replace('.', '-')}.mail.protection.outlook.com`, priority: 10 }] : ask(domain));
+/** So many of these servers are open. Another part can run in this process afterwards, and there the studio is not at Microsoft. */
+let open = 0;
+dns.resolveMx = async (domain) => (open > 0 && AT_MICROSOFT.includes(domain) ? [{ exchange: `${domain.replace('.', '-')}.mail.protection.outlook.com`, priority: 10 }] : ask(domain));
 syncBuiltinESMExports();
 
 /** The mail of the last days, as if it had been written to this address. */
@@ -26,7 +28,8 @@ export const fill = async (box: MicrosoftMailbox, some = letters()): Promise<voi
 export type Beside = Awaited<ReturnType<typeof besideMicrosoft>>;
 /** `app`: whether this server has its app at Microsoft. */
 export async function besideMicrosoft(port: number, { app = true } = {}) {
+  open++;
   const url = `http://localhost:${port}`, microsoft = await startFakeMicrosoft({ back: `${url}/signed-in` }), one: Rig = await rig({ page: PAGE, config: { port, url, microsoft: app ? microsoft.config : null } }), maya = await one.signIn('u_maya');
   await maya.ask('settings', { in: { undoSeconds: 5 } });
-  return { url, microsoft, one, maya, boxes: () => one.store.db.prepare('SELECT count(*) FROM mailboxes').pluck().get() as number, async close() { await one.stop(); await microsoft.stop(); } };
+  return { url, microsoft, one, maya, boxes: () => one.store.db.prepare('SELECT count(*) FROM mailboxes').pluck().get() as number, async close() { open--; await one.stop(); await microsoft.stop(); } };
 }

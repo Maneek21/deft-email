@@ -7,7 +7,7 @@ import { enter, kept, until, world } from '../world.ts';
 
 const PAPER = 'Paper samples for the spring book';
 test('empty, filling, offline and off', ({ browser }) => make(new Part('10-other-states', 'Empty, filling, offline, off', browser), async (part) => {
-  const it = await world(5910);
+  const it = await world(5910), { ms } = PAUSE;
   try {
     // A Deft that is quite new has no project yet.
     const projects = it.one.deft.projects.splice(0);
@@ -78,5 +78,5 @@ test('empty, filling, offline and off', ({ browser }) => make(new Part('10-other
     back();
     await started;
     await page.context().close();
-  } finally { await it.close(); }
+  } finally { PAUSE.ms = ms; await it.close(); }
 }));

@@ -6,7 +6,7 @@ They show what the client does, to somebody who never opens it. Nothing in them 
 npm run build                                                          # the page that is filmed
 npx playwright test -c test/evidence/playwright.config.ts films/first  # one part, as root, with dovecot, postfix and ffmpeg installed
 npx playwright test -c test/evidence/playwright.config.ts              # all thirty-two, about 55 minutes
-npx playwright test -c test/evidence/playwright.config.ts --workers=3  # three beside each other: each has ports of its own
+npx playwright test -c test/evidence/playwright.config.ts --workers=4  # four beside each other, about 13 minutes on four cores
 node test/evidence/join.ts                                             # test-results/email-client-evidence, ends with 1 when a check failed
 ```
 
