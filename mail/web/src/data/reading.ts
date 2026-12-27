@@ -119,10 +119,7 @@ export async function left(m: Mail) {
 export function found(m: Mail, links: DeftLink[]) {
   for (const one of m.unsure) {
     const [key, instead] = keysOf(one).map((key) => links.some((link) => link.key === key));
-    const card = one.what.is === 'ask' && one.what.card;
-    // Without the permission for events the server does not say it either, and would only be asked for that again. A line that says no is looked at all the same: another window can have seen to it.
-    if (key && card && card.kind === 'event' && !one.open?.no && m.deft?.eventsAsk) continue;
-    if (key && card) void load(() => import('./out.ts')).then((out) => out.elsewhere(m, one)).catch(() => { /* It stands there as it is. */ });
+    if (key && one.what.is === 'ask' && one.what.card) void load(() => import('./out.ts')).then((out) => out.elsewhere(m, one)).catch(() => { /* It stands there as it is. */ });
     else if (key) m.settled(one);
     else if (instead && one.open?.again) { const now: Waiting = { ...one, open: { text: one.open.again, fix: null, no: true } }; m.unsure = m.unsure.map((x) => (x === one ? now : x)); m.keepWaiting(now); m.changed(); }
   }

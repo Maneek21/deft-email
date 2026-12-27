@@ -5,6 +5,7 @@
 import type { Out } from './routes.ts';
 import type { DeftLink, Note, Outgoing } from '../../../shared/types.ts';
 import { load, Trouble, type Ask } from './client.ts';
+import { answer as got } from './copy.ts';
 import { noteBack } from '../deft/notes.ts';
 import type { Became, Mail } from './mail.ts';
 import { named, same } from './versions.ts';
@@ -251,13 +252,15 @@ export async function elsewhere(m: Mail, one: Waiting) {
   const { life } = m, { storing } = m.uploads;
   // What the store had no room for is not there either, and nobody else can have seen to it.
   const kept = await (m.keeping.get(one.n) ?? true), now = m.unsure.find((x) => pressOf(x.what) === pressOf(one.what));
+  // Without the permission for events the server does not say it either, and would only be asked for that again. So a line of which nobody knows stays then, unless another window has seen to it.
+  const asks = !now?.open?.no && now?.what.is === 'ask' && now.what.card?.kind === 'event' && m.deft?.eventsAsk;
   // Between the old row and the new one it lies nowhere but here.
   storing.add(one);
-  const left = now && life === m.life && kept ? await m.copy?.withdraw(now.n, pressOf(now.what)) : null;
+  const left = !now || life !== m.life || !kept ? null : asks ? await m.copy?.in(['waiting'], 'readonly', async (store) => { const row = await got(store('waiting').get(now.n)) as Waiting | undefined; return row !== undefined && pressOf(row.what) === pressOf(now.what); }) : await m.copy?.withdraw(now.n, pressOf(now.what));
   storing.delete(one);
   if (!now || life !== m.life || !m.unsure.includes(now)) return;
   // It stands there until the new one has its number: `wait_` goes above it.
-  if (left !== false) void sameAgain(m, now);
+  if (left !== false) { if (!asks) void sameAgain(m, now); }
   // Another window with the same line was quicker, and has the words under the same number. That row is not touched.
   else { m.unsure = m.unsure.filter((x) => x !== now); m.changed(); }
 }

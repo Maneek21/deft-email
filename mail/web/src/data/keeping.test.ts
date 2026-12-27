@@ -486,11 +486,11 @@ test('two open windows show the same line of which nobody knows, it is there, an
   await settle(300);
   expect([task.asked, one.mail.unsure.map((x) => x.open!.no), two.mail.unsure.map((x) => x.open!.no)]).toEqual([asked, [undefined], [undefined]]);
 });
-test('an event that was refused is saved in another window after all: the line goes here too, also where the permission seems to be missing still', async () => {
+test.each(['Deft has refused', 'nobody knows of'])('an event that %s is saved in another window after all: the line goes here too, also where the permission seems to be missing still', async (which) => {
   const one = await it.open(), key = crypto.randomUUID(), event = ({ mail }: Tab) => mail.make({ name: 'makeEvent', at: { id: 'proof' }, in: { key, title: 'Look at the proof', start: 1, end: 2, place: '' } }, 'proof', { kind: 'event', kept: { key, title: 'Look at the proof', start: '', end: '', place: '' } });
   await one.mail.open('proof');
-  it.server.refuseNext = { text: 'Not without the permission.', fix: '', of: 'makeEvent' };
-  expect(await event(one)).toEqual({ is: 'not' });
+  if (which === 'nobody knows of') loseNext(); else it.server.refuseNext = { text: 'Not without the permission.', fix: '', of: 'makeEvent' };
+  expect(await event(one)).toEqual({ is: which === 'nobody knows of' ? 'open' : 'not' });
   await until(async () => (await it.waits(one)).length === 1);
   const two = await it.open();
   await two.mail.open('proof');
