@@ -1,7 +1,7 @@
 /** What somebody expects who comes from another mail program and opens this one for the first time. */
 import { expect, type Page } from '@playwright/test';
 import { command, editor } from './hand.ts';
-import { isPhone, open, openRow, test } from './page.ts';
+import { isPhone, open, openRow, row, test } from './page.ts';
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
 const wider = async (page: Page) => { await page.setViewportSize({ width: 1440, height: 900 }); await button(page, 'Wide menu').click(); };
@@ -105,4 +105,18 @@ test('Ctrl K knows the words of other programs, leads to what stands in the sett
   await page.keyboard.press('Enter');
   await expect(page.getByRole('searchbox')).toHaveValue('coffee beans');
   await expect(page.getByRole('searchbox')).toBeFocused();
+});
+test('the key Delete deletes, and can be taken back', async ({ page }) => {
+  test.skip(isPhone(page));
+  await open(page);
+  await openRow(page, 'proof');
+  await page.keyboard.press('Delete');
+  await expect(page.locator('.toasts')).toContainText('Thread moved to the bin.');
+  await page.keyboard.press('z');
+  await expect(row(page, 'proof')).toBeVisible();
+  // Where somebody writes it is a key of the text.
+  await page.keyboard.press('r');
+  await page.keyboard.type('Yes'); await page.keyboard.press('Home'); await page.keyboard.press('Delete');
+  await expect(editor(page)).toHaveText('es');
+  await expect(row(page, 'proof')).toBeVisible();
 });

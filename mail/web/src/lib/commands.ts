@@ -64,7 +64,7 @@ export const COMMANDS: Command[] = [
   { id: 'read', name: 'Mark read', keys: ['shift+i'], group: 'Sort', run: () => markRead(targets(), true), ready: sorts },
   { id: 'unread', name: 'Mark unread', keys: ['shift+u'], group: 'Sort', run: () => markRead(targets(), false), ready: sorts },
   { id: 'spam', name: 'Mark as spam', keys: ['!'], group: 'Sort', run: () => moveTo(targets(), 'spam'), ready: sorts },
-  { id: 'delete', name: 'Delete', keys: ['#'], group: 'Sort', run: () => moveTo(targets(), 'bin'), ready: sorts },
+  { id: 'delete', name: 'Delete', keys: ['#', 'Delete'], group: 'Sort', run: () => moveTo(targets(), 'bin'), ready: sorts },
   { id: 'undo', name: 'Undo', keys: ['z'], group: 'Sort', run: undoLast },
   { id: 'more', name: 'More to do', keys: ['.'], group: 'Sort', run: over('more'), ready: any, hidden: true },
 
