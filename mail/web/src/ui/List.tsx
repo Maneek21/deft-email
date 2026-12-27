@@ -175,7 +175,14 @@ export function Rows({ items, flat, marks }: { items: Item[]; flat: boolean; mar
     was.current = { tops, index, scroll: el.scrollTop };
     measure();
   });
-  useEffect(() => { const watch = new ResizeObserver(measure); watch.observe(scroll.current!); return () => watch.disconnect(); }, [measure]);
+  // A line over the list that comes or goes moves nothing under the eyes of whoever has scrolled down.
+  useEffect(() => {
+    const el = scroll.current!, place = () => el.getBoundingClientRect().top - el.closest('.list')!.getBoundingClientRect().top;
+    let top = place();
+    const watch = new ResizeObserver(() => { const by = place() - top; top += by; if (by && el.scrollTop > 2) el.scrollTop += by; measure(); });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [measure]);
 
   const followed = useRef<string | null>(null);
   // The chosen row stays in sight, and takes the keyboard with it when the keyboard is in the list.

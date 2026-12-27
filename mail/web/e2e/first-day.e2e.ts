@@ -220,3 +220,19 @@ test('a group without any mail takes no room, and that nothing needs the person 
   await expect.poll(heads).toEqual(['Needs you', 'Everything else']);
   await expect(page.getByText('Nothing needs you right now.')).toBeVisible();
 });
+test('the line goes and comes: whoever has scrolled down keeps every thread under the thumb', async ({ page }) => {
+  await open(page);
+  const rows = page.locator('.rows');
+  await rows.evaluate((el) => { el.scrollTop = 330; });
+  await settled(page);
+  const at = () => page.evaluate(() => [...document.querySelectorAll('.row[data-row]')].map((one) => ({ id: one.getAttribute('data-row')!, y: Math.round(one.getBoundingClientRect().top) })).filter((one) => one.y > 330 && one.y < 520)), before = await at();
+  expect(before.length).toBeGreaterThan(1);
+  await turn(page, 'offline', true);
+  await expect(page.locator('.notice')).toBeVisible();
+  await settled(page);
+  expect(await at()).toEqual(before);
+  await turn(page, 'offline', false);
+  await expect(page.locator('.notice')).toHaveCount(0);
+  await settled(page);
+  expect(await at()).toEqual(before);
+});
