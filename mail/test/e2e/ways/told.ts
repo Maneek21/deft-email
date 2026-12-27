@@ -34,7 +34,10 @@ export class Told {
     await one.line.send('ServiceWorker.enable');
     // A finger is not felt by a page that lies behind another one.
     if (context === way.page.context()) await way.page.bringToFront();
-    one.clock = setInterval(() => { while (one.id !== null && one.sent < one.got.length) void one.line.send('ServiceWorker.deliverPushMessage', { origin: way.url, registrationId: one.id, data: one.got[one.sent++]!.text }).catch(() => {}); }, 30);
+    // One that the browser did not take, because its worker was not there yet, is given to it again. So a push service does it too.
+    let busy = false;
+    const give = async () => { while (one.id !== null && one.sent < one.got.length) { await one.line.send('ServiceWorker.deliverPushMessage', { origin: way.url, registrationId: one.id, data: one.got[one.sent]!.text }); one.sent++; } };
+    one.clock = setInterval(() => { if (!busy) { busy = true; void give().catch(() => {}).finally(() => { busy = false; }); } }, 30);
     way.closes.unshift(async () => clearInterval(one.clock));
     return one;
   }
