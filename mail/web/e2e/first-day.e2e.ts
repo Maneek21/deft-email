@@ -286,6 +286,29 @@ test('an address that is typed ahead ends with Tab or Enter as in the line itsel
   await expect(chips).toHaveText([/dora@post\.example/]);
   quiet.length = 0;
 });
+test('an address typed ahead is taken back with Backspace, may stand there twice, and has a name before it, as in the line itself', async ({ page }) => {
+  test.skip(isPhone(page));
+  let come!: () => void;
+  const away = new Promise<void>((go) => { come = go; });
+  await page.route('**/Thread-*.js', async (route) => { await away; await route.continue(); });
+  await open(page);
+  await expect(page.locator('.row[data-row]').first()).toBeVisible();
+  await page.keyboard.press('c');
+  // Finished and taken back, finished with a space behind it, with a name, and begun a second time.
+  await page.keyboard.type('ada@post.example'); await page.keyboard.press('Tab'); await page.keyboard.press('Backspace');
+  await page.keyboard.type('bo@post.example '); await page.keyboard.press('Tab');
+  await page.keyboard.type('Cy Moss <cy@post.example>'); await page.keyboard.press('Enter');
+  await page.keyboard.type('dora@post.co'); await page.keyboard.press('Tab');
+  await page.keyboard.type('dora@post.co');
+  come();
+  const to = page.getByLabel('To', { exact: true }), chips = page.locator('.to-chip');
+  await expect(to).toBeFocused();
+  await expect(to).toHaveValue('dora@post.co');
+  await expect(chips).toHaveText([/bo@post\.example/, /Cy Moss/, /dora@post\.co/]);
+  await expect(page.locator('.to-chip[data-bad]')).toHaveCount(0);
+  await page.keyboard.type('m,');
+  await expect(chips).toHaveText([/bo@post\.example/, /Cy Moss/, /dora@post\.co/, /dora@post\.com/]);
+});
 test('what is typed before the editor and the store are here is there after a reload, and Tab goes on to other buttons', async ({ page, quiet }) => {
   test.skip(isPhone(page));
   let away = true;
