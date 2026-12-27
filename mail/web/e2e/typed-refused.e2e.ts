@@ -2,7 +2,7 @@
 import { expect, type Page } from '@playwright/test';
 import { newTask } from './deft-states.ts';
 import { asked, toasts } from './hand.ts';
-import { isPhone, open, openRow, put, settled, standInOnly, test } from './page.ts';
+import { isPhone, open, openRow, put, settled, standInOnly, test, turn } from './page.ts';
 
 const line = (page: Page) => page.locator('.unsure'), again = (page: Page) => line(page).getByRole('button', { name: 'Open it again' });
 const refuse = (page: Page, of: 'makeTask' | 'makePage' | 'makeEvent', text = 'This project is closed.') => put(page, { refuseNext: { text, fix: 'Ask Tomás for another one.', of } });
@@ -11,8 +11,10 @@ const card = (page: Page, name: string) => page.getByRole('dialog', { name });
 const things = (page: Page) => page.evaluate(() => (window.standIn as unknown as { links: { title: string }[] }).links.map((one) => one.title));
 /** This device has no line, also when the page is loaded anew. Then nothing goes out, and nobody can wonder whether it did. */
 const noLine = async (page: Page, on: boolean) => {
-  await page.addInitScript(() => { if (sessionStorage.getItem('no-line')) Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false }); });
-  await page.evaluate((on) => { if (on) sessionStorage.setItem('no-line', '1'); else sessionStorage.removeItem('no-line'); Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => !on }); dispatchEvent(new Event(on ? 'offline' : 'online')); }, on);
+  const says = () => Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => !window.standIn?.offline });
+  if (on) { await page.addInitScript(says); await page.evaluate(says); }
+  await turn(page, 'offline', on);
+  await page.evaluate((on) => dispatchEvent(new Event(on ? 'offline' : 'online')), on);
 };
 /** The messages at the foot are gone, and with them their buttons. */
 const quiet = async (page: Page) => { await page.clock.fastForward(9000); await expect(page.locator('.toast')).toHaveCount(0); };
