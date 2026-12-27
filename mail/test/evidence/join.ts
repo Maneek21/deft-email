@@ -5,7 +5,7 @@ import { join as path } from 'node:path';
 import type { PartFile } from './film.ts';
 
 /** The order of the story. A part that is missing is a fault. */
-export const PARTS = ['1-first-run', '2-a-morning', '3-writing', '4-with-the-team', '5-when-things-go-wrong', '6-on-a-phone', '7-screens-on-a-desk', '8-screens-on-a-phone', '9-who-sees-what', '10-other-states', '11-taking-back', '12-new-mail-while-closed', '13-without-a-line', '14-at-hand', '15-this-device', '16-if-nobody-answers', '17-saved-replies', '18-reminders-and-replies', '18-an-agent-helps', '19-what-agents-did', '20-a-mailbox-at-microsoft', '21-a-server-for-a-team', '22-agents-in-every-state', '23-microsoft-and-each-no', '24-the-door-of-a-team', '26-mail-that-files-itself', '27-a-rule-by-hand', '28-out-of-office', '29-rules-in-every-state'];
+export const PARTS = ['1-first-run', '2-a-morning', '3-writing', '4-with-the-team', '5-when-things-go-wrong', '6-on-a-phone', '7-screens-on-a-desk', '8-screens-on-a-phone', '9-who-sees-what', '10-other-states', '11-taking-back', '12-new-mail-while-closed', '13-without-a-line', '14-at-hand', '15-this-device', '16-if-nobody-answers', '17-saved-replies', '18-reminders-and-replies', '18-an-agent-helps', '19-what-agents-did', '20-a-mailbox-at-microsoft', '21-a-server-for-a-team', '22-agents-in-every-state', '23-microsoft-and-each-no', '24-the-door-of-a-team', '26-mail-that-files-itself', '27-a-rule-by-hand', '28-out-of-office', '29-rules-in-every-state', '30-coming-from-another-program', '31-on-a-train', '32-a-day-in-pictures'];
 
 type Speed = { what: string; within: number; limit: number; half: number; slowest: number; tries: number };
 export type Summary = {

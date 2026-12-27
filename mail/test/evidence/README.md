@@ -5,7 +5,8 @@ They show what the client does, to somebody who never opens it. Nothing in them 
 ```sh
 npm run build                                                          # the page that is filmed
 npx playwright test -c test/evidence/playwright.config.ts films/first  # one part, as root, with dovecot, postfix and ffmpeg installed
-npx playwright test -c test/evidence/playwright.config.ts              # all twenty-nine, about 55 minutes
+npx playwright test -c test/evidence/playwright.config.ts              # all thirty-two, about 55 minutes
+npx playwright test -c test/evidence/playwright.config.ts --workers=3  # three beside each other: each has ports of its own
 node test/evidence/join.ts                                             # test-results/email-client-evidence, ends with 1 when a check failed
 ```
 
@@ -20,7 +21,7 @@ node test/evidence/join.ts                                             # test-re
 
 | Here | |
 | --- | --- |
-| `films/`, `pictures/` | The twenty-nine parts. Each runs alone. `screens.ts` is the main screens, for the desk and the phone. |
+| `films/`, `pictures/` | The thirty-two parts. Each runs alone. `screens.ts` is the main screens, for the desk and the phone. |
 | `film.ts` | A step: something is done, what it says is checked, and only then a picture is taken. What fails has no picture, stays in `summary.json`, and the story goes on. A film is made of what the browser paints; bar and mouse are put in afterwards, so the page never has them. |
 | `world.ts`, `letters.ts` | The servers, the mailboxes and the mail. It is always about ten in the morning there. |
 | `hand.ts` | What a person does with the mouse or a finger. |
@@ -35,8 +36,10 @@ node test/evidence/join.ts                                             # test-re
 - A check looks at the page and, where something moves, at the mail server or at Deft as well.
 - Where days pass (a reminder), the clock of the server is set ahead, and the bar says so.
 - What waits for a full minute (snooze, send later) really waits for it. The film begins at a second that leaves little to wait for.
-- Defty is in none of them: the client does not offer it as long as Deft cannot run it (`canAskDefty`).
-- Pictures are twice as sharp as the window, except the main screens and the parts 22 to 24 and 29: those have exactly 1440x960 and 390x844 points, by day and in the dark.
+- The client offers Defty only when Deft says that it has it, and the small Deft says so in one place: at the end of `pictures/day.ts`, on a server of its own, where the list of its permissions is hidden. Nobody asks Defty anything there.
+- Pictures are twice as sharp as the window, except the main screens and the parts 22 to 24, 29 and 32: those have exactly 1440x960 and 390x844 points, by day and in the dark. Part 32 has 1920x1080 too.
+- A key that is pressed cannot be seen in a film, so the bar names it.
+- “The line is gone” is told to the browser (`setOffline`): it lets nothing out, and says to the page that it is offline. “Email does not answer” is a server that was truly stopped.
 - What the program beside the page is told stands there word for word, without the envelope of the protocol. Of the list of tools only the names are shown, and the page says so.
 - Email finds out whose mail an address is by asking the name service. For `outlook.example` and `studio.example` the tool answers in its place, in `microsoft.ts`, as Microsoft has it for the domains of its customers. The bar says so.
 - The made-up Microsoft keeps what it sends. Nobody gets it.
