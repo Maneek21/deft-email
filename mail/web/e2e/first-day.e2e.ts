@@ -1,6 +1,6 @@
 /** What somebody expects who comes from another mail program and opens this one for the first time. */
 import { expect, type Page } from '@playwright/test';
-import { command, editor } from './hand.ts';
+import { command, editor, openSettings } from './hand.ts';
 import { isPhone, open, openRow, row, settled, test, turn } from './page.ts';
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
@@ -235,4 +235,13 @@ test('the line goes and comes: whoever has scrolled down keeps every thread unde
   await expect(page.locator('.notice')).toHaveCount(0);
   await settled(page);
   expect(await at()).toEqual(before);
+});
+test('a mailbox that has no name but its address says it once in the settings', async ({ page }) => {
+  await open(page, 'state=first-run');
+  await page.getByLabel('Email address').fill('ines@gmail.example'); await page.keyboard.press('Enter');
+  await button(page, 'Use an app password instead').click();
+  await page.getByLabel('The password you made').fill('abcd efgh ijkl mnop'); await page.keyboard.press('Enter');
+  await expect(page.locator('.row[data-row]').first()).toBeVisible();
+  await openSettings(page);
+  await expect(page.locator('.set-box-head').getByText('ines@gmail.example')).toHaveCount(1);
 });

@@ -7,7 +7,7 @@ body { background: var(--surface-lowest); color: var(--on-surface); font: 400 .8
 :root[data-framed] body { background: var(--surface); }
 button, input, select, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
 button { background: none; border: 0; padding: 0; cursor: pointer; text-align: start; }
-h1, h2, h3, p, ul, ol, dl, dd, blockquote, fieldset { margin: 0; padding: 0; border: 0; }
+h1, h2, h3, p, ul, ol, dl, dd, blockquote, fieldset, legend { margin: 0; padding: 0; border: 0; }
 ul, ol { list-style: none; }
 h1, h2, h3 { font-size: inherit; font-weight: 600; }
 strong { font-weight: 600; }
