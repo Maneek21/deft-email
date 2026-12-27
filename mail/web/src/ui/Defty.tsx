@@ -134,7 +134,7 @@ export function Defty({ id }: { id: string }) {
     <div className="defty-head"><DeftyMark size={24} /><h3 className="grow">Ask Defty</h3><IconButton icon={X} label="Close Defty" keys="Esc" onClick={close} /></div>
     <div className="defty-body">
       <p id={`${name}-goes`}>{offer === null ? 'Defty can not be asked right now.' : !messages || offer === undefined ? 'Asking Deft whose AI would write.' : <>Defty reads {one ? 'this message' : read.length < here.length ? `the newest ${read.length} of these ${many(here.length, 'message')}` : `these ${read.length} messages`}. {one ? 'Its' : 'Their'} text goes to <strong>{offer.provider}</strong>{/your workspace/.test(offer.provider) ? '' : ', the AI provider of your workspace'}.</>}</p>
-      {offer && sends && answered && answered !== here.at(-1) && <p className="quiet">A reply answers {whose(answered)} mail of {whenIn(answered.at)}. Newer mail stands below that one.</p>}
+      {offer && sends && answered && answered !== here.at(-1) && !(now?.is === 'says' && now.below) && <p className="quiet">A reply answers {whose(answered)} mail of {whenIn(answered.at)}. Newer mail stands below that one.</p>}
       {offer && gmail && <Terms />}
       {now?.is === 'no' && <div className="notice defty-no" data-tone="review" role="alert"><p ref={says} tabIndex={-1}>{now.text}</p>{now.again && !locked && <button type="button" className="btn secondary small" disabled={!up || !offer} onClick={() => void ask(now.want, now.words)}>{now.again}</button>}</div>}
       {now?.is === 'says' && <div className="defty-says">

@@ -619,6 +619,8 @@ test('newer mail of our own below the one that is answered is named', async ({ p
   await expect(panel(page)).toContainText("A reply answers Amara's mail of yesterday, 4:42 PM. Newer mail stands below that one.");
   await button(page, 'Draft a reply').click();
   await expect(panel(page)).toContainText("It answers Amara's mail of yesterday, 4:42 PM. Newer mail stands below that one.");
+  // Once is enough.
+  await expect(panel(page)).not.toContainText('A reply answers');
   expect((await questions(page))[0]!.answers).not.toBe('ours');
 });
 
