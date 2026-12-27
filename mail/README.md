@@ -102,7 +102,7 @@ When there is no newer version, when GitHub does not answer, or when only a part
 **If it runs and you want the one before all the same:**
 
 1. **Fetch the version you had, before anything else goes.** Take the address of the download in step 2 at the top, and write the number that you wrote down into it. Unpack it. The folder you began with can hold an older one still. *When that version is not there any more, stop here: nothing has changed, and Email goes on as it is.*
-2. Type `x`, then `2`, then `yes`. *The program goes, and your data, key and backups stay. The window says in which folder.* Copy its name out of the window: you may need it in step 4.
+2. Type `x`, then `2`, then `yes`. *The program goes, and your data, key and backups stay. The window says in which folder.* Copy its name out of the window: you may need it in step 4. It names a folder for the bin too. Leave that one until Email runs again.
 3. Start the version from step 1, as in step 3 at the top. *Mostly everything is there as you left it.*
 4. A newer version may have changed the form of your data. An older one cannot read that. Then the window says *"Your mail was last opened by a newer version of Email"*, and nothing is lost. Type `r`. Open the folder that the window named in step 2. Your computer hides it, so put its name into the address line of the Explorer, or press Shift, Command and G in the Finder of a Mac, or Ctrl and L in the window of your files on Linux, and put it in there. In it open `before`, then the last of the folders whose names begin with `version-` and go on with the day and the time of an update, then the one with the name of your Deft. Pull the file `workspace.db` into the window, press Enter, and say yes. Then sign in again. *Your mail is as it was right before that update.* What you wrote since then is not in Email any more, but kept aside. Mail that was waiting is on hold, and you decide.
 
@@ -249,9 +249,9 @@ Each version has a name, and this guide names the newest one. So read it [here](
    git describe --tags
    ```
 
-   *It says `mail-v` and a number.* When it says anything else, you have a copy from before there were versions. Then write down what `git rev-parse HEAD` says. After an update that did not get to its end it names the new version already: the one that runs stands in the settings, under **Backup and server**.
+   *It says `mail-v` and a number.* When it says anything else, you have a copy from before there were versions. Then write down what `git rev-parse HEAD` says, and go on with step 2: every version is newer than such a copy. After an update that did not get to its end it names the new version already: the one that runs stands in the settings, under **Backup and server**.
 
-   **Go on only when the number in step 3 is higher than yours.** Now and then a version is taken back, and then this guide names the one before for a while. Stay on yours until there is a higher one: an older one may not be able to read your data.
+   **When it says `mail-v`, go on only when the number in step 3 is higher than yours.** Now and then a version is taken back, and then this guide names the one before for a while. Stay on yours until there is a higher one: an older one may not be able to read your data.
 2. **Keep a backup from before.** This makes a new one, and puts it with its files into a folder of its own, where it is not tidied away. It can take some minutes:
 
    ```sh
