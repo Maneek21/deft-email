@@ -97,7 +97,7 @@ export async function update(desk: Desk): Promise<void> {
   const version = await newest(desk);
   if (!version) return;
   // Also when a change that was cut off cannot be settled: then the newest version is the way out.
-  if (!desk.memory.now.deft) { desk.window.say('The new version is here. It starts as soon as Email knows your Deft.'); return desk.start(); }
+  if (!desk.memory.now.deft) { desk.window.say(`Version ${numberOf(version.folder)} is here. It starts as soon as Email knows your Deft.`); return desk.start(); }
   await desk.service.up(version);
   desk.ready(false);
 }
