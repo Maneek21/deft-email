@@ -9,7 +9,9 @@ import { get, mail, maySort, set } from '../lib/store.ts';
 import { many } from '../lib/text.ts';
 
 /** So far the mouse goes before it is more than a press, and so long it rests on something that is folded before that opens. */
-const FAR = 6, REST = 450, EDGE = 40;
+const FAR = 6, REST = 450, EDGE = 32;
+/** The nearer to the edge the faster it scrolls, and slowly at first: the last line one sees can still be met. */
+const pace = (deep: number) => Math.ceil((Math.min(1, deep / EDGE) ** 2) * 12);
 type Place = { /** What the card says of it behind the number. */ name: string; drop: (ids: string[], at: HTMLElement) => void };
 
 /** What a line of the menu does with these threads. Null: it does not take them, or all of them are there already. */
@@ -46,7 +48,7 @@ function begin(ids: string[], start: PointerEvent) {
     // Whoever rests on what is folded opens it. What it opened goes again at the end.
     if (over && opens(over) && performance.now() - since > REST) { if (over.hasAttribute('aria-expanded')) unfolded = over; else drawer = true; over.click(); since = Infinity; }
     const pane = under?.closest<HTMLElement>('.side-scroll, .dialog-body, .drawer');
-    for (let el = pane; el; el = el.parentElement) if (el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)) { const { top, bottom } = el.getBoundingClientRect(); el.scrollTop += y < top + EDGE ? -8 : y > bottom - EDGE ? 8 : 0; break; }
+    for (let el = pane; el; el = el.parentElement) if (el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)) { const { top, bottom } = el.getBoundingClientRect(), up = EDGE - (y - top), down = EDGE - (bottom - y); if (up > 0 || down > 0) el.scrollTop += up > 0 ? -pace(up) : pace(down); break; }
   };
   const end = (event?: PointerEvent) => {
     const at = event ? document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('.nav-row') ?? null : null, place = placeAt(at);

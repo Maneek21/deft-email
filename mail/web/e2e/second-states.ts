@@ -17,7 +17,8 @@ export const field = (page: Page) => page.getByRole('textbox', { name: 'Type a t
 const typed = (words: string): Go => async (page) => { await openRow(page, 'proof'); if (isPhone(page)) await button(page, 'Snooze').click(); else await page.keyboard.press('b'); await field(page).fill(words); await field(page).focus(); };
 const answered = (once: string): Go => async (page) => { await reply(page); await page.keyboard.type('Thursday at 10 works.'); await button(page, 'Send later').click(); await expect(button(page, once)).toBeVisible(); };
 export const nav = (page: Page, name: string | RegExp) => page.getByRole('navigation', { name: /laces/ }).getByRole('button', { name }).first();
-export const hold = async (page: Page, over: ReturnType<typeof nav>) => { const to = (await over.boundingBox())!; await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 6 }); };
+/** Once it stands still and in view: the menu may just have got its labels. */
+export const hold = async (page: Page, over: ReturnType<typeof nav>) => { await over.evaluate((el) => el.scrollIntoView({ block: 'center' })); await over.hover({ trial: true }); const to = (await over.boundingBox())!; await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 6 }); };
 /** Takes a row, and holds it over what is given. */
 export const take = async (page: Page, id: string, over?: ReturnType<typeof nav>) => {
   const from = (await row(page, id).boundingBox())!;

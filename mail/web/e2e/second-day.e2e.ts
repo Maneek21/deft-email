@@ -272,7 +272,7 @@ test('3/4 is read as the browser writes a date', async ({ browser, baseURL, page
 
 // ── Drag, and the box over the list ─────────────────────────────
 const card = (page: Page) => page.locator('.drag-card');
-const wide = async (page: Page) => { await button(page, 'Wide menu').click(); await expect(nav(page, 'More')).toBeVisible(); };
+const wide = async (page: Page) => { await button(page, 'Wide menu').click(); await expect(nav(page, 'More')).toBeVisible(); await expect(nav(page, /^Tax/)).toBeAttached(); };
 test('a row is dragged onto the archive, and comes back with undo', async ({ page }) => {
   test.skip(isPhone(page), 'It is for the mouse.');
   await open(page);
