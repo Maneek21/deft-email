@@ -38,6 +38,7 @@ It goes up each time and is never used twice. The last part goes up for repairs,
 - On a computer with the version before: write a draft, type `u`. The window says the new number, the draft is there, and nobody has to sign in again.
 - Type `u` once more. It says that this is the newest version.
 - On a test server: the steps under "Update" in README.md, and then the way back.
+- Deft has a window that sets Email up, and shows lines to type on the server. They are in the repository of Deft. When they name a version, it has to be this one.
 
 ## Take one back
 

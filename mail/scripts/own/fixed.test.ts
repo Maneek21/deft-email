@@ -141,6 +141,7 @@ test('a place of one\'s own for new versions is asked and GitHub is not, and a l
   await two.shows(OPEN);
   install(it, next);
   two.type('u');
+  await two.shows(`Looking for a new version at ${github.env.GITHUB_IS}/here/mine.`);
   await two.shows(`This is version ${NEXT}.`);
   github.instead = (_, to) => { to.end(folders[NOW]!); return true; };
   two.mark();
