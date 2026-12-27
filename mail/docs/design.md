@@ -182,7 +182,7 @@ Defty is the assistant of the workspace in Deft. In an open thread a person can 
 
 **The draft.** To whom it goes, from where and with which subject is decided as for any reply, never by the AI. Its words are taken as plain text. Right before it is written down the server looks once more: whether the person is signed in and may still read these mails and answer here, whether somebody else has written since, and whether they have a reply in this thread already. In the last two cases no draft is made, and the text stands in the panel alone. It never goes by itself. Whatever a mail tells an AI to do, what comes of it is words in a draft that a person reads before they send it.
 
-The answer is in no table, no event and no log. In a shared mailbox only the one who asked sees the question, the answer and the draft, and the mail that went says to the others that Defty wrote it.
+The answer is in no table, no event and no log. What is typed and not asked yet lies in this browser only, as a private note that was begun does: until it is answered or emptied, or the person signs out by hand. In a shared mailbox only the one who asked sees the question, the answer and the draft, and the mail that went says to the others that Defty wrote it.
 
 ## Sync
 

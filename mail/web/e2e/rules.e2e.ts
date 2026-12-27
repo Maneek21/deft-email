@@ -86,7 +86,10 @@ test('each word is changed where it stands, with keys alone, and Escape closes o
   await word(page, 'Whose mail').press('Enter'); await item(page, 'Anybody').press('Enter');
   await says(page, 'Mail with “from the board” in the subject goes to the label Clients.');
   expect(await page.evaluate(() => document.querySelector('.dialog')!.contains(document.activeElement))).toBe(true);
-  await page.keyboard.press('Escape');
+  // It was changed, so this asks: once more Escape stays, and Tab and Enter throw it away.
+  for (const key of ['Escape', 'Escape', 'Escape']) await page.keyboard.press(key);
+  await expect(button(page, 'Keep it')).toBeFocused();
+  for (const key of ['Tab', 'Enter']) await page.keyboard.press(key);
   await expect(ruleWindow(page)).toHaveCount(0);
   expect(await asked(page, /\/rules$/)).toEqual([]);
 });
@@ -149,7 +152,7 @@ test('with one address of my own the choice says so, and a rule whose label goes
   await open(page); await fromThread(page, 'lena');
   await button(page, 'Only some of it').click(); await item(page, 'To my address').click();
   await word(page, 'To which address').click(); await expect(item(page, 'Any address')).toBeVisible();
-  await page.keyboard.press('Escape'); await button(page, 'Cancel').click(); await inbox(page);
+  await page.keyboard.press('Escape'); await button(page, 'Cancel').click(); await button(page, 'Throw it away').click(); await inbox(page);
   await turn(page, 'rulesHere'); await inRules(page);
   await expect(page.locator('.kept-rule').first()).not.toContainText('is not there any more');
   await page.evaluate(() => { const here = window.standIn as unknown as { labels: { name: string; mailbox: string }[]; tellLabels(mailbox: string): void }, one = here.labels.find((label) => label.name === 'Clients')!; here.labels = here.labels.filter((label) => label !== one); here.tellLabels(one.mailbox); });

@@ -254,6 +254,20 @@ test('signing out counts what another open tab is still bringing into the store'
   // In its own tab it is counted once.
   expect((await one.mail.unsentAll()).drafts).toBe(1);
 });
+test('signing out does not count the words of a closed tab that are saved already', async () => {
+  const one = await it.open(), two = await it.open(), id = write(one);
+  await until(() => !one.mail.drafts.all.get(id)!.unsaved);
+  await settle();
+  one.mail.drafts.write(id, { html: '<div>The last words</div>' });
+  one.mail.leaveWords();
+  const left = it.kept.get(WORDS)!;
+  // The tab is closed. The store has taken its words, and the other tab saves them.
+  await until(() => two.mail.drafts.list().some((x) => /last words/.test(x.body.html ?? '')));
+  it.kill(one);
+  await until(() => two.mail.drafts.unsaved().length === 0 && it.server.draftList().some((x) => /last words/.test(x.html)));
+  it.kept.set(WORDS, left);
+  expect((await two.mail.unsentAll()).drafts).toBe(0);
+});
 test('words that the store had not taken when the page was closed are there in the next one, once, and nothing of them stays after a sign-out', async () => {
   const leave = (one: Tab) => { inside(one.mail).copy!.keepWriting = () => new Promise(() => {}); };
   let one = await it.open();

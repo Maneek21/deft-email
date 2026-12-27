@@ -14,6 +14,8 @@ const bars = new Map<string, number>();
 /** Until when it can be taken back, by the clock of this device: the server's may go wrong by minutes. */
 const heldUntil = (out: Outgoing) => { const most = Date.now() + (mail.me?.settings.undoSeconds ?? 10) * 1000; return out.goesAt > Date.now() && out.goesAt < most ? out.goesAt : most; };
 
+/** The hour that was chosen for a draft, by its own name, for as long as it is neither sent nor given another one. */
+export const hours = new Map<string, number>();
 /** The drafts whose editor goes because they are sent. */
 export const goes = new Set<string>();
 /** Sends a draft and shows for how long it can be taken back. Without a line, or while a file goes up, it waits, and says so. */
@@ -32,8 +34,8 @@ export async function sendDraft(id: string, how: { sure?: boolean; goAt?: number
   if (waits) dismiss(waits);
   // Another tab has seen to it, or it was taken back by the time the answer came.
   if (out === undefined) return;
-  // Why not was said already. What was written is still there.
-  if (!out) { if (mail.drafts.all.has(id) && !get().writing && !stopped.delete(id)) openDraft(id); return; }
+  // Why not was said already. What was written is still there, and so is the hour.
+  if (!out) { const left = mail.drafts.all.get(id); if (left && how.goAt && !stopped.has(id)) hours.set(left.key, how.goAt); if (left && !get().writing && !stopped.delete(id)) openDraft(id); return; }
   sayOut(out);
 }
 const stopped = new Set<string>();

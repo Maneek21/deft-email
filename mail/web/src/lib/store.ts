@@ -29,7 +29,9 @@ type Shown =
   /** A rule. `of`: for mail like these threads, and with none for what was just done. `rule`: this one is changed. `when` and `then`: what it begins with. */
   | { kind: 'rule'; box?: string; of?: string[]; rule?: string | Rule; when?: RuleWhen; then?: RuleThen }
   /** The automatic reply. `kept`: what stood there before the way to the provider. */
-  | { kind: 'away'; box?: string; kept?: Partial<Away> };
+  | { kind: 'away'; box?: string; kept?: Partial<Away> }
+  /** Something was typed under it. `go` lets it go. */
+  | { kind: 'throw'; go: () => void };
 export type Toast = { id: number; text: string; fix?: string | null | undefined; undo?: (() => void) | undefined; action?: { label: string; run: () => void } | undefined; /** The actions it speaks of. When one is refused, the message goes. */ acts?: string[]; /** Counts down to this moment behind the text. */ until?: number; /** It asks something, and this is the no. */ no?: true };
 
 /** The settings, at one of their parts. */
@@ -44,8 +46,12 @@ export type State = {
   rail: boolean; /** The menu with names, not only pictures. Null: nobody has chosen. */ wide: boolean | null; dark: boolean;
   /** Settings, or connecting a mailbox. */
   setup: 'settings' | SetPart | 'connect' | { reconnect: string; /** Opened from the settings, and goes back to them. */ from?: 'settings' } | null;
-  /** So many things in the settings, signatures and saved replies, were changed and are not saved. */
+  /** So many forms, in windows and in the settings, are in the middle of something. Nothing is begun over them. */
   unsaved: number;
+  /** In so many of them the person has typed or changed something that is not saved. */
+  typed?: number;
+  /** They have just said that it may go. */
+  sure?: boolean;
   /** Mail that came in above what is seen. */
   above: number; checking: boolean;
   /** Something the person must know, until they say so. */
@@ -131,6 +137,8 @@ export const isPhone = () => matchMedia(PHONE).matches;
 export const railFits = (s: State = state) => matchMedia((s.wide ?? matchMedia(LARGE).matches) && !framed ? WIDER : WIDE).matches;
 /** One window less: the one that was under it is there again. */
 export const closeOverlay = () => set((s) => ({ overlay: s.overlay?.under ?? null }));
+/** Where something was typed the person is asked before it goes (ThrowAway in ui/Overlays.tsx). True: they are being asked, and it stays for now. What they have said yes to is not asked about once more on its way. */
+export const asks = (typed: unknown, go: () => unknown): unknown => typed && !state.sure && (state.overlay?.kind === 'throw' || set(({ overlay }) => ({ overlay: { kind: 'throw', go, under: overlay! } })), true);
 export const framed = window.parent !== window;
 /** Deft has a main part too, and this one lies in it. By its name a screen reader tells them apart. */
 export const mainName = framed ? 'Email' : undefined;
