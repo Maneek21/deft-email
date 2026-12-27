@@ -64,6 +64,14 @@ When it comes back, the devices of that person hear it (see [below](#new-mail-wh
 
 It is one row for each person and thread, in the workspace file, so it is in the backup. The row of the thread knows all who wait there, and `rowFor` shows each only their own.
 
+## Muted threads
+
+A muted thread is one row in the workspace file (`mutes`), beside `snoozes`, so it is in the backup and works for every kind of mailbox. It belongs to the thread and not to a person: in a shared mailbox it counts for everybody, as archiving does. The provider knows nothing of it.
+
+New mail in it goes the way of a rule: in the step that stores the mail, after the rules had their say, it is filed in the archive as an action that nobody pressed. So the inbox never shows it, no device is told, the provider hears of it once, and mail that a rule has filed already is not moved again. A thread that sleeps and is muted does not wake up in the inbox.
+
+It ends when a mail of ours has gone in that thread, also from another program, when a note names somebody in it, and when somebody puts it back into the inbox, here or elsewhere, or snoozes it. Ending it moves nothing. Who waits for an answer in it is still told when nobody has written; the answer itself lies in the archive.
+
 ## Rules
 
 A rule is one sentence, when and then: from whom, to which of the addresses, words in the subject, with a file, from a mailing list; out of the inbox, a label or a folder, a star, read, and the group it stands in. It never deletes, sends, forwards or answers.
@@ -243,6 +251,8 @@ One press of Send makes one row, frozen: the bytes, the people, the time. A seco
 A mail that waits has no copy in the Drafts of the provider, because somebody could send it there too. The copy stays only for the seconds in which a send can be taken back. When it has gone by itself, it is looked for in Sent before the mail goes. When it lies there, or nobody can tell, the mail is held and the person says what is true.
 
 The copy in Sent comes after that. A copy that is missing never means that the mail did not go. So the thread leaves “Needs you” in the moment in which the mail has gone, and what we asked in it says whether it stands under those we wait for. When the mail did not go, or nobody knows, it stays where it is. When a copy of the provider names no Bcc people, the one who sent the mail still sees them, from the row.
+
+**Send and archive.** The wish stands in the row of the mail (`outgoing.archive`), as the version of the thread that the person saw when they pressed Send. While the mail is on its way the pages see the thread as archived, and at the provider nothing has changed. Only the step that writes down that the mail has gone archives, and only mail up to that version: an answer that came in meanwhile stays in the inbox. A mail that is taken back, stopped or refused, or of which nobody knows, archives nothing, and the thread stands in the inbox again without anybody doing something. When the server stops between the mail and the archiving, it is done at the next start. A mail for a later hour takes the thread along when it goes. Whoever moves the thread by hand meanwhile has the last word. A backup brings no such wish back.
 
 An address with other than plain letters before the @ goes only to a server that knows them (SMTPUTF8). Otherwise it is refused before anything leaves.
 

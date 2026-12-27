@@ -3,15 +3,18 @@ import { useMemo } from 'react';
 import { Archive, Clock, Inbox, Mail, MoveRight, Star, Tag, Trash2, X } from 'lucide-react';
 import type { Outgoing } from '../../../shared/types.ts';
 import type { Writing } from '../data/drafts.ts';
-import { archive, archiveWord, moveTo, targets, toggleStar } from '../lib/actions.ts';
+import { archive, archiveWord, moveTo, targets, toggleStar, visible } from '../lib/actions.ts';
+import { MOD } from '../lib/commands.ts';
 import { toggleUnread } from '../lib/deeds.ts';
+import { queries } from '../lib/lists.ts';
 import { STATE } from '../lib/sending.ts';
-import { mail, maySort, set, useApp, useMail } from '../lib/store.ts';
+import { mail, maySort, set, useApp, useMail, type State } from '../lib/store.ts';
 import { gist, nameOf } from '../lib/text.ts';
 import { when, whenFull } from '../lib/time.ts';
 import { openOut } from '../write/away.ts';
 import { openDraft } from '../write/index.tsx';
 import { IconButton, usePhone } from './bits.tsx';
+import './drag.ts';
 
 export function DraftRow({ draft, top, height, current }: { draft: Writing; top: number; height: number; current: boolean }) {
   const { to = [], cc = [], subject, html = '' } = draft.body, waits = useMail((m) => { const sent = m.sending(draft.id); return sent && (m.inDoubt(sent) ? 'May have gone out' : 'Waits to go out'); }), two = useMail((m) => m.drafts.twins(draft.id).length > 0), asks = draft.draft?.askedToSend, text = useMemo(() => new DOMParser().parseFromString(html.replace(/<\/(p|div|li)>|<br\s*\/?>/gi, ' $&'), 'text/html').body.textContent ?? '', [html]);
@@ -36,8 +39,22 @@ export function OutRow({ out, top, height, current }: { out: Outgoing; top: numb
   );
 }
 
+/** Over the boxes of the rows, for the mouse: all that is here with one press, and none with the next. A line in it means some. */
+export function HeadBox() {
+  const { selected } = useApp((s) => s), rev = useMail((m) => m.rev), ids = visible(), all = ids.length > 0 && ids.every((id) => selected.has(id));
+  void rev;
+  if (!ids.length) return null;
+  return <label className="row-check head-check" data-on={selected.size > 0 || undefined} data-tip={all ? 'Choose none' : 'Choose all'} data-keys={all ? 'Esc' : `${MOD} A`}><input type="checkbox" aria-label="Choose all" checked={all} ref={(box) => { if (box) box.indeterminate = !all && selected.size > 0; }} onChange={() => set({ selected: new Set(all ? [] : ids), anchor: null })} /></label>;
+}
+/** Everything that is here is chosen, and there is more of it that is not. So many are in the place, or null when nobody knows how many a search would find. */
+function outOf(s: State): number | null | undefined {
+  if (!s.selected.size || !visible().every((id) => s.selected.has(id))) return undefined;
+  if (s.search !== null) return s.found?.more ? null : undefined;
+  const count = queries(s).reduce((sum, q) => sum + Math.max(mail.book.total(q).count, mail.book.rows(q).length), 0);
+  return count > s.selected.size ? count : undefined;
+}
 export function ChosenBar() {
-  const n = useApp((s) => s.selected).size, rev = useMail((m) => m.book.rev), word = useMemo(() => archiveWord(), [n, rev]), menu = (kind: 'snooze' | 'move' | 'label') => () => set({ overlay: { kind, ids: targets() } }), phone = usePhone(), may = targets().some((id) => maySort(id));
-  return <div className="list-top chosen-bar"><h1 className="sr-only">Mail</h1><IconButton icon={X} label="Stop choosing" keys="Esc" onClick={() => set({ selected: new Set() })} /><p className="grow" role="status"><strong>{n}</strong><span className="long-word"> chosen</span></p>
+  const selected = useApp((s) => s.selected), n = selected.size, rev = useMail((m) => m.book.rev), word = useMemo(() => archiveWord(), [selected, rev]), of = useApp(outOf), menu = (kind: 'snooze' | 'move' | 'label') => () => set({ overlay: { kind, ids: targets() } }), phone = usePhone(), may = targets().some((id) => maySort(id));
+  return <div className="list-top chosen-bar"><h1 className="sr-only">Mail</h1>{phone && <IconButton icon={X} label="Stop choosing" keys="Esc" onClick={() => set({ selected: new Set() })} />}<p className="grow" role="status"><strong>{n.toLocaleString('en-US')}</strong>{of !== undefined && ` of ${of?.toLocaleString('en-US') ?? 'more'}`}<span className="long-word"> chosen</span></p>
     {!may ? <span className="quiet small-text">You can only read this mail.</span> : <><IconButton icon={word === 'Archive' ? Archive : Inbox} label={word} keys="E" onClick={() => archive()} /><IconButton icon={Clock} label="Snooze" keys="B" onClick={menu('snooze')} /><IconButton icon={Mail} label="Mark read or unread" onClick={() => toggleUnread()} />{!phone && <IconButton icon={Star} label="Star" keys="S" onClick={() => toggleStar()} />}<IconButton icon={Tag} label="Label" keys="L" onClick={menu('label')} /><IconButton icon={MoveRight} label="Move to" keys="V" onClick={menu('move')} /><IconButton icon={Trash2} label="Delete" keys="#" onClick={() => moveTo(targets(), 'bin')} /></>}</div>;
 }

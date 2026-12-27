@@ -66,6 +66,10 @@ New mail comes only while Email runs, and a mail you planned for later goes out 
 In Email itself you may not find these at once:
 
 - **A reminder.** The bell beside **Send** reminds you if nobody answers: the mail then comes back to the top of your inbox, and until then it stands under **Waiting**.
+- **A time in your own words.** In **Snooze**, **Remind me** and **Send later** you can type it: `fri 9`, `in 2 weeks`, `jan 24`. The first line says what was understood, and Enter takes it.
+- **Send and archive.** The arrow beside **Send** takes the thread out of the inbox together with your answer. Under **Preferences** in the settings you can have it always.
+- **Mute.** Key `m`: new mail in this thread skips the inbox and says nothing, until you write in it or somebody names you in a note. `is:muted` finds what is muted.
+- **By hand.** Drag a row, or all chosen ones, onto a place, a folder or a label in the menu at the left. The box over the list chooses all of it.
 - **Saved replies.** A text you often write can be kept. Type `/` at the beginning of an empty line to call it, and change yours in the settings.
 - **A mailbox you share.** In its settings you choose whose name others see on its mail.
 - **Mail that files itself.** After you have archived or labelled mail of the same sender three times, Email asks whether it should always do so. You can also begin yourself: **Always do this with such mail** in the menu of a thread, or **Rules** in the settings. You see what a rule does before you keep it, and a line in the thread says when one has moved a mail.
@@ -80,7 +84,7 @@ What Email keeps on your computer is locked, and one small file opens it: your k
 
 ## Backup
 
-Email makes a backup every five minutes. Fetched mail is not in it, because it is still at your provider. Everything else is: drafts with their files, saved replies, rules, notes, snoozes, reminders, links to Deft, mail that waits, and your mailboxes.
+Email makes a backup every five minutes. Fetched mail is not in it, because it is still at your provider. Everything else is: drafts with their files, saved replies, rules, notes, snoozes, muted threads, reminders, links to Deft, mail that waits, and your mailboxes.
 
 - **Put it on another disk.** Connect the disk, type `b`, then the place of the disk, for example `E:\`. *Email says where the backup lies now and when the newest was made.* Two computers can use the same disk.
 - **Bring it back on a new computer.** Do steps 1 to 3 from above. When the browser asks for your Deft, go to the window instead and type `r`. Connect the disk, pull its folder into the window, press Enter, and say yes. Do the same with the copy of your key. *Email says that your mail is back, and its page opens.* Sign in again. Mail that was waiting is not sent by itself, because it may have gone out already: you decide.

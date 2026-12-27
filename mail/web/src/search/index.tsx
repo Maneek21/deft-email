@@ -39,7 +39,7 @@ export function Results({ text: typed_ }: { text: string }) {
   // Together with the page, so that no key ever goes to a row that is not drawn. And whoever pressed Enter before there was an answer to these words gets the first hit now.
   useLayoutEffect(() => {
     const messages = new Map(found?.hits.map((one) => [one.thread.id, one.message])), ids = items.flatMap((one) => (one.kind === 'thread' ? [one.id] : []));
-    set({ found: found && text.trim() ? { text: found.text, box: found.box, hits: new Map(ids.map((id) => [id, messages.get(id)!])) } : null });
+    set({ found: found && text.trim() ? { text: found.text, box: found.box, hits: new Map(ids.map((id) => [id, messages.get(id)!])), more: Boolean(found.cursor) } : null });
     const { wants } = enter;
     if (!wants || wants.text !== text.trim() || wants.box !== box) { enter.wants = null; return; }
     if (found?.text !== wants.text || found.box !== box || found.problem || (!ids.length && found.more === 'asking')) return;

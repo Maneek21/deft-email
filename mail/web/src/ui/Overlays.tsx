@@ -1,7 +1,7 @@
 import '../styles/later.css';
 import { createElement, useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, Ban, Bell, BellOff, BookmarkPlus, BookPlus, CalendarPlus, ChevronLeft, ChevronRight, Clock, CornerUpLeft, Download, FileCode, FolderPlus, Forward, ListFilter, Mail, MailOpen, Mails, MessageSquareText, MoveRight, Pencil, Plus, Printer, ReplyAll, Search, ShieldAlert, SquareCheck, Star, Tag, Trash2 } from 'lucide-react';
-import type { Attachment, Remind, ThreadRow } from '../../../shared/types.ts';
+import type { Attachment, ThreadRow } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
 import { archive, archiveWord, goTo, lacksStar, markRead, moveTo, show, toggleStar, toInbox, waitsFor } from '../lib/actions.ts';
 import { ask, block, download, hasUnread, original, putLabel, regroup, remind, snooze, toggleLabel } from '../lib/deeds.ts';
@@ -9,10 +9,10 @@ import { fits, seldom } from '../lib/also.ts';
 import { editor } from '../lib/back.ts';
 import { boxCommands, caps, COMMANDS, searchFor, type Command, type CommandGroup } from '../lib/commands.ts';
 import { GROUPS, placeOf } from '../lib/lists.ts';
+import { mute, muteWord } from '../lib/mute.ts';
 import { printThread } from '../lib/print.ts';
 import { closeOverlay, get, isPhone, mail, maySend, maySort, set, useApp, useMail, type Overlay } from '../lib/store.ts';
-import { clockFor, now, toField, twice, whenFull } from '../lib/time.ts';
-import { at, fromField } from '../lib/dates.ts';
+import { at } from '../lib/dates.ts';
 import { fileKind, size } from '../lib/files.ts';
 import { many, nameOf, names } from '../lib/text.ts';
 import { why } from '../lib/why.ts';
@@ -27,6 +27,7 @@ import { compose, leaveList } from '../write/index.tsx';
 import { IconButton, Kbd, type MenuItem } from './bits.tsx';
 import { Menu } from './Floating.tsx';
 import { Dialog, KindIcon } from './Dialog.tsx';
+import { readyTimes, RemindMenu, TimeMenu } from './Times.tsx';
 import { EventCard, SaveCard, TaskCard, useKeepFile } from '../deft/cards.tsx';
 import { lastFrom } from '../deft/guess.ts';
 import { iconOf } from './icons.ts';
@@ -37,28 +38,6 @@ import { LabelMark } from './Shell.tsx';
 
 const close = closeOverlay;
 const failed = (error: unknown) => (error instanceof Trouble ? why(error) : '');
-
-// ── A time later on ─────────────────────────────────────────────
-function PickTime({ verb, run }: { verb: string; run: (at: number) => void }) {
-  const [value, setValue] = useState(() => toField(at(1, 9))), t = fromField(value), past = !(t > now()), what = verb === 'Snooze' ? 'It comes back' : verb === 'Send' ? 'It goes out' : 'You are reminded';
-  // The clocks change: the hour that was chosen is not there that night, or it is there twice.
-  const real = past ? '' : toField(t) !== value.slice(0, 16) ? `The clocks go forward then, and this hour is left out. ${what} at ${clockFor(t)}.` : twice(t) ? `The clocks go back then, and this hour comes twice. ${what} the first time, at ${clockFor(t)}.` : '';
-  return <form className="pick-time" onSubmit={(event) => { event.preventDefault(); if (!past) run(t); }}><label htmlFor="pick-time">Another time</label><div><input id="pick-time" type="datetime-local" className="input" value={value} min={toField(now())} onChange={(event) => setValue(event.target.value)} /><button type="submit" className="btn secondary small" disabled={past}>{verb}</button></div><p className="small-text" role="status">{real}</p></form>;
-}
-/** Snooze and send later ask the same way. */
-export function timeItems(run: (at: number) => void, verb: string): MenuItem[] {
-  const today = new Date(now()), monday = (8 - today.getDay()) % 7 || 7;
-  // On a Sunday, Monday is tomorrow.
-  const options: [string, number][] = [...(today.getHours() < 14 ? [['Later today', at(0, 15)] as [string, number]] : []), ['Tomorrow morning', at(1, 8)], ...(monday > 1 ? [['Monday morning', at(monday, 8)] as [string, number]] : [])];
-  return [...options.map(([label, t]) => ({ label, note: whenFull(t).replace(/^(Today|Tomorrow|Mon), /, ''), icon: Clock, run: () => run(t) })), { custom: <PickTime verb={verb} run={(t) => { close(); run(t); }} /> }];
-}
-
-/** When to say that nobody has answered. What was chosen before is marked, and can be taken away. `run` gets days, counted from when the mail goes, or a time of one's own. */
-function remindItems(run: (when: Remind | null) => void, on: Remind | null): MenuItem[] {
-  const days: [string, number][] = [['Tomorrow morning', 1], ['In three days', 3], ['Next week', 7]];
-  return [...days.map(([label, n]): MenuItem => ({ label, note: whenFull(at(n, 8)).replace(/^Tomorrow, /, ''), icon: Clock, on: on !== null && 'days' in on && on.days === n, run: () => run({ days: n }) })),
-    ...(on ? [{ label: 'Do not remind me', icon: BellOff, run: () => run(null) }] : []), { custom: <PickTime verb="Remind me" run={(t) => { close(); run({ at: t }); }} /> }];
-}
 
 // ── A file, large ───────────────────────────────────────────────
 function FilesView({ files, start, message, thread, told }: { files: Attachment[]; start: number; message: string; thread: string; told?: string }) {
@@ -157,8 +136,8 @@ function MenuFor({ overlay }: { overlay: Extract<Overlay, { ids: string[] }> }) 
   const rows = ids.flatMap((id) => mail.book.row(id) ?? []), [first] = rows, boxes = new Set(rows.map((one) => one.mailbox)), labels = (mail.me?.labels ?? []).filter((one) => boxes.size === 1 && boxes.has(one.mailbox));
   void rev;
   if (!first) return null;
-  if (kind === 'snooze') return <Menu label="Snooze until" anchor={anchor} onClose={away} items={timeItems((t) => snooze(ids, t), 'Snooze')} />;
-  if (kind === 'remind') return <Menu label="Remind me if nobody answers" anchor={anchor} onClose={away} items={remindItems((when) => remind(ids, when && ('at' in when ? when.at : at(when.days, 8))), rows.some((one) => one.waits) ? { at: 0 } : null)} />;
+  if (kind === 'snooze') { const run = (t: number) => snooze(ids, t); return <TimeMenu label="Snooze until" verb="Snooze" anchor={anchor} onClose={away} ready={readyTimes(run)} run={run} />; }
+  if (kind === 'remind') return <RemindMenu anchor={anchor} onClose={away} run={(when) => remind(ids, when && ('at' in when ? when.at : at(when.days, 8)))} on={rows.some((one) => one.waits) ? { at: 0 } : null} />;
   if (kind === 'label') {
     const mine = labels.filter((one) => one.kind === 'label'), folders = labels.filter((one) => one.kind === 'folder');
     const items: MenuItem[] = [...mine.map((one): MenuItem => { const on = rows.every((row) => row.labels.includes(one.id)); return { label: one.name, mark: <LabelMark label={one} />, on, many: true, run: () => toggleLabel(ids, one.id, !on) }; }), ...(folders.length ? [{ heading: 'Move to a folder' }, ...folders.map((one): MenuItem => ({ label: one.name, mark: <LabelMark label={one} />, on: rows.every((row) => row.labels.includes(one.id)), run: () => putLabel(ids, one.id) }))] : [])];
@@ -185,18 +164,21 @@ const always = (ids: string[]): MenuItem[] => (mayRule(ids) ? [{ label: 'Always 
 function moreItems(ids: string[], first: ThreadRow, at?: DOMRect): MenuItem[] {
   const may = ids.some((id) => maySort(id)), box = mail.mailbox(first.mailbox), unread = hasUnread(ids), starred = !lacksStar(ids), back = toInbox(ids);
   const phone = isPhone(), one = ids.length === 1 ? mail.threads.get(ids[0]!) : undefined, them = one && lastFrom(one.messages), over = (kind: 'move' | 'label' | 'snooze') => () => setTimeout(() => set({ overlay: { kind, ids, ...(at ? { at } : {}) } }), 0);
+  const save: MenuItem[] = one ? [{ label: 'Save to Knowledge', icon: BookPlus, keys: caps('shift+s'), run: () => setTimeout(() => set({ overlay: { kind: 'save', id: one.id } }), 0) }] : [];
   return [
     ...(at && ids.length === 1 && maySend(first.id) ? [{ label: 'Reply', icon: CornerUpLeft, run: () => { show(first.id, true); compose('reply'); } }, { label: 'Forward', icon: Forward, run: () => { show(first.id, true); compose('forward'); } }] as MenuItem[] : []),
     ...(at && may ? [{ label: archiveWord(ids), icon: back ? CornerUpLeft : Archive, keys: ['E'], run: () => archive(ids) }, { label: 'Snooze', icon: Clock, keys: ['B'], run: over('snooze') }] as MenuItem[] : []),
     ...(at && ids.length === 1 ? [{ label: 'Make a task', icon: SquareCheck, keys: ['T'], run: () => setTimeout(() => set({ overlay: { kind: 'task', id: first.id } }), 0) }] : []),
     ...(phone && one && maySend(first.id) ? [{ label: 'Reply all', icon: ReplyAll, run: () => compose('all') }, { label: 'Forward', icon: Forward, run: () => compose('forward') }] as MenuItem[] : []),
-    ...(phone && one ? [{ label: 'Save to Knowledge', icon: BookPlus, run: () => setTimeout(() => set({ overlay: { kind: 'save', id: ids[0]! } }), 0) }] as MenuItem[] : []),
+    ...(phone ? save : []),
     ...(may ? [{ label: unread ? 'Mark read' : 'Mark unread', icon: unread ? MailOpen : Mail, keys: caps(unread ? 'shift+i' : 'shift+u'), run: () => { markRead(ids, Boolean(unread)); if (phone) set({ opened: false }); } },
     ...(phone ? [] : [{ label: starred ? 'Remove the star' : 'Star', icon: Star, keys: ['S'], run: () => toggleStar(ids) }]),
     { label: 'Label', icon: Tag, keys: ['L'], run: over('label') }, { label: 'Move to', icon: MoveRight, keys: ['V'], run: over('move') },
+    { label: muteWord(ids.filter((id) => maySort(id))), icon: BellOff, keys: ['M'], run: () => mute(ids) },
     ...(first.places.includes('inbox') || (at && back) ? [] : [{ label: 'Back to the inbox', icon: CornerUpLeft, run: () => moveTo(ids, 'inbox') }])] as MenuItem[] : []),
     ...always(ids),
     ...(ids.some(waitsFor) ? [{ label: 'Remind me if nobody answers', icon: Bell, keys: ['W'], run: () => setTimeout(() => set({ overlay: { kind: 'remind', ids: ids.filter(waitsFor), ...(at ? { at } : {}) } }), 0) }] : []),
+    ...(phone ? [] : save),
     ...(one ? [{ label: 'Make an event', icon: CalendarPlus, run: () => setTimeout(() => set({ overlay: { kind: 'event', id: one.id } }), 0) }] : []),
     ...(one ? [{ label: 'Print', icon: Printer, run: () => void printThread(one) }] : []),
     ...(them ? [{ label: 'Save the original', icon: FileCode, run: () => void original(them.id) }] : []),
@@ -229,8 +211,8 @@ function Over({ overlay }: { overlay: Overlay }) {
   switch (overlay.kind) {
     case 'palette': return <Palette />;
     case 'help': return <Help />;
-    case 'later': return <Menu label={overlay.title} anchor={overlay.anchor} align="end" onClose={() => set((s) => (s.overlay === overlay ? { overlay: null } : {}))} items={timeItems(overlay.run, overlay.verb)} />;
-    case 'if-nobody': return <Menu label="Remind me if nobody answers" anchor={overlay.anchor} align="end" onClose={() => set((s) => (s.overlay === overlay ? { overlay: null } : {}))} items={remindItems(overlay.run, overlay.on)} />;
+    case 'later': return <TimeMenu label={overlay.title} verb={overlay.verb} anchor={overlay.anchor} align="end" onClose={() => set((s) => (s.overlay === overlay ? { overlay: null } : {}))} ready={readyTimes(overlay.run)} run={overlay.run} more={overlay.once ? [{ custom: null }, overlay.once] : []} />;
+    case 'if-nobody': return <RemindMenu anchor={overlay.anchor} align="end" onClose={() => set((s) => (s.overlay === overlay ? { overlay: null } : {}))} run={overlay.run} on={overlay.on} />;
     case 'replies': return <RepliesMenu overlay={overlay} />;
     case 'save-reply': return <SaveReply html={overlay.html} lost={overlay.lost} box={overlay.box} />;
     case 'task': return <TaskCard id={overlay.id} {...(overlay.kept ? { kept: overlay.kept } : {})} />;

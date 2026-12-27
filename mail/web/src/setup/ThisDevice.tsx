@@ -9,6 +9,7 @@ import { can, forget, switchOn, takeAway, type Can } from '../hand/push.ts';
 import { askToNotify } from '../lib/notify.ts';
 import { mail, toast, useMail } from '../lib/store.ts';
 import { clock } from '../lib/time.ts';
+import { whatToDo } from '../lib/why.ts';
 import { Choice } from './Choice.tsx';
 
 export function ThisDevice() {

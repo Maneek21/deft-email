@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Outgoing } from '../../../shared/types.ts';
 import { Mail, type Say } from './mail.ts';
 import { StandIn } from './stand-in/server.ts';
+import { addFiles, cancelFile, fileAgain } from './upload.ts';
 
 const store = () => { const all = new Map<string, string>(); return { getItem: (key: string) => all.get(key) ?? null, setItem: (key: string, value: string) => void all.set(key, value), removeItem: (key: string) => void all.delete(key), clear: () => all.clear(), key: () => null, get length() { return all.size; } } as Storage; };
 let server: StandIn, storage: Storage, indexedDB: IDBFactory | null, clock: number, open: Mail[], said: Say[];
@@ -30,7 +31,7 @@ afterEach(() => { open.forEach(stop); });
 
 test('a file goes up by itself and then belongs to the draft', async () => {
   const mail = await start(), id = write(mail);
-  mail.uploads.add(id, [file('plan.pdf'), file('prices.pdf')]);
+  addFiles(mail.uploads, id, [file('plan.pdf'), file('prices.pdf')]);
   expect(mail.uploads.of(id).map((one) => one.name)).toEqual(['plan.pdf', 'prices.pdf']);
   await until(() => mail.uploads.of(id).length === 0);
   expect(mail.drafts.all.get(id)!.body.files!.map((one) => [one.name, one.size])).toEqual([['plan.pdf', 2000], ['prices.pdf', 2000]]);
@@ -39,7 +40,7 @@ test('a file goes up by itself and then belongs to the draft', async () => {
   expect(mail.drafts.list().filter((one) => one.body.subject === 'Plan')).toHaveLength(1);
 });
 test('a picture in the text is named by its place first, and by its file once it is there', async () => {
-  const mail = await start(), id = write(mail), [up] = mail.uploads.add(id, [file('sketch.png', 90, 'image/png')], true);
+  const mail = await start(), id = write(mail), [up] = addFiles(mail.uploads, id, [file('sketch.png', 90, 'image/png')], true);
   mail.drafts.write(id, { html: `<div>Look<img src="mail-file:${up}"></div>` });
   await until(() => mail.uploads.of(id).length === 0);
   const { html, files } = mail.drafts.all.get(id)!.body;
@@ -50,9 +51,9 @@ test('a picture in the text is named by its place first, and by its file once it
 test('taking it back stops it, and nothing of it stays', async () => {
   const mail = await start(), id = write(mail);
   server.slow = 60;
-  const [up] = mail.uploads.add(id, [file('plan.pdf')]);
+  const [up] = addFiles(mail.uploads, id, [file('plan.pdf')]);
   await until(() => mail.uploads.of(id)[0]?.state === 'going');
-  mail.uploads.cancel(up!);
+  cancelFile(mail.uploads, up!);
   expect(mail.uploads.of(id)).toEqual([]);
   await new Promise((go) => setTimeout(go, 200));
   expect(mail.drafts.all.get(id)!.body.files).toEqual([]);
@@ -61,19 +62,19 @@ test('a file the server does not take says why, waits for a word, and holds the 
   const mail = await start(), id = write(mail);
   await until(() => !mail.drafts.all.get(id)!.unsaved);
   server.refuseFile = { text: 'plan.exe can not be sent.', fix: 'Most mail servers do not take programs.' };
-  const [up] = mail.uploads.add(id, [file('plan.exe')]);
+  const [up] = addFiles(mail.uploads, id, [file('plan.exe')]);
   await until(() => mail.uploads.of(id)[0]?.state === 'failed');
   expect(mail.uploads.of(id)[0]!.problem).toBe('plan.exe can not be sent. Most mail servers do not take programs.');
   expect(await mail.send(id)).toBeNull();
   expect(asked(/\/send$/)).toHaveLength(0);
   server.refuseFile = null;
-  mail.uploads.again(up!);
+  fileAgain(mail.uploads, up!);
   await until(() => mail.uploads.of(id).length === 0);
   expect((await mail.send(id))?.state).toBe('held');
 });
 test('too big is said at once, without sending it anywhere', async () => {
   const mail = await start(), id = write(mail);
-  mail.uploads.add(id, [{ name: 'film.mov', type: 'video/quicktime', size: 47 * 1024 * 1024 } as File]);
+  addFiles(mail.uploads, id, [{ name: 'film.mov', type: 'video/quicktime', size: 47 * 1024 * 1024 } as File]);
   expect(mail.uploads.of(id)[0]).toMatchObject({ state: 'failed', problem: 'film.mov is 47 MB. One file can have 25 MB. Put it online and send a link.' });
   await settle();
   expect(asked(/\/files$/)).toHaveLength(0);
@@ -82,7 +83,7 @@ test('sent while a file still goes up: the mail waits for it, and goes with it',
   const mail = await start(), id = write(mail);
   await until(() => !mail.drafts.all.get(id)!.unsaved);
   server.slow = 40;
-  mail.uploads.add(id, [file('plan.pdf')]);
+  addFiles(mail.uploads, id, [file('plan.pdf')]);
   const out = await mail.send(id) as Outgoing;
   expect(out.state).toBe('held');
   const lines = server.heard.map((one) => one.line);
@@ -95,7 +96,7 @@ test('offline: files and the pressed send wait, survive a reload, and go once', 
   await until(() => !mail.drafts.all.get(id)!.unsaved);
   server.turn('offline', true);
   await until(() => !mail.line.up);
-  mail.uploads.add(id, [file('plan.pdf')]);
+  addFiles(mail.uploads, id, [file('plan.pdf')]);
   mail.drafts.write(id, { html: '<div>Here it is, with the plan.</div>' });
   expect(mail.drafts.state(id)).toBe('here');
   void mail.send(id);
@@ -157,7 +158,7 @@ test('a browser that keeps nothing: offline nothing is saved, and it says so', a
 test('a file that raises the number of the draft is no second version of it', async () => {
   const mail = await start(), id = write(mail);
   await until(() => !mail.drafts.all.get(id)!.unsaved);
-  mail.uploads.add(id, [file('plan.pdf')]);
+  addFiles(mail.uploads, id, [file('plan.pdf')]);
   mail.drafts.write(id, { html: '<div>Typed meanwhile.</div>' });
   await until(() => mail.uploads.of(id).length === 0 && !mail.drafts.all.get(id)!.unsaved);
   await settle();

@@ -2,6 +2,7 @@
 import { flushSync } from 'react-dom';
 import type { Message, Outgoing } from '../../../shared/types.ts';
 import { pressOf, type LaterAsk, type Waiting } from '../data/waiting.ts';
+import { onward, stillHere } from '../lib/actions.ts';
 import { ask } from '../lib/deeds.ts';
 import { dismiss, get, isPhone, mail, noLine, set, toast, whenBack } from '../lib/store.ts';
 import { firstName } from '../lib/text.ts';
@@ -17,17 +18,19 @@ const heldUntil = (out: Outgoing) => { const most = Date.now() + (mail.me?.setti
 /** The drafts whose editor goes because they are sent. */
 export const goes = new Set<string>();
 /** Sends a draft and shows for how long it can be taken back. Without a line, or while a file goes up, it waits, and says so. */
-export async function sendDraft(id: string, how: { sure?: boolean; goAt?: number; people?: number } = {}): Promise<void> {
-  const fresh = !mail.drafts.all.get(id)?.body.thread;
+export async function sendDraft(id: string, how: { sure?: boolean; goAt?: number; people?: number; archive?: boolean } = {}): Promise<void> {
+  // An answered thread that leaves the list with this press: one goes on as after archiving.
+  const thread = mail.drafts.all.get(id)?.body.thread, fresh = !thread, on = thread && how.archive && !how.goAt && !stillHere('archive') ? onward([thread]) : null;
   // An answer without a word that goes on purpose is no draft that was left, and the editor drops those when it goes.
   goes.add(id);
   flushSync(() => set({ writing: null, ...(fresh && isPhone() ? { opened: false } : {}) }));
-  // The editor had the keyboard. It goes to the thread in the list, so that the next key goes on from there.
-  if (document.activeElement === document.body) document.querySelector<HTMLElement>('.row[data-current="true"] [data-main], [data-thread-scroll]')?.focus({ preventScroll: true });
-  // An answer that waits says so at the foot of its thread.
-  const stop = () => stopSending(id), waits = !fresh ? 0 : !mail.line.up ? toast(`${noLine()}. This goes out ${whenBack()}.`, { undo: stop }) : mail.uploads.of(id).length ? toast('This goes out when its files are uploaded.', { undo: stop }) : 0;
+  // An answer that waits says so at the foot of its thread, as long as that stays open.
+  const stop = () => stopSending(id), waits = !fresh && !on ? 0 : !mail.line.up ? toast(`${noLine()}. This goes out ${whenBack()}.`, { undo: stop }) : mail.uploads.of(id).length ? toast('This goes out when its files are uploaded.', { undo: stop }) : 0;
   const sent = mail.send(id, how);
   goes.delete(id);
+  if (on) flushSync(on);
+  // The editor had the keyboard. It goes to the thread in the list, so that the next key goes on from there.
+  if (document.activeElement === document.body) document.querySelector<HTMLElement>('.row[data-current="true"] [data-main], [data-thread-scroll]')?.focus({ preventScroll: true });
   const out = await sent;
   if (waits) dismiss(waits);
   // Another tab has seen to it, or it was taken back by the time the answer came.
@@ -45,8 +48,8 @@ export async function stopSending(id: string): Promise<void> {
   toast('It may be on its way already.', { fix: 'You can take it back when Email answers again.' });
 }
 /** Says what became of a press, with the way back. */
-export function sayOut(out: Outgoing, words = 'Sending'): void {
-  if (out.state === 'scheduled') { toast(`Goes out ${whenIn(out.goesAt)}.`, { undo: () => void takeBack(out) }); return; }
+export function sayOut(out: Outgoing, words = out.archive ? 'Sending and archiving' : 'Sending'): void {
+  if (out.state === 'scheduled') { toast(`Goes out ${whenIn(out.goesAt)}.${out.archive ? ' The thread is archived then.' : ''}`, { undo: () => void takeBack(out) }); return; }
   if (out.state === 'on-hold') { toast(`Not sent yet. ${out.text ?? ''}`.trim(), { fix: out.fix, action: { label: 'Look', run: () => openOut(out) } }); return; }
   if (out.state !== 'held') return;
   const until = heldUntil(out);
@@ -57,7 +60,8 @@ export function sayOut(out: Outgoing, words = 'Sending'): void {
     if (now?.state === 'held' || now?.state === 'queued' || now?.state === 'sending') return;
     stop(); bars.delete(out.id);
     // What went wrong stands in the thread and in Scheduled, with what to do about it.
-    if (now?.state === 'accepted') toast('Sent.', { ms: 2500 });
+    // An answer that came in meanwhile keeps the thread in the inbox.
+    if (now?.state === 'accepted') toast(out.archive && !mail.book.row(out.thread ?? '')?.places.includes('inbox') ? 'Sent and archived.' : 'Sent.', { ms: 2500 });
     else if (now) toast(now.state === 'unsure' ? 'Nobody can say whether this was sent.' : now.state === 'partly' ? 'Not sent to everyone.' : 'Not sent.', { action: { label: 'Look', run: () => openOut(now) } });
   });
 }

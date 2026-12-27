@@ -345,4 +345,11 @@ CREATE TABLE grants_now (
 INSERT INTO grants_now SELECT person, kind, id, sealed, state FROM grants;
 DROP TABLE grants;
 ALTER TABLE grants_now RENAME TO grants;
+`, `
+-- New mail in this thread stays out of the inbox, for everybody who reads the mailbox (threads/mute.ts).
+CREATE TABLE mutes (
+  thread TEXT PRIMARY KEY, mailbox TEXT NOT NULL REFERENCES mailboxes ON DELETE CASCADE, person TEXT REFERENCES people ON DELETE SET NULL, at INTEGER NOT NULL
+) STRICT;
+-- When this mail has gone its thread is archived: as much of it as somebody saw when they pressed Send, by the version it had then. Null: nobody wants that, or it is done.
+ALTER TABLE outgoing ADD COLUMN archive INTEGER;
 `];

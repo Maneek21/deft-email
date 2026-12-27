@@ -79,7 +79,7 @@ export function startLooking(deps: Deps): () => Promise<void> {
  * It was found in Sent, so it went out. Whoever was not refused has it, when we heard what was said about each of them. When that was lost, one person alone must be the one who has it.
  * Of several, or when somebody had changed to whom it goes, nobody can say it: then the mail says so, and the person has the last word.
  */
-export function itWent(deps: Pick<Deps, 'store' | 'events'>, id: string, ref: string | null): void {
+export function itWent(deps: Deps, id: string, ref: string | null): void {
   const { db, now } = deps.store;
   const done = db.transaction(() => {
     const row = outgoingRow(deps, id);

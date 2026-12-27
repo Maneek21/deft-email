@@ -1,19 +1,20 @@
 import '../styles/later.css';
 import { Fragment, memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { Archive, ArrowLeft, Bell, BookOpen, CalendarDays, ChevronDown, ChevronUp, Clock, CornerUpLeft, EllipsisVertical, Forward, Lock, MapPin, PanelRight, PenLine, Repeat, ReplyAll, ShieldAlert, SquareCheck, Star, Trash2 } from 'lucide-react';
+import { Archive, ArrowLeft, Bell, BellOff, BookOpen, CalendarDays, ChevronDown, ChevronRight, ChevronUp, Clock, CornerUpLeft, EllipsisVertical, Forward, Lock, MapPin, PanelRight, PenLine, Repeat, ReplyAll, ShieldAlert, SquareCheck, Star, Trash2 } from 'lucide-react';
 import type { Address, Attachment, Invite, Message, Thread as ThreadType, ThreadRow } from '../../../shared/types.ts';
-import { archive, archiveWord, goTo, moveTo, sortable, step, toggleStar } from '../lib/actions.ts';
-import { hasStep } from '../lib/deeds.ts';
+import { archive, archiveWord, goTo, moveTo, show, sortable, step, toggleStar } from '../lib/actions.ts';
+import { hasStep, stepTo } from '../lib/deeds.ts';
 import { leaveThread } from '../lib/back.ts';
-import { askDefty, caps, command, into, runCommand, showDetails } from '../lib/commands.ts';
+import { askDefty, caps, command, into, intoThread, runCommand, showDetails } from '../lib/commands.ts';
 import { clean } from '../lib/html.ts';
+import { mute } from '../lib/mute.ts';
 import { calledBefore, get, mail, maySend, maySort, set, toast, useApp, useMail, useToday, whenBack } from '../lib/store.ts';
 import { clock, dayDiff, when, whenFull, whenIn } from '../lib/time.ts';
 import { dateHere, dayName, monthShort } from '../lib/dates.ts';
 import { onScreen } from '../lib/lists.ts';
 import { fileKind, size } from '../lib/files.ts';
-import { firstName, gist, many, nameOf, unanswered } from '../lib/text.ts';
+import { firstName, gist, many, nameOf, names, unanswered } from '../lib/text.ts';
 import { answerInvite, compose, openDraft, stopPress } from '../write/index.tsx';
 import { Asks } from '../agents/asks.tsx';
 import { LinkChips } from '../deft/links.tsx';
@@ -147,7 +148,7 @@ function OneThread({ row, thread }: { row: ThreadRow; thread: ThreadType | undef
       </div>
       <div ref={scroll} className="thread-scroll" data-thread-scroll={id} tabIndex={0} role="region" aria-label="Messages of this thread" onScroll={(event) => bar.current!.toggleAttribute('data-scrolled', event.currentTarget.scrollTop > 2)}>
         <header className="thread-head"><Title className="place-title"><bdi>{row.subject || '(no subject)'}</bdi></Title><Links row={row} />{thread && <RuledLine thread={thread} />}</header>
-        {thread?.messages.length ? <Messages thread={thread} /> : <Waiting id={id} coming={thread !== undefined} />}
+        {thread?.messages.length ? <><Messages thread={thread} />{phone && <NextRow id={id} />}</> : <Waiting id={id} coming={thread !== undefined} />}
       </div>
       <div className="thread-foot">
         <Colleagues id={id} />
@@ -209,6 +210,13 @@ function Messages({ thread }: { thread: ThreadType }) {
     {messages.slice(1 + hidden).map(view)}
   </ol>;
 }
+/** Below the last mail on a phone: the thread that follows in the list, where the thumb is when one has read to the end. After the last one it leads back. */
+function NextRow({ id }: { id: string }) {
+  const next = useMail(() => stepTo(1)), listed = useMail(() => next !== undefined || stepTo(-1) !== undefined), row = useMail((m) => (next ? m.book.row(next) : undefined));
+  // Shortly before the end of what is here, more of the list is asked for.
+  useEffect(() => { const s = get(), items = onScreen(mail, s), at = items.findIndex((one) => one.id === id), more = items.findIndex((one) => one.kind === 'more'), one = items[more]; if (s.search === null && at >= 0 && more > at && more - at < 5 && one?.kind === 'more') void mail.load(one.q, true); }, [id, next]);
+  return <button type="button" className="next-row" onClick={() => { if (next) { show(next, true); intoThread(next); } else leaveThread(); }}>{row ? <><span className="next-word">Next</span><span className="grow"><strong className="ellipsis">{names(row)}</strong><span className="ellipsis" dir="auto">{row.subject || '(no subject)'}</span></span><ChevronRight size={20} strokeWidth={1.5} aria-hidden="true" /></> : <><ArrowLeft size={20} strokeWidth={1.5} aria-hidden="true" /><span className="grow">{listed && <strong className="ellipsis">That was the last one</strong>}<span className="ellipsis">To the list</span></span></>}</button>;
+}
 /** The text is not here yet, or cannot be had. `coming`: the mailbox still fills, and has only told that there is such a thread. It says so when the mail is there. */
 function Waiting({ id, coming, alone }: { id: string; coming?: boolean; /** Its title is not here either. */ alone?: boolean }) {
   const problem = useMail((m) => m.missing.get(id)), up = useMail((m) => m.line.up), back = useMail(whenBack);
@@ -232,6 +240,7 @@ function Links({ row }: { row: ThreadRow }) {
   return <div className="links">
     {mailbox?.shared && <span className="chip">{mailbox.email}</span>}
     {row.waits && <button type="button" className="chip wait-chip" data-tip="Change or end it" onClick={() => set({ overlay: { kind: 'remind', ids: [row.id] } })}><Bell size={12} aria-hidden="true" /><span className="ellipsis">{row.waits.back ? unanswered(row.waits) : `Reminds you ${whenIn(row.waits.until)}, if nobody answers`}</span></button>}
+    {row.muted && <button type="button" className="chip" disabled={mailbox?.may === 'read'} data-tip="New mail in this thread skips the inbox" onClick={() => mute([row.id])}><BellOff size={12} aria-hidden="true" />Muted<span className="chip-do">Unmute</span></button>}
     {mine.map((one) => <button key={one.id} type="button" className="chip" disabled={mailbox?.may === 'read'} aria-label={`${one.kind === 'folder' ? 'Folder' : 'Label'} ${one.name}, change`} onClick={() => set({ overlay: { kind: 'label', ids: [row.id] } })}><LabelMark label={one} size={12} />{one.name}</button>)}
     <LinkChips id={row.id} />
     {notes > 0 && <button type="button" className="chip note-chip" onClick={() => runCommand('note')}><Lock size={12} aria-hidden="true" />{many(notes, 'private note')}</button>}

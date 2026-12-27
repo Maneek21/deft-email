@@ -21,6 +21,7 @@ import { outgoingOf, outgoingWhere } from '../store/outgoing.ts';
 import { tellPages, together } from '../sync/changes.ts';
 import { isFilling, whole } from '../sync/file.ts';
 import { sentBy } from '../team/sender.ts';
+import { archiveAnswered } from '../threads/mute.ts';
 import { answered, follow, wishFor } from '../threads/remind.ts';
 import { gone } from '../threads/sort.ts';
 import { showAnswer } from './answers.ts';
@@ -31,7 +32,7 @@ type Pressed = z.output<typeof api.send.in>;
 export type OutgoingRow = {
   id: string; person: string; mailbox: string; key: string; draft: string; revision: number; thread: string | null; answers: string | null; again_of: string | null; kind: Outgoing['kind']; state: Outgoing['state']; hold: Outgoing['hold'];
   subject: string; goes_at: number; made_at: number; started_at: number | null; settled_at: number | null; closed_at: number | null; message_id: string; sender: string; mail: string | null; wire_at: number;
-  copy: Outgoing['copy']; copy_ref: string | null; tries: number; next_at: number | null; text: string | null; fix: string | null; words: string | null; restored: number;
+  copy: Outgoing['copy']; copy_ref: string | null; tries: number; next_at: number | null; text: string | null; fix: string | null; words: string | null; restored: number; /** The version of its thread up to which it is archived when this has gone. */ archive: number | null;
 };
 type PersonRow = { email: string; name: string; field: 'to' | 'cc' | 'bcc'; state: Outgoing['people'][number]['is'] };
 const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
@@ -67,12 +68,13 @@ export const peopleOf = ({ store }: Pick<Deps, 'store'>, id: string) => store.db
 
 const NOTHING = { threads: [], gone: [], arrived: [] };
 /** Tells the pages how it stands: the mail itself and the row of its thread. */
-export function tellOutgoing(deps: Pick<Deps, 'store' | 'events'>, id: string): void {
+export function tellOutgoing(deps: Deps, id: string): void {
   const row = outgoingRow(deps, id);
   if (!row) return;
   const on = follow(deps, id);
   const file = deps.store.mail(row.mailbox), quiet = row.state === 'queued' && deps.store.now() - row.goes_at < QUIETLY;
   deps.events.say(row.closed_at === null ? { is: 'outgoing', outgoing: { ...outgoingOf(deps.store, id)!, ...(quiet ? { text: null, fix: null } : {}) } } : { is: 'outgoing-gone', id }, { mailbox: row.mailbox });
+  archiveAnswered(deps, id);
   // A new mail has no thread of its own, but its copy can be here already.
   const thread = row.thread ?? on;
   if (!thread || !file.hasThread(thread)) return;
@@ -111,7 +113,7 @@ export const undoMs = ({ auth }: Pick<Deps, 'auth'>, person: string) => auth.set
 export type One = {
   id: string; person: string; mailbox: string; key: string; kind: Outgoing['kind']; draft: string; revision: number; thread: string | null; answers: string | null; againOf?: string;
   subject: string; /** Left out: the time to take it back begins when it is written down. */ goesAt?: number; state?: 'held' | 'scheduled' | 'on-hold'; hold?: { hold: 'late' | 'newer-mail'; text: string; fix: string } | null;
-  messageId: string; sender: string; bytes: Uint8Array; wireAt: number; /** What was written. */ words: string | null; people: Pick<PersonRow, 'email' | 'name' | 'field'>[];
+  messageId: string; sender: string; bytes: Uint8Array; wireAt: number; /** What was written. */ words: string | null; people: Pick<PersonRow, 'email' | 'name' | 'field'>[]; archive?: number | null;
 };
 /**
  * Writes one operation down: the sender, everybody with Bcc, and the finished bytes, in one transaction. `also` runs in it, before anything else, and can still say no, or name a mail that is there already.
@@ -125,9 +127,9 @@ export async function begin(deps: Deps, given: One, of: For, also: (at: number) 
     const at = store.now(), now = also(at);
     if ('instead' in now) return sameMail(deps, given.person, given.key, now.instead);
     const one = { goesAt: at + undoMs(deps, given.person), state: 'held', ...given, ...now };
-    db.prepare(`INSERT INTO outgoing (id, person, mailbox, key, draft, revision, thread, answers, again_of, kind, state, hold, subject, goes_at, made_at, message_id, sender, mail, wire_at, text, fix, words)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(one.id, one.person, one.mailbox, one.key, one.draft, one.revision, one.thread, one.answers, one.againOf ?? null, one.kind, one.state, one.hold?.hold ?? null,
-      one.subject, one.goesAt, at, one.messageId, one.sender, mail, one.wireAt, one.hold?.text ?? null, one.hold?.fix ?? null, one.words?.slice(0, WORDS) ?? null);
+    db.prepare(`INSERT INTO outgoing (id, person, mailbox, key, draft, revision, thread, answers, again_of, kind, state, hold, subject, goes_at, made_at, message_id, sender, mail, wire_at, text, fix, words, archive)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(one.id, one.person, one.mailbox, one.key, one.draft, one.revision, one.thread, one.answers, one.againOf ?? null, one.kind, one.state, one.hold?.hold ?? null,
+      one.subject, one.goesAt, at, one.messageId, one.sender, mail, one.wireAt, one.hold?.text ?? null, one.hold?.fix ?? null, one.words?.slice(0, WORDS) ?? null, one.archive ?? null);
     const person = db.prepare('INSERT INTO outgoing_people (outgoing, email, name, field) VALUES (?, ?, ?, ?)');
     for (const { email, name, field } of one.people) person.run(one.id, email, name, field);
     return outgoingOf(store, one.id)!;
@@ -167,7 +169,9 @@ export async function send(deps: Deps, who: Who, id: string, pressed: Pressed): 
     // The row of the mail comes right after this, in the same transaction.
     if (draft.remind) { db.pragma('defer_foreign_keys = ON'); wishFor(db, { outgoing: operation, person: who.person.id, mailbox: row.mailbox, thread }, draft.remind, pressed.zone, Math.max(later ? pressed.at! : 0, pressed.pressedAt ?? now)); }
     // One that waits for a word of the person has no hour of its own, if they chose none.
-    return { thread, answers, hold, state: hold ? 'on-hold' : later ? 'scheduled' : 'held', goesAt: later ? pressed.at! : hold ? now : now + undo };
+    // Only what the person saw goes with it. A page that does not say which that was means what is here now.
+    const archive = pressed.archive && thread ? pressed.seen ?? store.mail(row.mailbox).row(thread)?.version ?? null : null;
+    return { thread, answers, hold, archive, state: hold ? 'on-hold' : later ? 'scheduled' : 'held', goesAt: later ? pressed.at! : hold ? now : now + undo };
   });
   if (out.id === operation) tellDraft(deps, id);
   return out;
@@ -347,8 +351,8 @@ async function sendAgain(deps: Deps, who: Who, row: OutgoingRow, key: string, no
     // Its draft belongs to the one who wrote the first.
     copyDraft(deps, row.draft, { id: other, body: without(draft, people.filter((one) => one.state !== 'refused').map((one) => one.email)), sentAt: now });
     // From here on the new one speaks for them. One that is unsure about others still waits for its own word.
-    if (state === 'partly') db.prepare('UPDATE outgoing SET closed_at = ? WHERE id = ?').run(now, row.id);
-    return { thread, answers };
+    if (state === 'partly') db.prepare('UPDATE outgoing SET closed_at = ?, archive = NULL WHERE id = ?').run(now, row.id);
+    return { thread, answers, archive: row.archive };
   });
   if (out.id === id) tellOutgoing(deps, row.id);
   return out;

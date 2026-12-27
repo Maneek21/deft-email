@@ -3,7 +3,7 @@ import type { Command } from './commands.ts';
 import { framed, mail, sends, set, type SetPart } from './store.ts';
 
 const ALSO: Record<string, string> = {
-  archive: 'done file away', snooze: 'later remind', remind: 'follow up nudge', star: 'flag important pin', label: 'tag category folder', move: 'folder file', read: 'seen', unread: 'not read', spam: 'junk report phishing', delete: 'trash bin remove', rule: 'rules filter filters automatic', undo: 'take back',
+  archive: 'done file away', snooze: 'later remind', remind: 'follow up nudge', mute: 'unmute silence quiet ignore skip inbox', star: 'flag important pin', label: 'tag category folder', move: 'folder file', read: 'seen', unread: 'not read', spam: 'junk report phishing', delete: 'trash bin remove', rule: 'rules filter filters automatic', undo: 'take back',
   new: 'compose write email mail', reply: 'answer', replyall: 'answer everybody', forward: 'pass on', defty: 'ai assistant draft summary', task: 'todo to-do assign hand over delegate', save: 'wiki page document', event: 'calendar meeting appointment', note: 'comment internal team', details: 'sidebar contact panel',
   search: 'find look for', check: 'refresh sync fetch receive', dark: 'theme colors colours night mode', away: 'vacation automatic reply autoreply holiday absence', settings: 'preferences options account', help: 'keys hotkeys', all: 'select', select: 'select', 'all-unread': 'select',
   'go-starred': 'flagged', 'go-waiting': 'follow up', 'go-scheduled': 'outbox send later', 'go-spam': 'junk', 'go-bin': 'trash deleted', 'box-all': 'accounts unified',

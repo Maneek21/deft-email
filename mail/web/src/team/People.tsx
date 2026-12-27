@@ -8,6 +8,7 @@ import { useLook } from '../deft/look.ts';
 import { ask } from '../lib/deeds.ts';
 import { mail, toast, useMail } from '../lib/store.ts';
 import { many } from '../lib/text.ts';
+import { whatToDo } from '../lib/why.ts';
 import { Avatar, IconButton } from '../ui/bits.tsx';
 import { Dialog } from '../ui/Dialog.tsx';
 import './team.css';

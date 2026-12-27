@@ -114,6 +114,8 @@ export const Outgoing = z.object({
   closed: z.boolean(),
   /** Its words, plain, when it stands in no thread yet. So it can be read before it goes. */
   words: z.string().nullable(),
+  /** Its thread is archived when it has gone. */
+  archive: z.literal(true).optional(),
 });
 export type Outgoing = z.infer<typeof Outgoing>;
 
@@ -171,6 +173,8 @@ export const ThreadRow = z.object({
   why: z.string().nullable(), due: Time.nullable(), snoozedUntil: Time.nullable(),
   /** Who has taken it, in a shared mailbox. A Deft person's id. */
   owner: Id.nullable(), draft: Id.nullable(), sending: SendState.nullable(),
+  /** New mail in it stays out of the inbox and makes no notice, for everybody who reads the mailbox. */
+  muted: z.literal(true).optional(),
   /** How many tasks, pages, files and events came out of it that Deft shows to this person, and how many notes they may read. */
   links: z.number().int(), notes: z.number().int(),
   waits: Waits.optional(),
@@ -240,6 +244,11 @@ export const Action = z.object({ id: z.uuid(), threads: z.array(z.object({ id: I
   z.object({ do: z.literal('own'), person: Id.nullable() }),
   /** Tells this person at that time that nobody has answered their last mail in the thread, or null: not any more. Reading the thread is enough for it. */
   z.object({ do: z.literal('remind'), at: Time.nullable() }),
+  /**
+   * Takes the thread out of the inbox, and new mail in it does not come back there and is told to nobody. `on: false` ends that and moves nothing. It ends by itself when somebody writes a mail in the thread, is named in a private note in it,
+   * puts it back into the inbox, or chooses a time at which it comes back.
+   */
+  z.object({ do: z.literal('mute'), on: z.boolean() }),
 ]));
 export type Action = z.infer<typeof Action>;
 

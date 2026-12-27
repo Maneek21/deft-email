@@ -27,7 +27,7 @@ const notices = { here: false, come: Promise.race([Notices.ahead(), new Promise(
 export const Nothing = part(() => import('./Empty.tsx'), (it) => it.Nothing, { say: (it) => <Later {...it} /> });
 /** Whether there is anything of that to say. */
 const isAmiss = (m: typeof mail, box: string | null) => !m.line.up || inView(m.me?.mailboxes, box).some((one) => one.away || one.cannotSend || one.health.state !== 'live');
-const DraftRow = part(() => import('./Seldom.tsx'), (it) => it.DraftRow), OutRow = part(() => import('./Seldom.tsx'), (it) => it.OutRow);
+const DraftRow = part(() => import('./Seldom.tsx'), (it) => it.DraftRow), OutRow = part(() => import('./Seldom.tsx'), (it) => it.OutRow), HeadBox = part(() => import('./Seldom.tsx'), (it) => it.HeadBox, { say: (it) => <Later {...it} /> });
 export const ChosenBar = part(() => import('./Seldom.tsx'), (it) => it.ChosenBar, { wait: <div className="list-top chosen-bar" /> });
 
 /** How rows follow a finger and close up. It comes right after the first list. */
@@ -75,7 +75,7 @@ const Row = memo(function Row({ row, found, marks, top, height, current, chosen,
           <span className="row-1"><span className="row-names"><span className="sr-only">{row.unread ? 'Unread. ' : ''}</span><bdi><Marked text={names_} marks={marks} /></bdi>{row.count > 1 && <span className="row-count"><span className="sr-only">, </span>{row.count}<span className="sr-only"> messages. </span></span>}</span>
             {row.starred && <Star size={12} strokeWidth={1.7} className="row-star" role="img" aria-label="Starred" />}{row.files > 0 && <Paperclip size={12} strokeWidth={1.7} className="row-clip" role="img" aria-label="Has a file" />}<time dateTime={new Date(row.at).toISOString()}>{when(row.at)}</time></span>
           <span className="row-2"><span className="row-subject" dir="auto"><Marked text={row.subject || '(no subject)'} marks={marks} />{!tall && <span className="row-snippet"> {found !== undefined ? pieces(found).map(([words, is], i) => (is ? <mark key={i}>{words}</mark> : words)) : line ?? snippet}</span>}</span>
-            {held ? <span className="row-box">{held}</span> : held === null && (draft || (row.draft && !mail.drafts.leaving.has(row.draft))) && <span className="row-draft">Draft</span>}<Labels ids={row.labels} not={label} />{mailbox?.shared && <span className="row-box">{mailbox.name}</span>}</span>
+            {held ? <span className="row-box">{held}</span> : held === null && (draft || (row.draft && !mail.drafts.leaving.has(row.draft))) && <span className="row-draft">Draft</span>}<Labels ids={row.labels} not={label} />{row.muted && <span className="row-box">Muted</span>}{mailbox?.shared && <span className="row-box">{mailbox.name}</span>}</span>
           {tall && <span className="row-3"><span className="row-why" dir="auto">{line ?? snippet}</span>{row.due && !wrong ? <span className="due" data-soon={dayDiff(row.due) <= 1 || undefined}><Clock size={11} strokeWidth={2} aria-hidden="true" /><span className="sr-only">Due </span>{dueWord(row.due)}</span> : null}</span>}
         </button>
         <label className="row-check"><input type="checkbox" checked={chosen} tabIndex={tab ? 0 : -1} aria-label={`Choose ${row.subject}`} onChange={() => {}} onClick={(event) => toggleSelect(id, event.shiftKey)} /></label>
@@ -265,6 +265,7 @@ export function List() {
   const ready = phase === 'in' && (written ? known : isRead(mail, { where, box, label }));
   return (
     <section className="list" aria-label="Mail list">
+      {!phone && <HeadBox />}
       {choosing ? <ChosenBar /> : (
         <div className="list-top">
           <div className="grow">{drawer && search === null ? <button type="button" className="title-button" aria-haspopup="dialog" aria-label={`${name}, ${phone ? 'change mailbox' : 'places and mailboxes'}`} onClick={() => set({ overlay: { kind: phone ? 'boxes' : 'menu' } })}>{title}<ChevronDown size={16} aria-hidden="true" /></button> : title}<SyncLine /></div>

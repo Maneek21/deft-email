@@ -210,8 +210,8 @@ describe('the form of the files', () => {
       INSERT INTO pins (mailbox, message, thread) VALUES ('mb_1', 'mb_1.m', 'mb_1.t');`);
     const before = TABLES.map(rows);
     migrate(db, workspaceSteps);
-    expect(TABLES.map((table) => rows(table).map(({ names: _, ...row }) => row))).toEqual(before);
-    expect([rows('mailboxes')[0]!.names, rows('reminders')]).toEqual([null, []]);
+    expect(TABLES.map((table) => rows(table).map(({ names: _, archive: __, ...row }) => row))).toEqual(before);
+    expect([rows('mailboxes')[0]!.names, rows('reminders'), rows('outgoing')[0]!.archive, rows('mutes')]).toEqual([null, [], null, []]);
     db.close();
   });
   test('the devices of the version before stay, with what each was told', () => {

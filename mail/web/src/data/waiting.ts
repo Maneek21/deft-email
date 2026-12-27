@@ -13,7 +13,7 @@ export type Pressed =
   /** Takes back an action that the server already has. `back` is how the rows were. */
   | { is: 'undo'; id: string; back: Record<string, Before> }
   | { is: 'ask'; ask: LaterAsk; thread: string | null; /** For something that goes to Deft: the card it was typed in, to open it again. */ card?: Card }
-  | { is: 'send'; draft: string; key: string; goAt: number | null; sure: boolean; seen: number | null; /** To many people: the number the person said yes to. */ people?: number; /** What stood in the editor when Send was pressed. */ saw?: Saw; /** Written down in the moment it leaves. */ request?: SendRequest };
+  | { is: 'send'; draft: string; key: string; goAt: number | null; sure: boolean; /** The answered thread leaves the inbox with it. */ archive?: { id: string; at: number }; seen: number | null; /** To many people: the number the person said yes to. */ people?: number; /** What stood in the editor when Send was pressed. */ saw?: Saw; /** Written down in the moment it leaves. */ request?: SendRequest };
 /**
  * What a person saw when they pressed Send: the words, the people and the sender, each file by its name here or its id, and the signature that goes along. `revision`: of the draft, as far as it was saved.
  * When its turn comes the mail goes only if the draft is still this one.

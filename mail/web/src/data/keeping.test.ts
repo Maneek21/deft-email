@@ -5,6 +5,7 @@ import { answer, Copy, nameOf } from './copy.ts';
 import type { Mail } from './mail.ts';
 import { LOCKED, SESSION, type Session } from './session.ts';
 import { Browser, file, inside, settle, texts, until, write, type Tab } from './stand-in/browser.ts';
+import { addFiles } from './upload.ts';
 
 const DAY = 86_400_000, WORDS = 'deft-email:words';
 let it: Browser;
@@ -74,7 +75,7 @@ test('words, presses and files that the store does not take: they stay in memory
   const one = await it.open(), two = await it.open();
   await it.offline();
   const room = full('writing', 'waiting', 'files'), id = write(one);
-  one.mail.uploads.add(id, [file('plan.pdf')]);
+  addFiles(one.mail.uploads, id, [file('plan.pdf')]);
   one.mail.act(['po'], { do: 'star', star: true });
   await until(() => one.mail.atRisk() === 3);
   // The draft with its file is one, the press is another.
@@ -305,7 +306,7 @@ test('a file that was not up yet when the tab was closed is with its draft in th
   copy.keepWriting = (words, ...more) => (words.draft ? new Promise(() => {}) : real(words, ...more));
   copy.hearWriting = async () => null;
   const id = write(one);
-  one.mail.uploads.add(id, [file('plan.pdf')]);
+  addFiles(one.mail.uploads, id, [file('plan.pdf')]);
   await until(() => one.mail.drafts.all.get(id)!.draft);
   one.mail.drafts.write(id, { html: '<div>Here it is, with the plan.</div>' });
   one.mail.leaveWords();
@@ -326,7 +327,7 @@ test('a file that was just up when the tab was closed does not go up a second ti
   // The store hears of nothing after the answer.
   copy.keepWriting = (words, ...more) => (words.names ? new Promise(() => {}) : real(words, ...more));
   copy.dropFiles = async () => {};
-  one.mail.uploads.add(id, [file('plan.pdf')]);
+  addFiles(one.mail.uploads, id, [file('plan.pdf')]);
   await until(() => one.mail.drafts.pending().some((x) => x.names));
   one.mail.leaveWords();
   it.kill(one);
@@ -1114,7 +1115,7 @@ test('typed on in a second page that is closed, thrown away in the next one and 
 test('a file that was taken out after the backup does not come back with it', async () => {
   const one = await it.open(), id = write(one), before = one.mail.me!.server;
   await until(() => one.mail.drafts.state(id) === 'saved');
-  one.mail.uploads.add(id, [file('plan.pdf')]);
+  addFiles(one.mail.uploads, id, [file('plan.pdf')]);
   await until(() => plans()[0]!.files.length === 1 && one.mail.drafts.state(id) === 'saved');
   await settle();
   it.server.turn('backup');

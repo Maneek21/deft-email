@@ -38,7 +38,7 @@ export class Book {
   private lay() {
     const over = new Map<string, ThreadRow>();
     for (const press of this.presses) {
-      if ('undo' in press) for (const [id, back] of Object.entries(press.undo)) { const row = over.get(id) ?? this.base.get(id); if (row) { const { waits, asks, ...rest } = { ...row, ...back }; over.set(id, { ...rest, ...(waits ? { waits } : {}), ...(asks ? { asks } : {}) }); } }
+      if ('undo' in press) for (const [id, back] of Object.entries(press.undo)) { const row = over.get(id) ?? this.base.get(id); if (row) { const { muted, waits, asks, ...rest } = { ...row, ...back }; over.set(id, { ...rest, ...(muted ? { muted } : {}), ...(waits ? { waits } : {}), ...(asks ? { asks } : {}) }); } }
       else for (const { id, at } of press.threads) { const row = over.get(id) ?? this.base.get(id); if (row) over.set(id, pressed(row, press.do, at, this.labels)); }
     }
     this.over = over;
