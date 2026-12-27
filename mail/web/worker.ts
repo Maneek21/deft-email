@@ -99,8 +99,9 @@ async function tell(notice: Notice): Promise<void> {
   await icon.setAppBadge?.(needs).catch(() => {});
   if ('clear' in notice) { for (const one of await self.registration.getNotifications()) if (notice.clear.includes(one.tag)) one.close(); return; }
   // Whoever looks at the page sees the mail come in, but not where they have to sign in first. The address that a worker is told can be the one a window began with, so the page says it.
-  const seen = mustShow ? undefined : (await windows()).find((one) => one.focused && one.visibilityState === 'visible');
-  if (seen && !(await ask(seen, { is: 'waits' }, 500))) return;
+  // One that is just being closed says nothing, and the browser can still count it. So it is looked for once more.
+  const looked = async () => (await windows()).find((one) => one.focused && one.visibilityState === 'visible'), seen = mustShow ? undefined : await looked();
+  if (seen && !(await ask(seen, { is: 'waits' }, 500)) && (await looked())?.id === seen.id) return;
   const { title, body, tag, threads, back, where, drafts } = notice;
   await self.registration.showNotification(title, { body, tag, renotify: true, icon: '/app/icon-192.png', badge: '/app/badge-96.png', data: { threads, back, where, drafts } } as NotificationOptions);
 }

@@ -9,7 +9,8 @@ export type Term = { not: boolean; /** As it stands in the field. */ typed: stri
   | { is: 'words' | 'from' | 'to' | 'cc' | 'subject'; text: string; exact: boolean } | { is: 'file' } | { is: 'unread'; on: boolean } | { is: 'starred' }
   | { is: 'place'; place: In } | { is: 'label'; name: string } | { is: 'before' | 'after'; at: number });
 const PLACES: Record<string, In> = { inbox: 'inbox', snoozed: 'snoozed', archive: 'archive', archived: 'archive', sent: 'sent', spam: 'spam', junk: 'spam', bin: 'bin', trash: 'bin', anywhere: 'anywhere', all: 'anywhere' };
-const FIELDS = /^(from|to|cc|subject|has|is|in|label|before|after|older_than|newer_than|older|newer)$/, DAY = 86_400_000;
+export const FIELDS = /^(from|to|cc|subject|has|is|in|label|before|after|older_than|newer_than|older|newer)$/;
+const DAY = 86_400_000;
 
 /** The beginning of a day, a month or a year, in UTC like at the server. */
 function dayOf(text: string): number | null {

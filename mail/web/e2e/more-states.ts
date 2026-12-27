@@ -22,7 +22,7 @@ const swipe = (by: number): Go => async (page) => {
 const breaks = (what: string, then: Go): Go => async (page) => { await page.route(`**/assets/${what}-*.js*`, (route) => route.abort()); await page.reload(); await expect(page.locator('.row[data-row]').first()).toBeVisible(); await then(page); };
 const people = async (page: Page, many: string) => { const field = page.getByRole('combobox', { name: 'To' }); await field.fill(many); await field.press('Enter'); };
 const chosen: Go = async (page) => { if (isPhone(page)) { await row(page, 'po').locator('[data-main]').click({ delay: 600 }); await row(page, 'lead').locator('[data-main]').click(); } else { for (const id of ['po', 'lead']) await row(page, id).locator('[data-main]').click({ modifiers: ['Control'] }); } await expect(page.locator('.chosen-bar')).toContainText('2'); };
-const menuOf = async (page: Page) => { if (isPhone(page)) { await button(page, 'Places').click(); await button(page, 'More options').click(); } else await button(page, /more options/).click(); await expect(page.getByRole('menuitem', { name: 'Settings' })).toBeVisible(); };
+const menuOf = async (page: Page) => { if (isPhone(page)) await button(page, 'Places').click(); await button(page, /more options/).click(); await expect(page.getByRole('menuitem', { name: 'Settings' })).toBeVisible(); };
 const inDeft = (query: string, then?: (page: Page) => Promise<void>): Pick<State, 'by' | 'go'> => ({
   by: async (page, site, theme) => { await page.clock.install({ time: DAY }); await page.goto(`${site.replace('127.0.0.1', 'localhost')}/e2e/deft.html?email=${encodeURIComponent(site)}&${query}&more=${encodeURIComponent(`theme=${theme}`)}`); },
   ...(then ? { go: then } : {}),
@@ -80,7 +80,7 @@ export const MORE_STATES: State[] = [
   // ── Menus, windows, questions ───────────────────────────────────
   { name: '190-person-menu', go: menuOf },
   { name: '191-sign-out-nothing-lost', go: async (page) => { await menuOf(page); await page.getByRole('menuitem', { name: 'Sign out' }).click(); await expect(page.getByRole('dialog', { name: /Sign out/ })).toBeVisible(); } },
-  { name: '192-commands-nothing', on: 'desk', go: async (page) => { await command(page, 'zeppelin'); await expect(page.locator('.palette-none')).toBeVisible(); } },
+  { name: '192-commands-nothing', on: 'desk', go: async (page) => { await command(page, 'zeppelin'); await expect(page.locator('.palette-row')).toHaveText('Search all mail for “zeppelin”'); } },
   { name: '193-time-that-is-not-there', go: async (page) => { await openRow(page, 'proof'); await button(page, 'Snooze').last().click(); await page.getByLabel('Another time').fill('2027-03-28T02:30'); await expect(page.locator('.pick-time [role=status]')).not.toBeEmpty(); } },
   { name: '194-leave-on-their-page', go: odd('odd-newsletter', async (page) => { await button(page, 'Unsubscribe').click(); await expect(page.getByRole('dialog')).toBeVisible(); }) },
   { name: '195-file-no-preview', go: odd('odd-files', async (page) => { await button(page, /photos.zip/).click(); await expect(page.locator('.no-preview')).toBeVisible(); }) },

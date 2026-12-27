@@ -1,13 +1,16 @@
 import '../styles/later.css';
 import { Fragment, memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Archive, ArrowLeft, Bell, BookOpen, CalendarDays, ChevronDown, ChevronUp, Clock, CornerUpLeft, EllipsisVertical, Forward, Lock, MapPin, PanelRight, PenLine, Repeat, ReplyAll, ShieldAlert, SquareCheck, Star, Trash2 } from 'lucide-react';
 import type { Address, Attachment, Invite, Message, Thread as ThreadType, ThreadRow } from '../../../shared/types.ts';
-import { archive, archiveWord, goTo, hasStep, moveTo, step, toggleStar } from '../lib/actions.ts';
+import { archive, archiveWord, goTo, moveTo, sortable, step, toggleStar } from '../lib/actions.ts';
+import { hasStep } from '../lib/deeds.ts';
 import { leaveThread } from '../lib/back.ts';
 import { askDefty, caps, command, into, runCommand, showDetails } from '../lib/commands.ts';
 import { clean } from '../lib/html.ts';
-import { calledBefore, get, mail, maySend, maySort, set, toast, useApp, useMail, useToday } from '../lib/store.ts';
-import { clock, dateHere, dayDiff, dayName, monthShort, when, whenFull, whenIn } from '../lib/time.ts';
+import { calledBefore, get, mail, maySend, maySort, set, toast, useApp, useMail, useToday, whenBack } from '../lib/store.ts';
+import { clock, dayDiff, when, whenFull, whenIn } from '../lib/time.ts';
+import { dateHere, dayName, monthShort } from '../lib/dates.ts';
 import { onScreen } from '../lib/lists.ts';
 import { fileKind, size } from '../lib/files.ts';
 import { firstName, gist, many, nameOf, unanswered } from '../lib/text.ts';
@@ -47,7 +50,7 @@ export function Files({ files, message }: { files: Attachment[]; message: Messag
 
 function InviteCard({ invite, message }: { invite: Invite; message: Message }) {
   // The answer shows at once, and goes back when it was refused.
-  const waiting = useMail((m) => m.waitingFor(message.thread, 'answerInvite').at(-1)), what = waiting?.what, pressed = what?.is === 'ask' && what.ask.name === 'answerInvite' && what.ask.at.id === message.id ? what.ask.in.answer : null, answer = pressed ?? invite.answer, up = useMail((m) => m.line.up), may = useMail((m) => maySend(message.thread, m));
+  const waiting = useMail((m) => m.waitingFor(message.thread, 'answerInvite').at(-1)), what = waiting?.what, pressed = what?.is === 'ask' && what.ask.name === 'answerInvite' && what.ask.at.id === message.id ? what.ask.in.answer : null, answer = pressed ?? invite.answer, up = useMail((m) => m.line.up), may = useMail((m) => maySend(message.thread, m)), back = useMail(whenBack);
   // It ends when the next day begins, so the last day is the one before.
   const start = invite.allDay ? dateHere(invite.start) : invite.start, end = invite.allDay ? dateHere(Math.max(invite.start, invite.end - 86_400_000)) : invite.end, one = dayDiff(start, end) === 0;
   const to = invite.organiser.email, name = nameOf(invite.organiser), asks = invite.method === 'request' && !message.mine && may;
@@ -59,7 +62,7 @@ function InviteCard({ invite, message }: { invite: Invite; message: Message }) {
       {invite.place && <p><MapPin size={13} strokeWidth={1.5} aria-hidden="true" />{invite.place}</p>}
       <p className="quiet">{[name && `From ${name}`, asks && !to && 'There is no address for an answer'].filter(Boolean).join('. ')}</p></div>
     {asks && to && <div className="segments" role="group" aria-label="Your answer" aria-describedby={`goes-${message.id}`}>{([['yes', 'Yes'], ['maybe', 'Maybe'], ['no', 'No']] as const).map(([id, name]) => <button key={id} type="button" aria-pressed={answer === id} onClick={() => { if (answer !== id) answerInvite(message.thread, message, id); }}>{name}</button>)}</div>}
-    {asks && to && <p className="invite-goes" id={`goes-${message.id}`}>{pressed && !up ? <><Clock size={13} strokeWidth={1.5} aria-hidden="true" /><span className="grow">Your answer goes to {to} when you are back online.</span><button type="button" className="btn ghost small" onClick={() => stopPress(waiting!)}>Stop</button></>
+    {asks && to && <p className="invite-goes" id={`goes-${message.id}`}>{pressed && !up ? <><Clock size={13} strokeWidth={1.5} aria-hidden="true" /><span className="grow">Your answer goes to {to} {back}.</span><button type="button" className="btn ghost small" onClick={() => stopPress(waiting!)}>Stop</button></>
       : <span>Your answer goes by mail to <strong>{to}</strong>{to.toLowerCase() === message.from.email.toLowerCase() ? '' : ', who is not the sender of this mail'}.</span>}</p>}
     {invite.method !== 'cancel' && <p className="invite-keep"><button type="button" className="btn ghost small" onClick={() => set({ overlay: { kind: 'event', id: message.thread, invite } })}><CalendarDays size={14} strokeWidth={1.5} aria-hidden="true" />Put it in my calendar</button></p>}
   </section>;
@@ -102,10 +105,10 @@ const MessageView = memo(function MessageView({ message, index, open, only, phon
 });
 
 export function Thread() {
-  const wanted = useApp((s) => s.current), before = useDeferredValue(wanted);
-  // What stood there stays until the next one is drawn, unless it is gone by then.
+  const wanted = useApp((s) => s.current), chosen = useApp((s) => s.selected.size), writing = useApp((s) => s.writing), alone = useApp((s) => s.alone);
+  // What stood there stays until the next one is drawn, unless it is gone by then, or somebody writes in the next one: the editor has to have its own thread from the beginning.
+  const writes = useMail((m) => Boolean(writing && wanted && m.drafts.all.get(writing)?.body.thread === wanted)), later = useDeferredValue(wanted), before = writes ? wanted : later;
   const id = useMail((m) => (before && (m.book.row(before) || m.threads.has(before)) ? before : wanted)), row = useMail((m) => (id ? m.book.row(id) : undefined)), thread = useMail((m) => (id ? m.threads.get(id) : undefined));
-  const chosen = useApp((s) => s.selected.size), writing = useApp((s) => s.writing), alone = useApp((s) => s.alone);
   // What is written under a thread that can not be had, or that has gone, goes on by itself. It stays like that until it is closed, so that nobody is interrupted when the thread comes after all.
   const lost = useMail((m) => { const its = writing ? m.drafts.all.get(writing)?.body.thread : null; return Boolean(its && !m.book.row(its) && !m.threads.has(its) && (m.missing.has(its) || !m.line.up)); });
   useLayoutEffect(() => { if (lost) set({ alone: true }); }, [lost]);
@@ -180,7 +183,13 @@ function Messages({ thread }: { thread: ThreadType }) {
   useLayoutEffect(() => {
     const on = (event: Event) => {
       const what = (event as CustomEvent<string>).detail, el = pane();
-      if (what === 'unfold' || what === 'fold') { setUnfolded(true); setOpen(new Set(what === 'unfold' ? messages.map((one) => one.id) : [])); return; }
+      if (what === 'unfold' || what === 'fold') {
+        const at = document.activeElement?.closest<HTMLElement>('.message')?.dataset.message;
+        flushSync(() => { setUnfolded(true); setOpen(new Set(what === 'unfold' ? messages.map((one) => one.id) : [])); });
+        // A message that is drawn anew keeps the keyboard.
+        if (at) el.querySelector<HTMLElement>(`[data-message="${at}"] button`)?.focus({ preventScroll: true });
+        return;
+      }
       const all = [...el.querySelectorAll<HTMLElement>('.message')], here = all.findIndex((one) => one.contains(document.activeElement)), seen = all.findIndex((one) => one.offsetTop + one.offsetHeight > el.scrollTop + 40);
       if (what === 'mark') { const frame = (all[here === -1 ? seen : here] ?? el).querySelector<HTMLIFrameElement>('.mail-frame') ?? el.querySelector<HTMLIFrameElement>('.mail-frame'), page = frame?.contentDocument; if (page) { frame.focus(); page.getSelection()?.selectAllChildren(page.body); } return; }
       const next = all[Math.max(0, Math.min(all.length - 1, here === -1 ? (what === 'next' ? seen : seen - 1) : here + (what === 'next' ? 1 : -1)))];
@@ -202,11 +211,11 @@ function Messages({ thread }: { thread: ThreadType }) {
 }
 /** The text is not here yet, or cannot be had. `coming`: the mailbox still fills, and has only told that there is such a thread. It says so when the mail is there. */
 function Waiting({ id, coming, alone }: { id: string; coming?: boolean; /** Its title is not here either. */ alone?: boolean }) {
-  const problem = useMail((m) => m.missing.get(id)), up = useMail((m) => m.line.up);
+  const problem = useMail((m) => m.missing.get(id)), up = useMail((m) => m.line.up), back = useMail(whenBack);
   // The address of the page named something that nobody has. The list is more use than that.
   useEffect(() => { if (into.named === id && problem && !problem.silent) { into.named = null; if (problem.status === 404) { goTo('inbox'); toast('The mail in that address is not here.', { fix: 'It may have been moved or deleted.' }); } } }, [id, problem]);
   if (!problem) return <>{alone && <div className="thread-title-wait" aria-hidden="true"><span className="skeleton" style={{ width: '46%' }} /></div>}<div className="thread-wait" role="status">{coming ? <p className="quiet">This mail is still being fetched.</p> : <span className="sr-only">Opening the thread</span>}<div aria-hidden="true"><span className="skeleton" style={{ width: '34%' }} /><span className="skeleton" style={{ width: '82%' }} /><span className="skeleton" style={{ width: '76%' }} /><span className="skeleton" style={{ width: '58%' }} /></div></div></>;
-  return <div className="notice column missing" data-tone={up ? 'review' : 'neutral'} role="alert"><p>{up ? `${problem.text} ${problem.fix ?? ''}` : 'The text of this thread is not on this device. It opens when you are back online.'}</p><div><button type="button" className="btn secondary small" onClick={() => mail.tryAgain(id)}>Try again</button></div></div>;
+  return <div className="notice column missing" data-tone={up ? 'review' : 'neutral'} role="alert"><p>{up ? `${problem.text} ${problem.fix ?? ''}` : `The text of this thread is not on this device. It opens ${back}.`}</p><div><button type="button" className="btn secondary small" onClick={() => mail.tryAgain(id)}>Try again</button></div></div>;
 }
 
 /** Colleagues who write an answer to this right now, in a shared mailbox. */
@@ -245,5 +254,7 @@ function Missing({ id }: { id: string }) {
   return <div className="thread"><div className="thread-bar">{phone && <IconButton icon={ArrowLeft} size={20} label="Back to the list" onClick={leaveThread} />}</div><div className="thread-scroll"><Title className="sr-only">A thread</Title><Waiting id={id} alone /></div></div>;
 }
 function Chosen({ n }: { n: number }) {
-  return <div className="nothing"><div><h2 className="place-title">{many(n, 'thread')} chosen</h2><ul className="hints">{['archive', 'snooze', 'read', 'unread', 'star', 'label', 'move', 'delete'].map((id) => <Hint key={id} id={id} {...(id === 'star' ? { name: 'Star' } : {})} />)}</ul></div></div>;
+  useApp((s) => s.selected);
+  const may = useMail(() => sortable().length > 0);
+  return <div className="nothing"><div><h2 className="place-title">{many(n, 'thread')} chosen</h2>{may && <ul className="hints">{['archive', 'snooze', 'read', 'unread', 'star', 'label', 'move', 'delete'].map((id) => <Hint key={id} id={id} {...(id === 'star' ? { name: 'Star' } : {})} />)}</ul>}</div></div>;
 }

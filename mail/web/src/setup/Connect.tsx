@@ -123,13 +123,15 @@ function How({ email, known, again, busy, wrong, top, onBack, onCancel, onPasswo
       {/* So that a password manager knows whose password this is. */}
       <input className="sr-only" type="text" name="username" autoComplete="username" tabIndex={-1} aria-hidden="true" readOnly value={email} />
       <div className="field"><label htmlFor="connect-password">{known.steps.length > 1 ? 'The password you made' : 'Password'}</label><span className="with-button"><input ref={field} id="connect-password" className="input" type={seen ? 'text' : 'password'} name="password" autoComplete="current-password" autoCapitalize="off" spellCheck={false} value={password} aria-invalid={(missing ? missing.at === 'password' : wrong !== null) || undefined} aria-describedby={problem ? 'connect-wrong' : undefined} onChange={(event) => change(setPassword)(event.target.value)} /><button type="button" className="btn ghost small" aria-pressed={seen} onClick={() => setSeen(!seen)}>{seen ? 'Hide' : 'Show'}<span className="sr-only"> the password</span></button></span></div>
-      {/* Email knows them, also when a person typed them. */}
-      {!byHand && <p className="server-line"><button type="button" className="text-link" onClick={() => setByHand(true)}>Use other servers</button></p>}</div>}
+    </div>}
+    {/* Right under the field that it is about. */}
     <Wrong said={problem} />
     {byPassword ? <button type="submit" className="btn primary wide" aria-busy={busy} disabled={busy}>{busy ? `Asking ${byHand ? imap.host : !again && known.servers?.imap.host || 'your mail server'}` : again ? 'Sign in' : 'Connect'}</button>
       : !cannot && page && <button type="button" className="btn primary wide" aria-busy={busy} disabled={busy} onClick={() => onAway(page)}>{busy ? `Going to ${BRAND[page]}` : `Continue with ${BRAND[page]}`}</button>}
     {busy && <p className="center-line" role="status">This takes a few seconds. <button type="button" className="text-link" onClick={onCancel}>Cancel</button></p>}
-    {!busy && page && known.alsoPassword && <p className="center-line"><button type="button" className="text-link" onClick={() => { setByPassword(!byPassword); setMissing(null); onClear(); }}>{byPassword ? `Sign in with ${BRAND[page]} instead` : 'Use an app password instead'}</button></p>}
+    {/* Email knows them, also when a person typed them. At Google and Microsoft there are no others. */}
+    {!busy && byPassword && !byHand && !page && <p className="center-line"><button type="button" className="text-link" onClick={() => setByHand(true)}>Use other servers</button></p>}
+    {!busy && page && known.alsoPassword && <p className="center-line"><button type="button" className="text-link" onClick={() => { setByPassword(!byPassword); setMissing(null); onClear(); top.current?.focus(); }}>{byPassword ? `Sign in with ${BRAND[page]} instead` : 'Use an app password instead'}</button></p>}
     {byPassword && <p className="kept-safe">The password is kept locked, and used for this mailbox only.</p>}
   </form></div>;
 }

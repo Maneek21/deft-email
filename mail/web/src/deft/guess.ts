@@ -19,8 +19,8 @@ function dayOf(g: Record<string, string | undefined>, from: Date): number | null
   const [y, m, d] = [from.getFullYear(), from.getMonth(), from.getDate()];
   /** A day that the calendar has. The 31st of February would become a day in March. */
   const real = (year: number, month: number, day: number): number | null => { const at = new Date(year, month, day); return at.getFullYear() === year && at.getMonth() === month && at.getDate() === day ? at.getTime() : null; };
-  /** Without a year it is the next one that comes. */
-  const near = (month: number, day: number, year?: string) => { if (year) return real(Number(year), month, day); const at = real(y, month, day); return at === null || at >= midnight(y, m, d) ? at : real(y + 1, month, day); };
+  /** Without a year it is the next one that comes, or one that was over a short while before the mail came: that is what they speak of then, and not the one of a year later. */
+  const near = (month: number, day: number, year?: string) => (year ? real(Number(year), month, day) : [y - 1, y, y + 1].map((one) => real(one, month, day)).find((at) => at !== null && at >= midnight(y, m, d - 100)) ?? null);
   if (g.iso) { const [yy, mm, dd] = g.iso.split('-').map(Number) as [number, number, number]; return real(yy, mm - 1, dd); }
   if (g.dots) { const [dd, mm, yy] = g.dots.split('.') as [string, string, string]; return near(Number(mm) - 1, Number(dd), yy || undefined); }
   const name = g.m1 ?? g.m2;

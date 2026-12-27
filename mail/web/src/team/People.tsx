@@ -5,7 +5,7 @@ import type { DeftPerson, Mailbox, May } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
 import type { Out } from '../data/routes.ts';
 import { useLook } from '../deft/look.ts';
-import { ask } from '../lib/actions.ts';
+import { ask } from '../lib/deeds.ts';
 import { mail, toast, useMail } from '../lib/store.ts';
 import { many } from '../lib/text.ts';
 import { Avatar, IconButton } from '../ui/bits.tsx';

@@ -11,7 +11,8 @@ import type { EventDraft, PageDraft, TaskDraft } from '../deft/drafts.ts';
 export type Overlay = Shown & { /** What stood there before this was opened over it. It comes back as it was. */ under?: Overlay };
 type Shown =
   | { kind: 'palette' } | { kind: 'help' } | { kind: 'details' } | { kind: 'menu' } | { kind: 'boxes' } | { kind: 'sign-out' }
-  | { kind: 'snooze' | 'move' | 'label' | 'more' | 'remind'; ids: string[] }
+  /** `at`: where the right button was pressed. */
+  | { kind: 'snooze' | 'move' | 'label' | 'more' | 'remind'; ids: string[]; at?: DOMRect }
   /** The labels and folders themselves, of one mailbox or of all. `chosen`: a new one is for these threads. */
   | { kind: 'labels'; box?: string; chosen?: string[] }
   | { kind: 'files'; files: Attachment[]; at: number; message: string; thread: string; /** What Deft had to say, when the person comes back from there. */ told?: string }
@@ -31,6 +32,8 @@ type Shown =
   | { kind: 'away'; box?: string; kept?: Partial<Away> };
 export type Toast = { id: number; text: string; fix?: string | null | undefined; undo?: (() => void) | undefined; action?: { label: string; run: () => void } | undefined; /** The actions it speaks of. When one is refused, the message goes. */ acts?: string[]; /** Counts down to this moment behind the text. */ until?: number; /** It asks something, and this is the no. */ no?: true };
 
+/** The settings, at one of their parts. */
+export type SetPart = 'boxes' | 'ways' | 'replies' | 'rules' | 'agents' | 'here';
 export type State = {
   where: Where; box: string | null; label: string | null;
   current: string | null; /** On a phone the thread takes the whole screen. */ opened: boolean;
@@ -38,9 +41,9 @@ export type State = {
   writing: string | null; alone: boolean;
   selected: ReadonlySet<string>; anchor: string | null; collapsed: Record<Group, boolean>;
   search: string | null; /** The threads a search found and still shows, in their order, each with the message where the words stand. `text` and `box`: what they answer and where it was looked for, which can be an older question than the one in the field. */ found: { text: string; box: string | null; hits: ReadonlyMap<string, string> } | null; overlay: Overlay | null; toasts: Toast[]; asking: string | null;
-  rail: boolean; /** The menu with names, not only pictures. */ wide: boolean; dark: boolean;
+  rail: boolean; /** The menu with names, not only pictures. Null: nobody has chosen. */ wide: boolean | null; dark: boolean;
   /** Settings, or connecting a mailbox. */
-  setup: 'settings' | /** The same, at the saved replies, or at the rules. */ 'replies' | 'rules' | 'connect' | { reconnect: string; /** Opened from the settings, and goes back to them. */ from?: 'settings' } | null;
+  setup: 'settings' | SetPart | 'connect' | { reconnect: string; /** Opened from the settings, and goes back to them. */ from?: 'settings' } | null;
   /** So many things in the settings, signatures and saved replies, were changed and are not saved. */
   unsaved: number;
   /** Mail that came in above what is seen. */
@@ -53,7 +56,7 @@ export type State = {
 
 const KEY = 'deft-email:look';
 type Look = Pick<State, 'rail' | 'wide' | 'collapsed'> & { theme: 'system' | 'light' | 'dark' };
-const look: Look = { rail: true, wide: false, collapsed: { needs: false, waiting: false, rest: false }, theme: 'system', ...(() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Look>; } catch { return {}; } })() };
+const look: Look = { rail: true, wide: null, collapsed: { needs: false, waiting: false, rest: false }, theme: 'system', ...(() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Look>; } catch { return {}; } })() };
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(look)); } catch { /* this browser keeps nothing */ } };
 const system = matchMedia('(prefers-color-scheme: dark)');
 /** The colours of Deft, in a frame there. */
@@ -96,6 +99,8 @@ export const mail = new Mail({
 /** One value out of the mail, under the same rule. */
 export const useMail = <T>(select: (m: Mail) => T): T => useSyncExternalStore(mail.subscribe, () => select(mail));
 
+/** Why nothing goes out right now, and until when: the device has no line, or Email itself does not answer. */
+export const noLine = (m: Mail = mail) => (m.line.why === 'server' ? 'Email does not answer' : 'You are offline'), whenBack = (m: Mail = mail) => (m.line.why === 'server' ? 'when Email answers again' : 'when you are back online');
 /** In a mailbox of others somebody may only read, or only read and sort. */
 export const sends = (box: Mailbox | undefined) => box?.may !== 'read' && box?.may !== 'sort';
 /** Whether the person may answer in the mailbox of this thread, and whether they may sort it. What the server would refuse is not offered. */
@@ -119,9 +124,11 @@ export const holdToasts = (on: boolean) => { for (const { id } of state.toasts) 
 
 /** When the browser has nothing else to do. Safari does not know the word. */
 export const idle = (run: () => void) => { if ('requestIdleCallback' in window) window.requestIdleCallback(run, { timeout: 400 }); else setTimeout(run, 150); };
-/** Room is counted in letters, not in points: whoever has larger letters has less of it, as if the page was enlarged. 720 and 1180 px with letters as they come. */
-export const PHONE = '(max-width: 45em)', WIDE = '(min-width: 73.8125em)';
+/** Room is counted in letters, not in points: whoever has larger letters has less of it, as if the page was enlarged. 720 and 1180 px with letters as they come. The details need more of it beside the menu with names, or the mail between them has none. */
+export const PHONE = '(max-width: 45em)', WIDE = '(min-width: 73.8125em)', WIDER = '(min-width: 85.3125em)', LARGE = '(min-width: 100em)';
 export const isPhone = () => matchMedia(PHONE).matches;
+/** Whether the details stand beside the mail. Otherwise they come over it. */
+export const railFits = (s: State = state) => matchMedia((s.wide ?? matchMedia(LARGE).matches) && !framed ? WIDER : WIDE).matches;
 /** One window less: the one that was under it is there again. */
 export const closeOverlay = () => set((s) => ({ overlay: s.overlay?.under ?? null }));
 export const framed = window.parent !== window;

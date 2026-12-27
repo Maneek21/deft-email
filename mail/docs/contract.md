@@ -109,7 +109,7 @@ What a part gives to the others. Call these, do not write them again.
 ### `write`
 
 - `web/README.md` says it in full. `compose`, `openDraft`, `sendDraft` and `takeBack` in `write/index.tsx` are called by the screens. `write/Writing.tsx` is the editor and is loaded with the thread, so that the first load stays small.
-- The first load must stay under 130 KB, packed (`web/e2e/build.test.ts`). An editor, the search and whatever is not on the first screen belong behind an `import()`.
+- The first load may weigh 125 KB at most, packed (`web/e2e/build.test.ts`). An editor, the search and whatever is not on the first screen belong behind an `import()`.
 - The editor base is Squire: small, made for mail, keeps the HTML it is given. Its cleaner is DOMPurify, which the page has anyway.
 
 ### `deft`

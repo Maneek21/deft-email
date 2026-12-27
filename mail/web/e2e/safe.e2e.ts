@@ -82,7 +82,7 @@ test('a mail that somebody looks at while it waits stays in sight when it leaves
   await page.getByRole('button', { name: /Monday morning/ }).click();
   await goTo(page, 'Scheduled');
   await page.locator('.row', { hasText: 'Monday' }).locator('[data-main]').click();
-  await expect(composer(page)).toContainText('It goes out when you are back online.');
+  await expect(composer(page)).toContainText(/It goes out (when you are back online|when Email answers again)\./);
   await turn(page, 'offline', false);
   await page.clock.runFor(20_000);
   await expect(composer(page)).toContainText('Goes out later');

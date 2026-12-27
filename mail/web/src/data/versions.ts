@@ -50,7 +50,7 @@ export function filesNow(began: readonly Attachment[], there: readonly Attachmen
 }
 /** Not saved, and nobody wrote it: what a page still had of a draft that the server does not have any more. */
 export const nobodys = (one: Writing): boolean => one.unsaved && one.by === undefined;
-const newer = (a: Draft | null, b: Draft | null) => (a && b ? (b.revision > a.revision ? b : a) : a ?? b);
+export const newer = (a: Draft | null, b: Draft | null) => (a && b ? (b.revision > a.revision ? b : a) : a ?? b);
 /** The number of a revision that nobody here has seen. The server keeps both when a save names it. */
 const UNSEEN = -1_000_000;
 /** Which revision of the server these words go on from. Less than any other: the server has given them no draft yet. */
@@ -96,28 +96,5 @@ export function hear(one: Writing | undefined, draft: Draft, server: string): Wr
   return same(now.body, draft) ? { ...now, unsaved: false, going: undefined } : now;
 }
 
-/** Thrown away and taken back, they are still these words. */
-export const plain = (mark: string): string => mark.replace(/( back)+$/, '');
-/**
- * This tab wants to write down what it holds, and something lies there. `saw`: the mark of what this tab last saw there.
- * `own`: nobody else has what it holds. `take`: what lies there is newer, and nothing of this tab is lost by it. `two`: both are words that somebody wrote.
- */
-export function meet(there: Writing, mine: Writing, tab: string, saw: string | undefined, own: boolean): { put: Writing } | { take: true } | { two: true } {
-  // Thrown away by somebody who had seen these very words. Only what was written since brings it back.
-  if (there.thrown !== undefined) return own && there.mark !== mine.mark ? { put: mine } : { take: true };
-  if (nobodys(there)) return { put: { ...mine, draft: newer(mine.draft, there.draft) } };
-  if (nobodys(mine)) return { take: true };
-  // Of two things that the same tab wrote the later one counts. The earlier one can have waited until there was room.
-  if (there.unsaved && there.by !== undefined && there.by === mine.by && there.at > mine.at) return { take: true };
-  // Thrown away in another tab and taken back there, once or more, they are the words that this one has seen.
-  if ((there.by === tab && there.by !== undefined) || (there.mark !== undefined && saw !== undefined && plain(there.mark) === plain(saw))) return { put: { ...mine, draft: newer(mine.draft, there.draft) } };
-  if (!there.unsaved) {
-    if (rev(there) <= rev(mine)) return { put: mine };
-    const now = hear(mine, there.draft!, mine.server);
-    return now.draft!.revision === there.draft!.revision ? { put: now } : own ? { two: true } : { take: true };
-  }
-  if (same(there.body, mine.body) || (own && there.by === mine.by)) return own ? { put: { ...mine, draft: newer(mine.draft, there.draft) } } : { take: true };
-  return own ? { two: true } : { take: true };
-}
 /** The names files have now in place of those they had while they went up. */
 export const named = (html: string, names: Record<string, string>): string => (html.includes('mail-file:up-') ? html.replace(/mail-file:(up-[\w-]+)/g, (all, id: string) => (names[id] ? `mail-file:${names[id]}` : all)) : html);
