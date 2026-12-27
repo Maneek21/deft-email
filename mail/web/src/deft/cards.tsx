@@ -31,10 +31,11 @@ function NoDeft() {
     <button type="button" className="btn secondary small" onClick={() => void askPlaces()}>Ask again</button></div>;
 }
 /** Gives it to Deft and says what became of it. When nothing was saved it stays above the mail, and the card opens again with all that was typed. */
-const give = (ask: Making, id: string, title: string, done: string, open: string, card: Card) => {
+const give = (ask: Making, id: string, title: string, done: string, open: string, { kind, kept: { from, ...kept } }: Card) => {
+  const card = { kind, kept } as Card;
   close();
   // This press takes the place of what stood there of it, and of the one that it is made anew for. When it is refused, one line speaks of both (`refused` in data/out.ts).
-  for (const one of mail.unsureFor(id)) if (keysOf(one).some((key) => key === card.kept.key || key === card.kept.instead)) mail.settled(one);
+  for (const one of mail.unsureFor(id)) if (keysOf(one).some((key) => key === kept.key || key === kept.instead) && !(one.open?.no && from !== undefined && one.n !== from)) mail.settled(one);
   void became(mail.make(ask, id, card), id, title, done, open, () => reopen(card, id));
 };
 

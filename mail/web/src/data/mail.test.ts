@@ -936,11 +936,11 @@ test('without a permission nobody looks whether an earlier press has made it: th
   expect([mail.unsure.at(-1)!.open!.no, said.at(-1)]).toMatchObject([true, { text: '“Two” was not saved in Deft. No.', needs: { for: 'events' } }]);
 });
 
-test('what the stream has brought is there, whatever the answer to the press says', async () => {
+test('what the stream has brought is there, whatever the answer says to a press that was tried before', async () => {
   const mail = await start(), real = server.fetch;
   await read(mail);
   server.fetch = async (url, init) => { if (!/\/task$/.test(String(url))) return real(url, init); await real(url, init); await until(() => mail.came.some((one) => one.link)); return no('deft-said-no', 409); };
-  expect(await mail.make(...withCard('Ask the mill'))).toMatchObject({ is: 'made', link: { title: 'Ask the mill' } });
+  expect(await mail.make(...withCard('Ask the mill'), true)).toMatchObject({ is: 'made', link: { title: 'Ask the mill' } });
   expect([mail.unsure, mail.waiting, said]).toEqual([[], [], []]);
 });
 

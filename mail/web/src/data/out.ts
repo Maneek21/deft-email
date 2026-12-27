@@ -222,15 +222,16 @@ function apart(m: Mail, one: Waiting, text: string) {
   const what = one.what as Extract<Pressed, { is: 'ask' }>, key = crypto.randomUUID(), { instead: _, first: __, ...kept } = what.card!.kept;
   lose(m, { ...one, what: { ...what, ask: { ...what.ask, in: { ...what.ask.in, key } }, card: { ...what.card, kept: { ...kept, key } } } as Pressed }, { text, fix: 'Open it again to save this one as well.', no: true });
 }
+const FROM_ANOTHER = 'One from another window is there already. What you typed here can be missing in it.';
 /** Deft had refused this one, and has the thing of its card now, from another window. Where that window knew of this one, it took it out of the store, and nothing is left to say. */
 export async function elsewhere(m: Mail, one: Waiting) {
   const { life } = m;
-  await m.keeping.get(one.n);
-  const now = m.unsure.find((x) => pressOf(x.what) === pressOf(one.what)), left = now && life === m.life ? await m.copy?.withdraw(now.n) : false;
+  // What the store had no room for is not there either, and nobody else can have seen to it.
+  const kept = await (m.keeping.get(one.n) ?? true), now = m.unsure.find((x) => pressOf(x.what) === pressOf(one.what)), left = now && life === m.life && kept ? await m.copy?.withdraw(now.n) : null;
   if (!now || life !== m.life || !m.unsure.includes(now)) return;
   if (left === false) { m.settled(now); return; }
   m.unsure = m.unsure.filter((x) => x !== now);
-  apart(m, now, 'One from another window is there already. What you typed here can be missing in it.');
+  apart(m, now, FROM_ANOTHER);
   m.changed();
 }
 /** The server said no: what was shown goes back, and the person hears why. */
@@ -266,9 +267,11 @@ export function lose(m: Mail, one: Waiting, how: NonNullable<Waiting['open']>): 
   const { taken: _, ...rest } = one, open: Waiting = { ...rest, open: how }, { key } = makes(one)!.in;
   m.waiting = m.waiting.filter((x) => x.n !== one.n);
   const there = isThere(m, one, key);
+  // A certain no to a press that was never tried before has made nothing. Then what is there came from another window (`elsewhere`).
+  if (there && how.no && !one.tried && one.what.is === 'ask' && one.what.card) { apart(m, one, FROM_ANOTHER); return false; }
   if (there) { void m.copy?.dropWaiting(one.n); m.tell_(one.n, there); return true; }
-  // Two pages can come to this for the same press.
-  m.unsure = [...m.unsure.filter((x) => makes(x)!.in.key !== key), open];
+  // Two pages can come to this for the same press. Two that were refused with other words are two.
+  m.unsure = [...m.unsure.filter((x) => makes(x)!.in.key !== key || (x.open?.no && pressOf(x.what) !== pressOf(one.what))), open];
   m.keepWaiting(open);
   m.tell_(one.n, how.no ? null : OPEN);
   return false;

@@ -16,6 +16,9 @@ export function noting(m: Mail, id: string, text: string): string {
   const who = m.session?.who;
   // Signed out in another window, which has emptied this place.
   if (!who || m.keeper.isLeaving()) return text;
+  // They do not stand there before the words of this window any more.
+  const name = `${nameOf(who)} ${id}`, head = put.get(name);
+  if (head && !text.startsWith(`${head}\n`)) put.delete(name);
   // Somebody else can have signed in there. Theirs is not touched.
   const knew = m.begun_.texts.get(id), all = m.foreign() ? new Map<string, string>() : m.begun(), { [id]: there } = m.keeper.notes(nameOf(who));
   if (there !== undefined && there !== knew) text = text.trim() ? both(there, text) : there;
@@ -31,16 +34,19 @@ export function noteBack(m: Mail, { what }: Pick<Waiting, 'what'>): void {
 }
 /** What this person has begun, as this browser has it now: another window can have changed it. */
 export function hear(m: Mail): Map<string, string> { m.begun_ = { session: '', texts: new Map() }; return m.begun(); }
+/** What another window's words are that `heard` has put before those of this one, by person and note. */
+const put = new Map<string, string>();
 /**
  * Another window has written notes. Where this one holds words of its own of the same note, because the browser had no room for them, what was typed there stands with them now.
- * It is told of every letter there, so what it has put before its own words is taken off again first. Where it has nothing of its own, only that it was emptied or said here, or what lay there before, the other window is right. `was` and `is`: the notes of this browser before and after.
+ * It is told of every letter there, so what it has put before its own words (`put`) is taken off again first. Where it has nothing of its own, only that it was emptied or said here, or what lay there before, the other window is right. `was` and `is`: the notes of this browser before and after.
  */
 export function heard(m: Mail, was: string | null, is: string | null): void {
   const who = m.session?.who && nameOf(m.session.who), of = (all: string | null) => (JSON.parse(all ?? '{}') as Record<string, Record<string, string>>)[who!] ?? {};
   if (who && !m.keeper.isLeaving()) for (const [id, mine] of Object.entries(m.keeper.notesHere()[who] ?? {})) {
     const old = of(was)[id], there = of(is)[id] ?? '';
     if (there === (old ?? '')) continue;
-    const own = mine === old ? '' : old && mine.startsWith(`${old}\n`) ? mine.slice(old.length + 1) : mine, now = there && own ? both(there, own) : there || own;
+    const name = `${who} ${id}`, head = put.get(name), own = mine === old ? '' : head && mine.startsWith(`${head}\n`) ? mine.slice(head.length + 1) : mine, now = there && own ? both(there, own) : there || own;
+    if (now !== own && now !== there) put.set(name, there); else put.delete(name);
     if (now !== mine) m.keeper.keepNotes(who, { [id]: now });
   }
   hear(m); m.changed();
