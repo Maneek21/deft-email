@@ -612,6 +612,7 @@ test('who may only read a mailbox asks what was agreed, and is offered no reply'
   await button(page, 'What was agreed?').click();
   await expect(panel(page)).toContainText('Check it in the mail.');
   await expect(button(page, 'Put it into my reply')).toHaveCount(0);
+  await expect(button(page, 'Copy')).toBeVisible();
 });
 
 test('D opens it, Escape closes it, and Tab and Enter ask', async ({ page }) => {
