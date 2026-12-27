@@ -10,7 +10,6 @@ import type { Waiting } from '../data/waiting.ts';
 import { show } from '../lib/actions.ts';
 import { isTyping } from '../lib/commands.ts';
 import { calledBefore, get, isPhone, mail, sends, set, subscribe, toast } from '../lib/store.ts';
-import { many } from '../lib/text.ts';
 
 export type Mode = 'new' | 'reply' | 'all' | 'forward';
 /** A part of the page that was not here yet did not come. */
@@ -18,13 +17,8 @@ const away = () => { toast('Email could not be reached.', { fix: 'Try again in a
 
 // Another tab has written in the same draft. What stands in this editor goes on as the other version of it.
 mail.onParted = (from, to) => { const { writing } = get(); if (writing && mail.drafts.all.now(writing) === from) set({ writing: to }); };
-// Said once for everything that this browser did not take: it is lost with the page.
-addEventListener('beforeunload', (event) => {
-  const n = mail.atRisk();
-  if (!n) return;
-  event.preventDefault();
-  toast(`${many(n, 'thing')} you wrote or pressed ${n === 1 ? 'is' : 'are'} only in this page.`, { fix: 'This browser did not keep it. Stay until it is saved.' });
-});
+// What this browser did not take is lost with the page. Toasts.tsx says how much that is.
+addEventListener('beforeunload', (event) => { if (mail.atRisk()) event.preventDefault(); });
 
 // ── Starting ────────────────────────────────────────────────────
 /** The words of a link as words, never as looks. */
@@ -46,8 +40,8 @@ export function compose(mode: Mode, more: Partial<Body> = {}): void {
   void fetched(() => import('../ui/Thread.tsx')).then(go.begin, () => { if (begins.soon === go) go.end(); away(); });
 }
 type Answer = Exclude<Mode, 'new'>;
-/** `answer` comes from answer.ts, when the editor is loaded. `soon`: an answer was asked for and has not begun yet, so what is typed belongs to it. `ahead`: a draft that was begun by typing, and what was typed, until its editor is there. */
-export const begins: { answer?: (thread: string, mode: Answer) => void; soon: { id: string; mode: Answer; end: () => void } | null; ahead: { key: string; before: string; text: string } | null } = { soon: null, ahead: null };
+/** `answer` comes from answer.ts, when the editor is loaded. `soon`: an answer was asked for and has not begun yet, so what is typed belongs to it. `ahead`: a draft that was begun by typing, and what was typed, until its editor is there. `now` is what stands in the draft by that. */
+export const begins: { answer?: (thread: string, mode: Answer) => void; soon: { id: string; mode: Answer; end: () => void } | null; ahead: { key: string; before: string; text: string; now: string } | null } = { soon: null, ahead: null };
 const unsaved = () => get().unsaved && (toast('Save what you changed here first.'), true);
 const first = (id: string) => calledBefore.get(id) ?? id;
 /** The name a thread has now: the server can have joined the open one with another. */
@@ -77,13 +71,20 @@ export function typeAhead(sign: string): boolean {
     const thread = named(soon.id), row = mail.book.row(thread), box = home(row?.mailbox), there = mail.drafts.ofThread(thread), on = there?.body.mode === soon.mode && !mail.sending(there.id) ? there : null;
     if (!box) return true;
     const draft = on?.id ?? fresh(box, { subject: row?.subject ?? '', ...(row?.mailbox === box.id && !there ? { mode: soon.mode, thread } : {}) });
-    begins.ahead = { key: on?.key ?? draft, before: on?.body.html ?? '', text: '' };
+    const now = on?.body.html ?? '';
+    begins.ahead = { key: on?.key ?? draft, before: now, text: '', now };
     openDraft(draft);
   }
+  // Whoever goes on to another button means that one.
+  if (sign === 'Tab') begins.ahead = null;
   const { ahead } = begins, one = mail.drafts.all.get(get().writing ?? '');
   if (!ahead || one?.key !== ahead.key || !(letter || sign === 'Enter' || sign === 'Backspace')) return false;
+  // Another tab has written in it: that stays, and this goes on below it.
+  if (one.body.html !== ahead.now) { ahead.before = one.body.html ?? ''; ahead.text = ''; }
   ahead.text = letter ? ahead.text + sign : sign === 'Enter' ? `${ahead.text}\n` : ahead.text.slice(0, -1);
-  mail.drafts.write(one.id, { html: ahead.before + asHtml(ahead.text) });
+  mail.drafts.write(one.id, { html: ahead.now = ahead.before + asHtml(ahead.text) });
+  // The store of this browser can need a moment longer than the next reload.
+  mail.leaveWords();
   return true;
 }
 

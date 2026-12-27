@@ -1,7 +1,7 @@
 /** What somebody expects who comes from another mail program and opens this one for the first time. */
 import { expect, type Page } from '@playwright/test';
 import { command, editor, goTo, openSettings } from './hand.ts';
-import { drafts, isPhone, open, openRow, put, row, settled, standInOnly, test, turn } from './page.ts';
+import { current, drafts, isPhone, open, openRow, put, row, settled, standInOnly, test, turn } from './page.ts';
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
 const wider = async (page: Page) => { await page.setViewportSize({ width: 1440, height: 900 }); await button(page, 'Wide menu').click(); };
@@ -226,6 +226,38 @@ test('a reply that waits for the text does not open over what the person has gon
   await page.keyboard.press('j'); await page.keyboard.press('r'); await page.keyboard.press('Escape');
   await rest();
   await expect(page.locator('.composer')).toHaveCount(0);
+});
+test('what is typed before the editor and the store are here is there after a reload, and Tab goes on to other buttons', async ({ page, quiet }) => {
+  test.skip(isPhone(page));
+  let away = true;
+  await page.route(/\/(Thread|written)-[^/]*\.js/, async (route) => { if (away) await new Promise((go) => setTimeout(go, 60_000)); await route.continue().catch(() => {}); });
+  await open(page);
+  await expect(page.locator('.row[data-row]').first()).toBeVisible();
+  await page.keyboard.press('j'); await page.keyboard.press('r'); await page.keyboard.type('Yes, we can');
+  await expect(page.locator('.row[data-current="true"]')).toContainText('Draft');
+  const box = page.locator('.row[data-current="true"]').getByRole('checkbox'), thread = (await current(page))!;
+  await page.keyboard.press('Tab'); await box.focus(); await page.keyboard.press('Space');
+  await expect(box).toBeChecked();
+  away = false;
+  await page.reload();
+  await row(page, thread).locator('[data-main]').click();
+  await button(page, 'Go on with your reply').click();
+  await expect(editor(page)).toHaveText('Yes, we can');
+  quiet.length = 0;
+});
+test('whoever writes an address while the text of the mail comes goes on with it', async ({ page }) => {
+  test.skip(isPhone(page));
+  await open(page);
+  await put(page, { slow: 2500 });
+  await turn(page, 'mailFrom', 'more', 'lena', 'One more thing');
+  await row(page, 'more').locator('[data-main]').click(); await page.keyboard.press('r'); await page.keyboard.type('Yes');
+  await expect(editor(page)).toHaveText('Yes');
+  const to = page.getByLabel('To', { exact: true });
+  await to.click(); await page.keyboard.type('ada@po');
+  await expect(page.locator('.to-chip')).toHaveText([/lena/i], { timeout: 10_000 });
+  await expect(to).toBeFocused();
+  await page.keyboard.type('st.example,');
+  await expect(page.locator('.to-chip')).toHaveText([/lena/i, /ada@post\.example/]);
 });
 test('the first letter of a reply is a draft, also while the mail is not here, and whom it goes to comes with the text of the mail', async ({ page }) => {
   test.skip(isPhone(page));
