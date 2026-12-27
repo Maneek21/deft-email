@@ -4,7 +4,7 @@
  */
 import type { DeftLink, Message } from '../../../shared/types.ts';
 import { begunIn, moveNote } from '../deft/notes.ts';
-import { Trouble } from './client.ts';
+import { load, Trouble } from './client.ts';
 import { KEEP_IN_MEMORY, type Mail } from './mail.ts';
 import { missing as textsFor } from './tidy.ts';
 import { keysOf, type Waiting } from './waiting.ts';
@@ -81,11 +81,15 @@ export async function fill(m: Mail) {
   } catch { /* the next event starts it again */ } finally { m.filling = false; }
 }
 
-/** These are in Deft. What nobody knew about one of them is settled. Where another one was made anew for it and was refused, only that is left to say. */
+/**
+ * These are in Deft. What nobody knew about one of them is settled. Where another one was made anew for it and was refused, only that is left to say.
+ * One that Deft has certainly refused was not made by its own press, so what is there came from the same card in another window, and what was typed here can be missing in it (`elsewhere` in out.ts).
+ */
 export function found(m: Mail, links: DeftLink[]) {
   for (const one of m.unsure) {
     const [key, instead] = keysOf(one).map((key) => links.some((link) => link.key === key));
-    if (key) m.settled(one);
+    if (key && one.open?.no && !one.tried && one.what.is === 'ask' && one.what.card) void load(() => import('./out.ts')).then((out) => out.elsewhere(m, one)).catch(() => { /* It stands there as it is. */ });
+    else if (key) m.settled(one);
     else if (instead && one.open?.again) { const now: Waiting = { ...one, open: { text: one.open.again, fix: null, no: true } }; m.unsure = m.unsure.map((x) => (x === one ? now : x)); m.keepWaiting(now); m.changed(); }
   }
 }

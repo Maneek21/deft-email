@@ -208,26 +208,48 @@ test('signing out counts what no tab has brought to the server, each thing once'
   expect(await three.mail.unsentAll()).toEqual({ drafts: 2, presses: 1, open: 0, forms: 0 });
   expect(await one.mail.unsentAll()).toEqual({ drafts: 2, presses: 1, open: 0, forms: 0 });
 });
+/** A task from a card, as the page gives it. */
+const give = ({ mail }: Tab, title: string, key: string) => mail.make({ name: 'makeTask', at: { id: 'proof' }, in: { key: key as ReturnType<typeof crypto.randomUUID>, title, text: '', project: 'studio', who: null, due: null } }, 'proof', { kind: 'task', kept: { key, title, who: '', due: '', project: 'studio', text: '', quote: false, found: [] } });
+/** What stands above the mail: its title, whether it is certain that it was not saved, why, and whether it is a press of its own by now. */
+const stands = ({ mail }: Tab, key: string) => mail.unsure.map((x) => (x.what.is === 'ask' && x.what.card ? [x.what.card.kept.title, x.open!.no, x.open!.text, x.what.card.kept.key !== key && x.what.card.kept.key === (x.what.ask.in as { key: string }).key] : null));
+const keyOf = ({ mail }: Tab) => { const { what } = mail.unsure[0]!; return what.is === 'ask' ? what.card!.kept.key : ''; };
+const inDeft = () => (it.server as unknown as { links: { thread: string; title: string }[] }).links.filter((x) => x.thread === 'proof').map((x) => x.title);
 test('the same card in two windows: what was typed in the slower one is not in Deft, stands above the mail, also after a reload, and can be saved as well', async () => {
   const one = await it.open(), two = await it.open(), key = crypto.randomUUID();
-  const give = ({ mail }: Tab, title: string, mark = key) => mail.make({ name: 'makeTask', at: { id: 'proof' }, in: { key: mark, title, text: '', project: 'studio', who: null, due: null } }, 'proof', { kind: 'task', kept: { key: mark, title, who: '', due: '', project: 'studio', text: '', quote: false, found: [] } });
   await one.mail.open('proof'); await two.mail.open('proof');
-  expect(await give(one, 'Ask the mill')).toMatchObject({ is: 'made', link: { title: 'Ask the mill' } });
+  expect(await give(one, 'Ask the mill', key)).toMatchObject({ is: 'made', link: { title: 'Ask the mill' } });
   // Pressed twice with the same words it is one thing, and nothing is left to say.
-  expect(((await give(two, 'Ask the mill')) as { link: { earlier?: boolean } }).link.earlier).toBeUndefined();
+  expect(((await give(two, 'Ask the mill', key)) as { link: { earlier?: boolean } }).link.earlier).toBeUndefined();
   expect(two.mail.unsure).toEqual([]);
-  expect(await give(two, 'Ask the mill about the grey')).toMatchObject({ is: 'made', link: { title: 'Ask the mill', earlier: true } });
-  const left = (tab: Tab) => tab.mail.unsure.map((x) => (x.what.is === 'ask' && x.what.card ? [x.what.card.kept.title, x.open!.no, x.open!.text, x.what.card.kept.key !== key && x.what.card.kept.key === (x.what.ask.in as { key: string }).key] : null));
-  expect(left(two)).toEqual([['Ask the mill about the grey', true, 'An earlier one is there already, without what you typed here.', true]]);
-  await until(async () => (await it.store(two)).waiting.length === 1);
+  expect(await give(two, 'Ask the mill about the grey', key)).toMatchObject({ is: 'made', link: { title: 'Ask the mill', earlier: true } });
+  expect(stands(two, key)).toEqual([['Ask the mill about the grey', true, 'An earlier one is there already, without what you typed here.', true]]);
+  await until(async () => (await it.waits(two)).length === 1);
   it.kill(two);
   const three = await it.open();
   await until(() => three.mail.unsure.length === 1);
-  expect(left(three)[0]![0]).toBe('Ask the mill about the grey');
-  const { what } = three.mail.unsure[0]!;
-  expect(await give(three, 'Ask the mill about the grey', what.is === 'ask' ? what.card!.kept.key : '')).toMatchObject({ is: 'made', link: { title: 'Ask the mill about the grey' } });
-  const { links } = it.server as unknown as { links: { thread: string; title: string }[] };
-  expect(links.filter((x) => x.thread === 'proof').map((x) => x.title)).toEqual(['Ask the mill', 'Ask the mill about the grey']);
+  expect(stands(three, key)[0]![0]).toBe('Ask the mill about the grey');
+  expect(await give(three, 'Ask the mill about the grey', keyOf(three))).toMatchObject({ is: 'made', link: { title: 'Ask the mill about the grey' } });
+  expect(inDeft()).toEqual(['Ask the mill', 'Ask the mill about the grey']);
+});
+test('Deft refuses a card in one window and takes the same card with other words from another one: what was typed in the first one stays, until somebody who saw it has seen to it', async () => {
+  const one = await it.open(), two = await it.open(), key = crypto.randomUUID();
+  await one.mail.open('proof'); await two.mail.open('proof');
+  it.server.refuseNext = { text: 'This project is closed.', fix: '', of: 'makeTask' };
+  expect(await give(one, 'Ask the mill about the grey', key)).toEqual({ is: 'not' });
+  expect(stands(one, key)).toEqual([['Ask the mill about the grey', true, 'This project is closed.', false]]);
+  await until(async () => (await it.waits(one)).length === 1);
+  expect(await give(two, 'Ask the mill', key)).toMatchObject({ is: 'made', link: { title: 'Ask the mill' } });
+  await until(() => stands(one, key)[0]?.[3]);
+  expect(stands(one, key)).toEqual([['Ask the mill about the grey', true, 'One from another window is there already. What you typed here can be missing in it.', true]]);
+  await until(async () => { const all = await it.waits(one); return all.length === 1 && !JSON.stringify(all).includes(key); });
+  // A window that has read it since sees to it: then it is over in the first one too.
+  const three = await it.open(), now = keyOf(one);
+  await until(() => three.mail.unsure.length === 1);
+  three.mail.settled(three.mail.unsure[0]!);
+  expect(await give(three, 'Ask the mill about the grey, please', now)).toMatchObject({ is: 'made' });
+  await until(() => one.mail.unsure.length === 0);
+  await settle();
+  expect([one.mail.unsure, await it.waits(one), inDeft()]).toEqual([[], [], ['Ask the mill', 'Ask the mill about the grey, please']]);
 });
 test('signing out counts what Deft refused in another tab, and what is typed in the forms there', async () => {
   const one = await it.open(), two = await it.open(), who = nameOf(one.mail.session!.who!);
@@ -267,9 +289,9 @@ test('a browser with no room for one more letter still tells the other window th
 });
 test('what is typed in another window for a note that has no room but in this one stays, in both of them', async () => {
   const kept = new Map<string, string>(), second = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value), removeItem: (key: string) => void kept.delete(key) } as unknown as Storage;
-  const one = await it.open({ second }), two = await it.open(), who = nameOf(one.mail.session!.who!), here = () => one.mail.begun().get('proof');
+  const one = await it.open({ second }), who = nameOf(one.mail.session!.who!), here = () => one.mail.begun().get('proof');
   noting(one.mail, 'proof', 'He pays late.');
-  const was = it.kept.get(NOTES)!;
+  const was = it.kept.get(NOTES)!, two = await it.open();
   noRoom(NOTES, was.length);
   noting(one.mail, 'proof', 'He pays late, and always has a reason.');
   expect([it.kept.get(NOTES), kept.get(NOTES)]).toEqual([was, JSON.stringify({ [who]: { proof: 'He pays late, and always has a reason.' } })]);
@@ -283,6 +305,27 @@ test('what is typed in another window for a note that has no room but in this on
   // Whoever empties it has seen both.
   noting(one.mail, 'proof', '');
   expect([here(), it.kept.has(NOTES), kept.has(NOTES)]).toEqual([undefined, false, false]);
+});
+test('a window that holds nothing of its own of a note, only that it was emptied there or what lay there before, takes nothing from what another one has typed since', async () => {
+  const kept = new Map<string, string>(), second = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value), removeItem: (key: string) => void kept.delete(key) } as unknown as Storage;
+  for (const mine of ['', 'He pays late.']) {
+    it.close(); it = new Browser(); kept.clear();
+    const one = await it.open({ second }), who = nameOf(one.mail.session!.who!);
+    noting(one.mail, 'proof', 'He pays late.');
+    const was = it.kept.get(NOTES)!, two = await it.open();
+    // There was no room for the other note, and so this one lies here too.
+    kept.set(NOTES, JSON.stringify({ [who]: { proof: mine, po: 'Ask about the grey.' } }));
+    noting(two.mail, 'proof', 'Call him.');
+    const is = it.kept.get(NOTES)!;
+    heard(one.mail, was, is);
+    expect(one.mail.begun().get('proof')).toBe('Call him.');
+    // There is room again.
+    noting(one.mail, 'po', 'Ask about the grey, too.');
+    expect(JSON.parse(it.kept.get(NOTES)!)).toEqual({ [who]: { proof: 'Call him.', po: 'Ask about the grey, too.' } });
+    noting(two.mail, 'proof', '');
+    heard(one.mail, is, it.kept.get(NOTES) ?? null);
+    expect(one.mail.begun().get('proof')).toBeUndefined();
+  }
 });
 
 // ── A long time ─────────────────────────────────────────────────
@@ -315,6 +358,7 @@ test('a sign-in that is over by the clock of this device is nobody who signed ou
     const one = await it.open();
     noting(one.mail, 'proof', 'He pays late.');
     it.kept.set(SESSION, JSON.stringify({ ...session()!, until: it.clock - 1 }));
+    one.mail.session = { ...one.mail.session!, until: it.clock - 1 };
     if (other) await it.page().mail.enter();
     one.mail.seen(true);
     expect(one.mail.phase).toBe('signed-out');

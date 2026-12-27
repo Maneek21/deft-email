@@ -4,7 +4,7 @@ import { Copy, nameOf, type Me } from './copy.ts';
 import { door, forgetDoor } from './door.ts';
 import type { Mail } from './mail.ts';
 import type { Place } from './start.ts';
-import { secret, type More } from './session.ts';
+import { LEAVING, secret, type More } from './session.ts';
 import { same, type Writing } from './versions.ts';
 
 /** They have signed in anew since, here or in another tab. */
@@ -50,6 +50,8 @@ export const whose = (m: Mail, session: string): Promise<Me> => call(beside(m, s
 /** Ends a session at the server and waits for nobody: the page can go in this moment. `server`: the number it goes by, where that is known. */
 export async function endAtServer(m: Mail, session: string, server?: string): Promise<void> { await call(beside(m, session), 'signOut', { server: server ?? (await whose(m, session)).server }); }
 
+/** Whether the word that they are leaving lies where the other windows look. A browser without such a place has none that could hear it. */
+const told = ({ world }: Mail): boolean => { try { return world.storage?.getItem(LEAVING) !== null; } catch { return true; } };
 export async function signOut(m: Mail) {
   const { session: mine } = m;
   m.outElsewhere();
@@ -62,7 +64,11 @@ export async function signOut(m: Mail) {
   m.leaving = true;
   // What they had begun goes first. Where the browser is full, that makes room for the word to the other windows.
   if (who) m.keeper.forgetWords(nameOf(who));
-  if (!m.foreign()) m.keeper.leaving();
+  if (!m.foreign()) {
+    m.keeper.leaving();
+    // It still had no room. Then they hear it by the session that is gone, and before the server tells them that it is over.
+    if (!told(m)) { m.keeper.forget(); m.keeper.leaving(); }
+  }
   m.stream?.stop();
   const over = () => life !== m.life;
   // The call never answers when another tab has heard of the end first and has put this one out with it.

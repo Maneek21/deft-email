@@ -211,10 +211,26 @@ function answered(m: Mail, one: Waiting, answer: unknown) {
  * What was typed in this one is not there. It stands above the mail as a press of its own, so it can be saved as well.
  */
 function slower(m: Mail, one: Waiting, answer: DeftLink) {
-  const { n } = one, what = one.what as Extract<Pressed, { is: 'ask' }>, key = crypto.randomUUID(), { instead: _, first: __, ...kept } = what.card!.kept, hears = m.answers_.has(n), text = 'An earlier one is there already, without what you typed here.';
+  const { n, what } = one, hears = m.answers_.has(n), text = 'An earlier one is there already, without what you typed here.';
   m.tell_(n, answer);
+  apart(m, one, text);
+  if (!hears) m.onSay({ text: `“${what.is === 'ask' ? what.card!.kept.title : ''}” was not saved in Deft. ${text}`, fix: 'It stands above the mail, with what you can do.' });
+  m.changed();
+}
+/** What was typed on this card stands above the mail, with a key of its own from now on. */
+function apart(m: Mail, one: Waiting, text: string) {
+  const what = one.what as Extract<Pressed, { is: 'ask' }>, key = crypto.randomUUID(), { instead: _, first: __, ...kept } = what.card!.kept;
   lose(m, { ...one, what: { ...what, ask: { ...what.ask, in: { ...what.ask.in, key } }, card: { ...what.card, kept: { ...kept, key } } } as Pressed }, { text, fix: 'Open it again to save this one as well.', no: true });
-  if (!hears) m.onSay({ text: `“${kept.title}” was not saved in Deft. ${text}`, fix: 'It stands above the mail, with what you can do.' });
+}
+/** Deft had refused this one, and has the thing of its card now, from another window. Where that window knew of this one, it took it out of the store, and nothing is left to say. */
+export async function elsewhere(m: Mail, one: Waiting) {
+  const { life } = m;
+  await m.keeping.get(one.n);
+  const now = m.unsure.find((x) => pressOf(x.what) === pressOf(one.what)), left = now && life === m.life ? await m.copy?.withdraw(now.n) : false;
+  if (!now || life !== m.life || !m.unsure.includes(now)) return;
+  if (left === false) { m.settled(now); return; }
+  m.unsure = m.unsure.filter((x) => x !== now);
+  apart(m, now, 'One from another window is there already. What you typed here can be missing in it.');
   m.changed();
 }
 /** The server said no: what was shown goes back, and the person hears why. */
