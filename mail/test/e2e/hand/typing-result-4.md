@@ -140,7 +140,7 @@ The pictures of all 66 lost cells of the first run were looked at: the empty fie
 | signature expired | middle | The field of the signature has what was saved last, and the new text is gone. | setup/Settings.tsx:107 |
 | saved-text expired | middle | The form for a new saved reply is closed. Opened again, its text is empty. | replies/Kept.tsx:98 |
 | saved-change expired | middle | The saved reply has its old text, without the change. | replies/Kept.tsx:98 |
-| away expired | middle | "Out of office" is off, and its words are empty. They may think that it was switched on. | rules/Away.tsx:53 |
+| away expired | middle | "Out of office" is off, and its words are empty. They may think that it was switched on. | rules/Away.tsx:52 |
 | rule-whole expired | middle | The rule begins again from the mail, without the condition that was added. | rules/Window.tsx:35 |
 | page expired | middle | The window has the text of the mail again, without what was added to it. | deft/cards.tsx:94 |
 | box-name expired | light | The mailbox has its old name. | setup/Settings.tsx:94 |
@@ -148,7 +148,7 @@ The pictures of all 66 lost cells of the first run were looked at: the empty fie
 | saved-name expired | light | The name of the new saved reply is empty. | replies/Kept.tsx:98 |
 | agent expired | light | The name of the new agent is empty, and what was ticked is as at the beginning. | agents/Add.tsx:15 |
 | connect expired | light | The field for the address is empty. | setup/Connect.tsx:27 |
-| away-days expired | light | "Until" has the day again that the page proposes. | rules/Away.tsx:53 |
+| away-days expired | light | "Until" has the day again that the page proposes. | rules/Away.tsx:52 |
 | rule expired | light | The word for the rule is empty. | rules/Window.tsx:39 |
 | save-as expired | light | The reply is still a draft, and the name for it is empty. | replies/Kept.tsx:39 |
 | snooze expired | light | "Another time" says tomorrow at nine again. | ui/Overlays.tsx:45 |
