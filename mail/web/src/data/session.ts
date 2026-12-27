@@ -49,6 +49,10 @@ export class Keeper {
   /** The server took it just now, so it lasts its whole time again. `server`: the number it goes by now. */
   longer(now: number, session: string, server: string) { const one = this.session(now); if (one?.days && one.session === session) this.write(SESSION, { ...one, until: now + one.days, server }); }
   forget() { this.write(SESSION, null); }
+  /** It ended by itself, and is locked next. What is left in its place is so short that this word fits also where the browser is full, and says to a page that looks in between that nobody signed out by hand. */
+  over() { this.write(SESSION, { until: 0 }); }
+  /** Asked where there is no session any more. */
+  isOver() { return this.locked() !== null || this.read(SESSION) !== null; }
   /** The person signs out by hand, in one of the pages of this browser. */
   leaving() { this.write(LEAVING, true); }
   isLeaving() { return this.read<boolean>(LEAVING) === true; }

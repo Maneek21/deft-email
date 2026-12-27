@@ -23,12 +23,14 @@ let kept = 0, asked = false, halt = () => {}, before = () => {};
 addEventListener('beforeunload', (event) => { const along = kept; kept = 0; if ((get().typed ?? 0) > along || Object.values(mail.keeper.notesHere()).some((one) => Object.values(one).some(Boolean))) { asked = true; event.preventDefault(); } });
 /** Goes to another page for a permission. `goes`: what was typed in the form that it is pressed in is kept for the way back, so nothing is asked about that one. It takes until the page has gone, however slow the line is. Whoever was asked by the browser and is still here has stayed.
  * That counts for this one way out: whoever loads the page anew or closes the tab meanwhile is asked. And whoever closes the form does not go.
+ * Where nothing goes along, the page can still be used, as the one where a mailbox is connected: whoever types there meanwhile stays.
  * After 20 seconds the form wakes, for whoever has pressed Stop. The page can still come then, but not any more once somebody types on. */
 export const goFor = (url: string, goes: boolean): Promise<void> => new Promise((done) => {
   let over = false;
   const end = () => { if (over) return; over = true; kept = 0; halt = before = () => {}; removeEventListener('input', stay); done(); }, stay = () => { window.stop(); end(); }, wake = () => { if (over) return; addEventListener('input', stay); done(); };
   before(); before = end;
   kept = Number(goes); asked = false; halt = stay;
+  if (!goes) addEventListener('input', stay);
   addEventListener('pageshow', end, { once: true });
   location.assign(url);
   setTimeout(() => { if (asked) wake(); }, 1500); setTimeout(wake, 20_000);

@@ -200,6 +200,29 @@ test('a slow way out that began beside a file takes nothing that is typed in a f
   await page.waitForTimeout(1500);
   await expect(page.getByRole('dialog', { name: 'New task' }).locator('#task-title')).toHaveValue('Ask for a cooler grey');
 });
+test('when the page of Google is slow to come, whoever chooses a password after all and types it stays with it', async ({ page }) => {
+  await open(page, 'state=first-run');
+  await page.getByLabel('Email address').fill('ines@gmail.example');
+  await page.keyboard.press('Enter');
+  await expect(button(page, 'Continue with Google')).toBeVisible();
+  let go!: () => void;
+  const slow = new Promise<void>((done) => { go = done; });
+  await page.route(/[?&]code=/, async (route) => { await slow; await route.fulfill({ status: 200, contentType: 'text/html', body: 'Somewhere else' }).catch(() => {}); });
+  // Nobody can type from outside while the next page comes.
+  await page.evaluate(() => {
+    const wait = (ms: number) => new Promise((done) => { setTimeout(done, ms); });
+    void (async () => {
+      await wait(2500); [...document.querySelectorAll('button')].find((one) => one.textContent === 'Use an app password instead')!.click();
+      await wait(500); const field = document.querySelector<HTMLInputElement>('#connect-password')!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, 'half of it'); field.dispatchEvent(new Event('input', { bubbles: true }));
+    })();
+  });
+  await button(page, 'Continue with Google').click({ noWaitAfter: true });
+  await page.waitForTimeout(4000);
+  go();
+  await page.waitForTimeout(1500);
+  await expect(page.getByLabel('The password you made')).toHaveValue('half of it');
+});
 test('when the next page is so slow that the form wakes, whoever types on in it stays here with all of it', async ({ page }) => {
   await open(page, 'asks'); await openRow(page, 'proof');
   const window_ = page.getByRole('dialog', { name: 'New event' }), place = window_.getByLabel('Place');

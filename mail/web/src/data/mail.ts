@@ -450,8 +450,9 @@ export class Mail {
     this.session = null;
     // A session that another tab has begun since is not this one's to end.
     // First that it is locked: another tab looks for that in the moment in which the session is gone.
-    if (why === 'ended' && !theirs) this.keeper.lock(locked);
-    if (session ? !theirs : !this.kept()) this.keeper.forget();
+    const goes = session ? !theirs : !this.kept();
+    if (why === 'ended' && !theirs) { if (goes) this.keeper.over(); this.keeper.lock(locked); }
+    if (goes) this.keeper.forget();
     this.phase = 'signed-out';
     this.out = { why: why === 'new' && locked ? 'ended' : why, locked, problem };
     const { life } = this;
@@ -501,7 +502,7 @@ export class Mail {
     const mine = this.session ?? (this.was && { session: '', who: this.was }), kept = this.kept(), { locked } = this.out;
     // Locked here, and the same person has signed in again in another tab.
     if (!mine) { if (this.phase === 'signed-out' && kept?.who && locked && nameOf(kept.who) === nameOf(locked.who)) void this.enter(this.may); return; }
-    if (!kept) { this.was = null; if (this.phase !== 'signed-out') this.leave(this.keeper.locked() || (this.session?.until ?? Infinity) <= this.world.now() ? 'ended' : 'by-hand'); return; }
+    if (!kept) { this.was = null; if (this.phase !== 'signed-out') this.leave(this.keeper.isOver() || (this.session?.until ?? Infinity) <= this.world.now() ? 'ended' : 'by-hand'); return; }
     if (kept.session === mine.session) return;
     const again = this.session === null;
     // The same person has signed in anew, or has given one more permission.
