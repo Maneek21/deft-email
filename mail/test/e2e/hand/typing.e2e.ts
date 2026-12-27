@@ -304,10 +304,12 @@ async function become(place: Place, exit: Exit, at: At, words: string): Promise<
     const slow = ['stay', 'mail'].includes(exit) ? 3000 : at.speed === 'quick' ? 12_000 : 30_000, saved = () => drafts(way, words);
     const lies = await until(() => saved().length > 0, '', slow).catch(() => false);
     if (lies) await at.page.waitForTimeout(at.speed === 'quick' ? 400 : 3500);
+    await says(at);
     const all = saved();
     if (all.length > 1 && !at.asked.length) return { is: 'twice', how: `${all.length} drafts` };
     if (place.thread && all.length && all.every((one) => one.thread === null)) return { is: 'wrong place', how: 'it is a new message in Drafts and no answer to the thread' };
     if (!there && all.length) {
+      if (at.asked.length) return { is: 'asked', how: at.asked.join(' / ') };
       // It lies there, and perhaps the page needs one more look.
       await at.page.reload({ waitUntil: 'commit' }); await at.page.locator('.row[data-row]').first().waitFor({ timeout: at.patience * 5 }).catch(() => {});
       await (place.back ?? place.open)(at).catch(() => {});
