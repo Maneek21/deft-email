@@ -97,7 +97,7 @@ const write = (kind: 'new' | 'reply' | 'all' | 'forward') => async (at: At) => {
 const start = async (at: At, kind: 'reply' | 'all' | 'forward') => {
   if (!at.phone) return at.page.keyboard.press({ reply: 'r', all: 'a', forward: 'f' }[kind]);
   const foot = at.page.getByRole('navigation', { name: 'This thread' });
-  if (kind === 'reply') return at.press(foot.getByRole('button', { name: 'Reply', exact: true }));
+  if (kind === 'reply') return at.press(foot.getByRole('button', { name: /^(Reply|Go on)$/ }));
   await at.press(foot.getByRole('button', { name: 'More' })); await at.press(at.page.getByRole('menuitem', { name: kind === 'all' ? 'Reply all' : 'Forward' }));
 };
 /** The only draft there is. */
@@ -126,7 +126,7 @@ const note = (at: At) => at.page.getByRole('textbox', { name: 'Private note' });
 const named = (label: string) => (at: At) => at.page.getByLabel(label, { exact: true }), inWindow = (label: string) => (at: At) => dialog(at).getByLabel(label, { exact: true });
 
 export const PLACES: Place[] = [
-  draft('new-text', 'the text of a new mail', { type: async (at, words) => { await into((x) => line(x, 'To'))(at, BEA.email); await into((x) => x.page.getByLabel('Subject'))(at, 'The mill'); await into(editor)(at, words); }, sends: true }),
+  draft('new-text', 'the text of a new mail', { type: async (at, words) => { await into((x) => line(x, 'To'))(at, BEA.email); await key('Enter')(at); await into((x) => x.page.getByLabel('Subject'))(at, 'The mill'); await into(editor)(at, words); }, sends: true }),
   inLine('To'), inLine('Cc'), inLine('Bcc'),
   draft('new-subject', 'the subject of a new mail', { type: into((at) => at.page.getByLabel('Subject')), field: (at) => at.page.getByLabel('Subject') }),
   draft('new-file', 'a file for a new mail', { make: (n) => `quince-${n}.pdf`, type: (at, name) => at.page.getByLabel('Files to attach').setInputFiles([{ name, mimeType: 'application/pdf', buffer: Buffer.alloc(40_000, 7) }]), field: composer }),
@@ -189,7 +189,7 @@ const drafts = (way: Way, words: string) => (way.one.store.db.prepare('SELECT th
 const notes = (way: Way, words: string) => (way.one.store.db.prepare('SELECT text FROM notes').pluck().all() as string[]).filter((one) => one.includes(words));
 /** The page says that something would be gone. */
 const ASKS = /not saved|Save what you changed|only in this page|is lost|are lost|and lose|changed somewhere else|Two versions/;
-const says = async (at: At): Promise<void> => { const all = await at.page.locator('[role="alert"], .toast, .stop, h1').allInnerTexts().catch(() => []); for (const one of all) if (ASKS.test(one)) at.asked.push(one.replace(/\s+/g, ' ').slice(0, 160)); };
+const says = async (at: At): Promise<void> => { const all = await at.page.locator('[role="alert"], .toast, .stop, h1, h2').allInnerTexts().catch(() => []); for (const one of all) if (ASKS.test(one)) at.asked.push(one.replace(/\s+/g, ' ').slice(0, 160)); };
 
 /** Goes away. True: the person was asked, and has not gone. */
 async function leave(place: Place, exit: Exit, at: At, words: string): Promise<boolean> {
