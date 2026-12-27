@@ -20,7 +20,7 @@ mail.onParted = (from, to) => { const { writing } = get(); if (writing && mail.d
 // ── Starting ────────────────────────────────────────────────────
 /** The words of a link as words, never as looks. */
 export const asHtml = (text: string) => text.split(/\r?\n/).map((line) => `<div>${line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') || '<br>'}</div>`).join('');
-/** Starts writing: a new message, or an answer to the open thread. What a pressed mailto link brings along (the people, `subject`, `text`) stands in the editor, and nothing is sent by it. */
+/** Starts writing: a new message, or an answer to the open thread. What a pressed mailto link brings along (the people, `subject`, `text`) stands in the new message, and nothing is sent by it. */
 export function compose(mode: Mode, more: { to?: Address[]; cc?: Address[]; bcc?: Address[]; subject?: string; text?: string } = {}): void {
   if (mode === 'new') {
     const boxes = (mail.me?.mailboxes ?? []).filter(sends), box = boxes.find((one) => one.id === get().box) ?? boxes.find((one) => one.mine) ?? boxes[0];
@@ -30,16 +30,21 @@ export function compose(mode: Mode, more: { to?: Address[]; cc?: Address[]; bcc?
   const id = get().current;
   if (!id) return;
   // It is here as soon as a thread is, and begins at once: the next key is not one for the thread any more.
-  if (begins.answer) return begins.answer(id, mode, more.text);
-  const go = soon(id, mode, (typed) => begins.answer!(id, mode, typed), more.text);
-  void fetched(() => import('./answer.ts')).then(go.begin, () => { begins.soon?.end(); away(); });
+  const { [id]: kept, ...typed } = get().typed;
+  if (kept) set({ typed });
+  if (begins.answer) return begins.answer(id, mode, kept?.text);
+  const go = soon(id, mode, (all) => begins.answer!(id, mode, all), kept?.text);
+  void fetched(() => import('./answer.ts')).then(go.begin, () => { if (begins.soon === go) go.end(); away(); });
 }
 /** `answer` comes from answer.ts when that is loaded. `soon`: an answer was asked for and has not begun yet, so what is typed belongs to it. */
 export const begins: { answer?: (thread: string, mode: Exclude<Mode, 'new'>, typed?: string) => void; soon: { typed: string; end: () => void } | null } = { soon: null };
-/** What was typed for an answer that did not begin is said, and one press goes on with it. */
-export const words = (id: string, mode: Mode, text: string) => toast(`“${text}” is in no reply yet.`, { ms: 15000, action: { label: 'Write it', run: () => { show(id, true); compose(mode, { text }); } } });
+/** What was typed for an answer that did not begin is kept for the next one there, and said: one press goes on with it. */
+export const words = (id: string, mode: Exclude<Mode, 'new'>, text: string) => {
+  set((s) => ({ typed: { ...s.typed, [id]: { mode, text } } }));
+  toast(`“${text}” is in no reply yet.`, { ms: 15000, action: { label: 'Write it', run: () => { if (get().unsaved) return void toast('Save what you changed here first.'); show(id, true); compose(mode); } } });
+};
 /** Until an answer to this thread can begin. `begin` does nothing any more once the person has gone on to something else: another thread, a window, the settings, a search, a field to write in, or back to the list of a phone. */
-export function soon(id: string, mode: Mode, begins_: (typed: string) => void, typed = '') {
+export function soon(id: string, mode: Exclude<Mode, 'new'>, begins_: (typed: string) => void, typed = '') {
   begins.soon?.end();
   const was = get(), field = (event: Event) => { if (isTyping(event.target)) one.end(); };
   const leave = () => { off(); removeEventListener('focusin', field); if (begins.soon === one) begins.soon = null; };
