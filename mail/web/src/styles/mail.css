@@ -16,7 +16,7 @@
 .nav-row[data-all][aria-current] { background: none !important; box-shadow: none !important; }
 .nav-row[aria-current] { background: var(--raised-bg); color: var(--on-surface); font-weight: 600; box-shadow: 0 0 0 1px var(--ghost-border), var(--shadow-card); } .nav-row[aria-current] > svg:first-child { color: var(--primary); }
 .box-mark { display: inline-flex; flex: none; width: 1rem; height: 1rem; align-items: center; justify-content: center; border-radius: 5px; font-size: .625rem; font-weight: 700; line-height: 1; background: var(--surface-container-highest); color: var(--on-surface); }
-.person-row { display: flex; align-items: center; gap: 9px; padding: 8px 8px 12px 12px; font-size: .8125rem; font-weight: 500; line-height: 1.0625rem; } .person-row .quiet { font-weight: 400; }
+.person-row { display: flex; width: 100%; align-items: center; gap: 9px; padding: 8px 14px 12px 12px; text-align: start; font-size: .8125rem; font-weight: 500; line-height: 1.0625rem; } .person-row .ellipsis { display: block; } .person-row .quiet { font-weight: 400; } .person-row:hover { background: var(--bg-hover); }
 .sidebar[data-narrow] { width: 56px; align-items: center; } .sidebar[data-narrow] .brand { flex-direction: column; height: auto; padding: 16px 0 4px; gap: 8px; } .sidebar[data-narrow] .side-scroll { margin-top: 4px; } .sidebar[data-narrow] .places { padding: 4px 6px; } .sidebar[data-narrow] .nav-row { width: 40px; min-height: 36px; justify-content: center; padding: 0; }
 
 /* ── The list ── */
