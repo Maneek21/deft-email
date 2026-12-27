@@ -7,7 +7,8 @@ export class Hand {
   /** In a film: where the mouse or the finger is seen. */
   screen: { point(x: number, y: number, ms?: number): Promise<void>; down(x: number, y: number): Promise<void>; up(): void } | null = null;
   constructor(page: Page, touch = false) { this.page = page; this.touch = touch; }
-  async press(what: Locator, how: { delay?: number } = {}): Promise<void> {
+  /** `button`: the right one of a mouse. `modifiers`: the keys that are held meanwhile. */
+  async press(what: Locator, how: { delay?: number; button?: 'right'; modifiers?: ('Shift' | 'Control')[] } = {}): Promise<void> {
     if (this.screen) {
       await what.scrollIntoViewIfNeeded();
       const box = await what.boundingBox();
@@ -53,6 +54,16 @@ export class Hand {
   }
   /** The finger goes along a row, slowly enough to be seen. */
   async swipe(row: Locator, by: number): Promise<void> { const box = (await row.boundingBox())!; await this.drag(box.x + (by > 0 ? 60 : box.width - 60), box.y + box.height / 2, by, 0); }
+  /** The finger rests on it for a while, which chooses a row. */
+  async rest(what: Locator): Promise<void> {
+    const box = (await what.boundingBox())!, x = box.x + box.width / 2, y = box.y + box.height / 2, line = await this.page.context().newCDPSession(this.page);
+    await this.screen?.down(x, y);
+    await line.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await this.page.waitForTimeout(700);
+    await line.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    this.screen?.up();
+    await line.detach();
+  }
   async drag(fromX: number, fromY: number, byX: number, byY: number): Promise<void> {
     const line = await this.page.context().newCDPSession(this.page), steps = 24;
     const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x?: number, y?: number) => line.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined || y === undefined ? [] : [{ x, y }] });
