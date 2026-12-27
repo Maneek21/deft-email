@@ -3,7 +3,7 @@
  * One database for each Deft address, workspace and person, and every tab of this browser writes into it. So whatever rests on what lies there is one transaction with a look at it.
  * A browser can refuse to give one, close it, or have no room: every write says whether it was kept.
  */
-import type { Draft, Message, Reply, Thread, ThreadRow } from '../../../shared/types.ts';
+import type { Message, Reply, Thread, ThreadRow } from '../../../shared/types.ts';
 import type { Out } from './routes.ts';
 import { standsAt } from './rows.ts';
 import { pressOf, sends, type SendRequest, type Waiting } from './waiting.ts';

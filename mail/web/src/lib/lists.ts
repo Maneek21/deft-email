@@ -8,19 +8,8 @@ export type Item =
   | { kind: 'head'; id: string; group: Group; count: number; unread: number } | { kind: 'thread'; id: string; row: ThreadRow; /** The words a search found, marked. */ found?: string } | { kind: 'draft'; id: string; draft: Writing } | { kind: 'out'; id: string; out: Outgoing }
   | { kind: 'none'; id: string; group: Group; /** There is some, and it is not on this device. */ away?: true } | { kind: 'more'; id: string; q: Query; rows: number; /** How more is read, when it is not a list of the server. */ run?: () => void };
 export const GROUPS: { id: Group; name: string }[] = [{ id: 'needs', name: 'Needs you' }, { id: 'waiting', name: 'Waiting on others' }, { id: 'rest', name: 'Everything else' }];
-/** `none`: said where the place is empty. `empty`: what brings mail here, when that is not plain from its name. */
-export const WHERE: { id: Where; name: string; none: string; empty: string }[] = [
-  { id: 'inbox', name: 'Inbox', none: 'Your inbox is empty', empty: 'New mail shows up here by itself.' },
-  { id: 'starred', name: 'Starred', none: 'Nothing in Starred', empty: 'Star a thread to find it here.' },
-  { id: 'snoozed', name: 'Snoozed', none: 'Nothing in Snoozed', empty: 'A thread you snooze waits here until its time.' },
-  { id: 'waiting', name: 'Waiting', none: 'You are not waiting for an answer', empty: 'Choose “Remind me if nobody answers” when you write, and the thread waits here until then.' },
-  { id: 'drafts', name: 'Drafts', none: 'No drafts', empty: 'What you write is kept here until you send it.' },
-  { id: 'scheduled', name: 'Scheduled', none: 'Nothing in Scheduled', empty: 'Mail you send later waits here.' },
-  { id: 'sent', name: 'Sent', none: 'Nothing sent yet', empty: '' },
-  { id: 'archive', name: 'Archive', none: 'Nothing in Archive', empty: 'A thread you archive is kept here.' },
-  { id: 'all', name: 'All mail', none: 'No mail yet', empty: '' },
-  { id: 'spam', name: 'Spam', none: 'No spam', empty: '' },
-  { id: 'bin', name: 'Bin', none: 'The bin is empty', empty: '' },
+export const WHERE: { id: Where; name: string }[] = [
+  { id: 'inbox', name: 'Inbox' }, { id: 'starred', name: 'Starred' }, { id: 'snoozed', name: 'Snoozed' }, { id: 'waiting', name: 'Waiting' }, { id: 'drafts', name: 'Drafts' }, { id: 'scheduled', name: 'Scheduled' }, { id: 'sent', name: 'Sent' }, { id: 'archive', name: 'Archive' }, { id: 'all', name: 'All mail' }, { id: 'spam', name: 'Spam' }, { id: 'bin', name: 'Bin' },
 ];
 export const placeOf = (where: Where) => WHERE.find((one) => one.id === where)!;
 

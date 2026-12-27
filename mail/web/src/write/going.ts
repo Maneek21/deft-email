@@ -2,11 +2,12 @@
 import { flushSync } from 'react-dom';
 import type { Message, Outgoing } from '../../../shared/types.ts';
 import { pressOf, type LaterAsk, type Waiting } from '../data/waiting.ts';
-import { ask } from '../lib/actions.ts';
+import { ask } from '../lib/deeds.ts';
 import { dismiss, get, isPhone, mail, noLine, set, toast, whenBack } from '../lib/store.ts';
 import { firstName } from '../lib/text.ts';
 import { whenIn } from '../lib/time.ts';
-import { openDraft, openOut } from './index.tsx';
+import { openOut } from './away.ts';
+import { openDraft } from './index.tsx';
 
 /** The message with the way back, for each mail that is held. */
 const bars = new Map<string, number>();

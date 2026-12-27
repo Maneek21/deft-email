@@ -4,7 +4,7 @@ import { AlertCircle, RotateCw, X } from 'lucide-react';
 import { picturesIn } from '../../../shared/pictures.ts';
 import type { Attachment } from '../../../shared/types.ts';
 import type { Upload } from '../data/uploads.ts';
-import { ask, download } from '../lib/actions.ts';
+import { ask, download } from '../lib/deeds.ts';
 import { mail, useMail } from '../lib/store.ts';
 import { fileKind, size } from '../lib/files.ts';
 import { KindIcon } from '../ui/Dialog.tsx';

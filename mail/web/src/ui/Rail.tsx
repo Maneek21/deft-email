@@ -4,9 +4,11 @@ import { BookOpen, CalendarDays, CircleCheck, Circle, CircleDotDashed, CircleSla
 import type { DeftLink } from '../../../shared/types.ts';
 import { GONE, goneTip, isDone, linkTo, localDay, useBeside, useWaiting } from '../deft/links.tsx';
 import { notesOf, noting, waitingNotes } from '../deft/notes.ts';
-import { addNote, show } from '../lib/actions.ts';
+import { show } from '../lib/actions.ts';
+import { addNote } from '../lib/deeds.ts';
 import { mail, set, useApp, useMail } from '../lib/store.ts';
-import { dayDiff, dueWord, monthName, when, whenFull } from '../lib/time.ts';
+import { dayDiff, dueWord, when, whenFull } from '../lib/time.ts';
+import { monthName } from '../lib/dates.ts';
 import { fileKind } from '../lib/files.ts';
 import { many, nameOf } from '../lib/text.ts';
 import { Avatar, IconButton } from './bits.tsx';

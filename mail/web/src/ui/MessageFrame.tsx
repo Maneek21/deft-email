@@ -3,7 +3,7 @@ import { ImageOff } from 'lucide-react';
 import { fit as fitted, FRAME_SANDBOX, mailtoOf, takesOurs } from '../../../shared/message-page.ts';
 import type { Message } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
-import { ask } from '../lib/actions.ts';
+import { ask } from '../lib/deeds.ts';
 import { clean, facesReady, fillIn, forgetCleaned, lend, prepare } from '../lib/html.ts';
 import { mail, useApp, useMail } from '../lib/store.ts';
 import { nameOf } from '../lib/text.ts';

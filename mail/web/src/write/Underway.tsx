@@ -12,7 +12,8 @@ import { Sending } from '../ui/Sending.tsx';
 import { withAddress } from './address.ts';
 import { forEditor } from './clean.ts';
 import { stopSending } from './going.ts';
-import { closeWriting, openDraft } from './index.tsx';
+import { closeWriting } from './away.ts';
+import { openDraft } from './index.tsx';
 
 const names = (people: Address[] = [], say = nameOf) => people.map(say).join(', ');
 /** With their addresses when an assistant wrote it, as in the editor. */

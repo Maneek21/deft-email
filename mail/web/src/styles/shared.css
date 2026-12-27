@@ -1,0 +1,38 @@
+/* What more than one of the later parts wears: messages at the foot, notices, the menu with names, small round buttons. The first list needs none of it. */
+.pill { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; min-height: 30px; padding: 4px 12px; border: 1px solid var(--outline-variant); border-radius: 999px; background: var(--surface-container); color: var(--on-surface-variant); font-size: .75rem; font-weight: 500; line-height: 1rem; white-space: nowrap; transition: color var(--transition-snappy), background-color var(--transition-snappy), border-color var(--transition-snappy); }
+.pill:hover { background: var(--surface-container-low); border-color: var(--input-border); color: var(--on-surface); }
+.pill[aria-pressed="true"] { color: var(--primary); background: var(--bg-active); border-color: var(--primary-container); font-weight: 600; }
+
+.chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-width: 0; padding: 2px 9px; border: 1px solid var(--outline-variant); border-radius: 999px; background: var(--surface-container); color: var(--on-surface-variant); font-size: .75rem; font-weight: 500; line-height: 1.125rem; }
+.chip > svg { flex: none; }
+button.chip { transition: color var(--transition-snappy), border-color var(--transition-snappy); } button.chip:hover { border-color: var(--input-border); color: var(--on-surface); }
+
+.dialog-head { display: flex; align-items: center; gap: 8px; padding: 14px 12px 6px 20px; } .dialog-head h2 { flex: 1; min-width: 0; font-size: 1rem; line-height: 1.375rem; overflow-wrap: anywhere; }
+.text-link { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; }
+.nav-head { display: flex; align-items: flex-end; justify-content: space-between; } .nav-head .icon-button { width: 26px; height: 26px; margin-right: 2px; }
+.box-mark { display: inline-flex; flex: none; width: 1rem; height: 1rem; align-items: center; justify-content: center; border-radius: 5px; font-size: .625rem; font-weight: 700; line-height: 1; background: var(--surface-container-highest); color: var(--on-surface); }
+.person-row { display: flex; width: 100%; align-items: center; gap: 9px; padding: 8px 14px 12px 12px; text-align: start; font-size: .8125rem; font-weight: 500; line-height: 1.0625rem; } .person-row .ellipsis { display: block; } .person-row .quiet { font-weight: 400; } .person-row:hover { background: var(--bg-hover); }
+
+/* At the foot of the list and never wider than that. What stands there makes room for them (--toasts: how high they are), so a message lies over nothing that a person needs. */
+.toasts { position: fixed; left: calc(var(--side) + 13px); bottom: 22px; z-index: 50; display: flex; flex-direction: column; gap: 8px; width: min(22.875rem, var(--list) - 26px); }
+.app:has(.toast) { .list { padding-bottom: calc(var(--toasts) + 19px); } .panel > .first-run { margin-bottom: calc(var(--toasts) + 19px); } } body:has(.toast) .scrim { padding-bottom: calc(var(--toasts) + 30px); }
+.toast { display: flex; align-items: center; gap: 4px; min-height: 42px; padding: 5px 7px 5px 15px; border: 1px solid var(--ghost-border); border-radius: 12px; background: var(--surface-container); box-shadow: var(--shadow-pop); font-size: .8125rem; line-height: 1.125rem; animation: rise var(--motion-base) var(--ease-enter); }
+.toast p { padding-right: 10px; } body:has(.menu-back) .toasts { z-index: 39; }
+.toast-do { display: inline-flex; flex: none; align-items: center; gap: 6px; min-height: 30px; padding: 0 10px; border-radius: 8px; color: var(--primary); font-size: .8125rem; font-weight: 600; } .toast-do:hover { background: var(--bg-hover); }
+
+.notice { display: flex; flex: none; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: 0 12px 10px; padding: 9px 9px 9px 12px; border-radius: 12px; font-size: .8125rem; line-height: 1.125rem; background: var(--status-neutral-bg); }
+.notice > svg { flex: none; } .notice p { flex: 1 1 150px; min-width: 0; color: var(--on-surface); }
+.notice[data-tone="review"] { background: var(--status-review-bg); } .notice[data-tone="review"] > svg { color: var(--status-review-fg); }
+.notice[data-tone="blocked"] { background: var(--status-blocked-bg); } .notice[data-tone="blocked"] > svg { color: var(--status-blocked-fg); }
+.notice.column { flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 12px 12px; } .notice.column p { flex: none; }
+.progress { height: 4px; border-radius: 4px; overflow: hidden; background: var(--surface-container-highest); } .progress span { display: block; height: 100%; border-radius: 4px; background: var(--accent-fill); transform-origin: left; transition: transform 200ms linear; }
+
+.toast-fix { color: var(--on-surface-variant); }
+a.chip { text-decoration: none; } a.chip:hover { border-color: var(--input-border); color: var(--on-surface); }
+@media (max-width: 45em) {
+  .pill, button.chip, .toast-do { position: relative; min-height: 44px; } button.chip::after, .pill::after, .text-link::after { content: ""; position: absolute; inset: min(0px, calc(50% - 22px)) min(0px, calc(50% - 22px)); } button.chip, .pill { min-height: 34px; } .text-link { position: relative; }
+  /* Over the bar at the foot, and at the top while a sheet comes from below. */
+  .toasts { left: 12px; bottom: calc(10px + env(safe-area-inset-bottom) + var(--under, 0px)); width: calc(100vw - 24px); } .app:has(.bottom) .toasts { bottom: calc(3.625rem + 10px + env(safe-area-inset-bottom) + var(--under, 0px)); } body:has(.scrim) .toasts.toasts { bottom: auto; top: calc(var(--view-top, 0px) + 8px); }
+  .app:has(.toast) { .list { padding-bottom: 0; } .panel > :first-child { margin-bottom: calc(var(--toasts) + 18px); } } body:has(.toast) .scrim { padding: max(40px, var(--toasts) + 16px) 0 0; }
+  .toast { font-size: .875rem; } .toast .icon-button { margin: -4px -4px -4px 0; }
+}

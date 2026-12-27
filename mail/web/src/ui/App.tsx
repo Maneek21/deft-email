@@ -1,31 +1,28 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
-import { Archive, Clock, CornerUpLeft, EllipsisVertical, Inbox, Menu as MenuIcon, PenLine, Search, SquareCheck } from 'lucide-react';
+import { Inbox, Menu as MenuIcon, PenLine, Search, type LucideIcon } from 'lucide-react';
 import { fetched } from '../data/client.ts';
-import { archive, archiveWord, goTo } from '../lib/actions.ts';
+import { goTo } from '../lib/actions.ts';
 import { leaveThread } from '../lib/back.ts';
-import { focusSearch, onKey, runCommand } from '../lib/commands.ts';
-import { calledBefore, closeOverlay, framed, get, idle, isPhone, mail, mainName, maySend, maySort, set, theme, toast, unsay, useApp, useMail, useToday, WIDE, WIDER } from '../lib/store.ts';
+import { focusSearch, onKey } from '../lib/commands.ts';
+import { calledBefore, closeOverlay, framed, get, idle, isPhone, mail, mainName, set, theme, toast, unsay, useApp, useMail, useToday, WIDE, WIDER } from '../lib/store.ts';
 import { isRead } from '../lib/lists.ts';
 import { many, names } from '../lib/text.ts';
-import { compose, openDraft } from '../write/index.tsx';
+import { compose } from '../write/index.tsx';
 import { bringSetup, Setup } from '../setup/index.tsx';
 import { bringMenus, useMedia, usePhone } from './bits.tsx';
-import { ChosenBar, List, Results } from './List.tsx';
+import { ChosenBar, List, Nothing, Results } from './List.tsx';
 import { Broken, BrokenWindow, Fence, part } from './Part.tsx';
-import { Sidebar, Toasts, useWideMenu } from './Shell.tsx';
+import { PersonRow, Places, Sidebar, useWideMenu } from './Shell.tsx';
 
 // The list is on the screen first. What a thread needs comes right after it, and then what the settings need.
 const Thread = part(() => import('./Thread.tsx'), (it) => it.Thread, { say: (it) => <Broken {...it} back={isPhone() ? leaveThread : null} /> }), Rail = part(() => import('./Rail.tsx'), (it) => it.Rail, { wait: <span className="skeleton" /> }), SignIn = part(() => import('./SignIn.tsx'), (it) => it.SignIn), Asking = part(() => import('./SignIn.tsx'), (it) => it.Asking), Gate = part(() => import('./SignIn.tsx'), (it) => it.Gate);
-const Overlays = part(() => import('./Overlays.tsx'), (it) => it.Overlays, { say: (it) => <BrokenWindow {...it} onClose={closeOverlay} /> }), Tooltips = part(() => import('./Floating.tsx'), (it) => it.Tooltips, { say: () => null });
+const Overlays = part(() => import('./Overlays.tsx'), (it) => it.Overlays, { say: (it) => <BrokenWindow {...it} onClose={closeOverlay} /> }), Tooltips = part(() => import('./Floating.tsx'), (it) => it.Tooltips, { say: () => null }), Toasts = part(() => import('./Toasts.tsx'), (it) => it.Toasts, { say: () => null }), ThreadBar = part(() => import('./ThreadBar.tsx'), (it) => it.ThreadBar, { wait: <nav className="bottom" />, say: () => null });
 
-function BottomBar({ inThread }: { inThread: boolean }) {
-  const current = useApp((s) => s.current), here = useMail((m) => Boolean(current && (m.book.row(current) || m.threads.has(current)))), may = useMail((m) => maySort(current, m)), sends = useMail((m) => maySend(current, m)), draft = useMail((m) => (current ? m.drafts.ofThread(current)?.id : undefined)), where = useApp((s) => s.where), search = useApp((s) => s.search !== null), word = useMail(() => (current && archiveWord([current]) !== 'Archive' ? 'To inbox' : 'Archive'));
-  const item = (Icon: typeof Inbox, label: string, run: () => void, on = false) => <button type="button" onClick={run} aria-current={on ? 'page' : undefined}><Icon size={20} strokeWidth={1.5} aria-hidden="true" /><span>{label}</span></button>;
-  // Nobody has it here, so there is nothing to do with it but to go back.
-  if (inThread && !here) return null;
-  if (inThread && !may) return <nav className="bottom" aria-label="This thread">{item(SquareCheck, 'Task', () => runCommand('task'))}{item(EllipsisVertical, 'More', () => set({ overlay: { kind: 'more', ids: [current!] } }))}</nav>;
-  if (inThread) return <nav className="bottom" aria-label="This thread">{item(word === 'Archive' ? Archive : Inbox, word, () => archive())}{item(Clock, 'Snooze', () => runCommand('snooze'))}{sends && <button type="button" className="bottom-main" onClick={() => (draft ? openDraft(draft) : compose('reply'))}><CornerUpLeft size={20} strokeWidth={1.7} aria-hidden="true" /><span>{draft ? 'Go on' : 'Reply'}</span></button>}{item(SquareCheck, 'Task', () => runCommand('task'))}{item(EllipsisVertical, 'More', () => set({ overlay: { kind: 'more', ids: [current!] } }))}</nav>;
-  return <nav className="bottom" aria-label="Main actions">{item(Inbox, 'Inbox', () => goTo('inbox'), where === 'inbox' && !search)}{item(Search, 'Search', focusSearch, search)}<button type="button" className="bottom-main" onClick={() => compose('new')}><PenLine size={20} strokeWidth={1.7} aria-hidden="true" /><span>Write</span></button>{item(MenuIcon, 'Places', () => set({ overlay: { kind: 'menu' } }))}</nav>;
+/** One place in the bar at the foot of a phone. */
+export const BarItem = ({ icon: Icon, label, run, on }: { icon: LucideIcon; label: string; run: () => void; on?: boolean }) => <button type="button" onClick={run} aria-current={on ? 'page' : undefined}><Icon size={20} strokeWidth={1.5} aria-hidden="true" /><span>{label}</span></button>;
+function BottomBar() {
+  const where = useApp((s) => s.where), search = useApp((s) => s.search !== null);
+  return <nav className="bottom" aria-label="Main actions"><BarItem icon={Inbox} label="Inbox" run={() => goTo('inbox')} on={where === 'inbox' && !search} /><BarItem icon={Search} label="Search" run={focusSearch} on={search} /><button type="button" className="bottom-main" onClick={() => compose('new')}><PenLine size={20} strokeWidth={1.7} aria-hidden="true" /><span>Write</span></button><BarItem icon={MenuIcon} label="Places" run={() => set({ overlay: { kind: 'menu' } })} /></nav>;
 }
 
 /** What happened without a press, for a screen reader. Presses are said by the messages at the foot. */
@@ -75,7 +72,7 @@ function Home() {
   const under = useApp((s) => s.asking !== null) && setup !== null;
   useLayoutEffect(() => { addEventListener('keydown', onKey); return () => removeEventListener('keydown', onKey); }, []);
   const [calm, setCalm] = useState(false);
-  useEffect(() => { idle(() => { for (const one of [Thread, ChosenBar, SignIn, Overlays, Rail, Results]) one.ahead(); bringMenus(); setCalm(true); }); }, []);
+  useEffect(() => { idle(() => { for (const one of [Thread, ThreadBar, ChosenBar, SignIn, Overlays, Rail, Results, Nothing, Places, PersonRow]) one.ahead(); bringMenus(); setCalm(true); }); }, []);
   // Once there is something to read, so that nothing of it makes the first list wait.
   const stands = useMail((m) => m.me !== null && (m.book.base.size > 0 || empty || isRead(m, get())));
   useEffect(() => { if (stands) idle(bringSetup); }, [stands]);
@@ -106,7 +103,7 @@ function Home() {
         {!over && setup && <div className="reader"><Setup what={setup} /></div>}
         {(!phone || opened) && (!setup || under) && <div className="reader" data-under={under || undefined}><Thread on={`${current} ${writing}`} /></div>}
         {wide && rail && known && !several && !fresh && !setup && <aside className="rail" aria-label="Details"><Rail on={current} /></aside>}
-        {phone && !writing && !setup && <BottomBar inThread={opened && Boolean(current)} />}
+        {phone && !writing && !setup && (opened && current ? <ThreadBar /> : <BottomBar />)}
       </main>
       <Toasts />{overlay && <Overlays />}{calm && <Tooltips />}<Announcer />
     </div>

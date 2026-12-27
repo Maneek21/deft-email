@@ -1,7 +1,8 @@
 /** Going to Deft for one more permission, and coming back to the same place. It is loaded when somebody goes or comes back. */
 import type { More } from '../data/session.ts';
 import type { Making } from '../data/waiting.ts';
-import { ask, goTo, show } from '../lib/actions.ts';
+import { goTo, show } from '../lib/actions.ts';
+import { ask } from '../lib/deeds.ts';
 import { framed, get, mail, set, toast } from '../lib/store.ts';
 import { toField } from '../lib/time.ts';
 import { remember, type Over, type Place } from './place.ts';

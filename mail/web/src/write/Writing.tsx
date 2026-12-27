@@ -25,7 +25,7 @@ import { Attached } from './Attached.tsx';
 import { countPeople, MANY_PEOPLE, stops, tooBig, type Stop } from './check.ts';
 import { sendDraft } from './going.ts';
 import { forEditor } from './clean.ts';
-import { closeWriting, discard, isBlank } from './index.tsx';
+import { closeWriting, discard, isBlank } from './away.ts';
 import { turnInto } from './answer.ts';
 import { Named, People } from './People.tsx';
 import { Quoted } from './Quoted.tsx';

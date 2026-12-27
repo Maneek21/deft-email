@@ -39,7 +39,7 @@ export class Fence extends Component<{ on?: unknown; again?: () => void; say?: (
   }
 }
 
-/** A part that is loaded when it is needed. `ahead` brings it before that. */
+/** A part that is loaded when it is needed. `ahead` brings it before that, and says when it is here or does not come. */
 export function part<M, P extends object>(load: () => Promise<M>, pick: (it: M) => ComponentType<P>, { wait = null, say }: { wait?: ReactNode; say?: (it: Say, props: P) => ReactNode } = {}) {
   let failed = false, pressed = false, ready: ComponentType<P> | null = null;
   const bring = async () => { ready = pick(await dressed(load)); return { default: ready }; };
@@ -55,5 +55,5 @@ export function part<M, P extends object>(load: () => Promise<M>, pick: (it: M) 
     return <Fence on={key} {...(say ? { say: (it: Say) => say(it, props as unknown as P) } : {})} again={() => { pressed = true; turn(n + 1); }}><Suspense fallback={wait}><One {...props} /></Suspense></Fence>;
   }
   // What is here already is drawn in the same moment. Whoever opens it is typing by then.
-  return Object.assign(Part, { ahead: () => { void bring().catch(() => {}); } });
+  return Object.assign(Part, { ahead: () => bring().then(() => {}, () => {}) });
 }

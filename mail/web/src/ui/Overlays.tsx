@@ -3,13 +3,16 @@ import { createElement, useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, Ban, Bell, BellOff, BookmarkPlus, BookPlus, CalendarPlus, ChevronLeft, ChevronRight, Clock, CornerUpLeft, Download, FileCode, FolderPlus, Forward, ListFilter, Mail, MailOpen, Mails, MessageSquareText, MoveRight, Pencil, Plus, Printer, ReplyAll, Search, ShieldAlert, SquareCheck, Star, Tag, Trash2 } from 'lucide-react';
 import type { Attachment, Remind, ThreadRow } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
-import { archive, archiveWord, ask, block, download, goTo, moveTo, original, putLabel, regroup, remind, show, snooze, toggleLabel, toggleStar, toggleUnread, waitsFor } from '../lib/actions.ts';
+import { archive, archiveWord, goTo, moveTo, show, toggleStar, waitsFor } from '../lib/actions.ts';
+import { ask, block, download, original, putLabel, regroup, remind, snooze, toggleLabel, toggleUnread } from '../lib/deeds.ts';
 import { fits, seldom } from '../lib/also.ts';
-import { boxCommands, caps, COMMANDS, labelCommands, searchFor, writingCommands, type Command, type CommandGroup } from '../lib/commands.ts';
+import { editor } from '../lib/back.ts';
+import { boxCommands, caps, COMMANDS, searchFor, type Command, type CommandGroup } from '../lib/commands.ts';
 import { GROUPS, placeOf } from '../lib/lists.ts';
 import { printThread } from '../lib/print.ts';
 import { closeOverlay, get, isPhone, mail, maySend, maySort, set, useApp, useMail, type Overlay } from '../lib/store.ts';
-import { at, clockFor, fromField, now, toField, twice, whenFull } from '../lib/time.ts';
+import { clockFor, now, toField, twice, whenFull } from '../lib/time.ts';
+import { at, fromField } from '../lib/dates.ts';
 import { fileKind, size } from '../lib/files.ts';
 import { many, nameOf, names } from '../lib/text.ts';
 import { SaveReply } from '../replies/Kept.tsx';
@@ -28,7 +31,8 @@ import { lastFrom } from '../deft/guess.ts';
 import { iconOf } from './icons.ts';
 import { Labels } from './Labels.tsx';
 import { Rail } from './Rail.tsx';
-import { BoxMark, LabelMark, Places } from './Shell.tsx';
+import { BoxMark, Places } from './Places.tsx';
+import { LabelMark } from './Shell.tsx';
 
 const close = closeOverlay;
 const failed = (error: unknown) => (error instanceof Trouble ? `${error.text} ${error.fix ?? ''}` : '');
@@ -79,6 +83,9 @@ function FilesView({ files, start, message, thread, told }: { files: Attachment[
 const nameOfCommand = (one: Command) => one.says?.() ?? one.name;
 /** What is done most stands first: with a thread open that is sorting it, and without one it is writing. */
 const FIRST: CommandGroup[] = ['Sort', 'Write', 'With Deft', 'Go to', 'Choose', 'Move'], ALONE: CommandGroup[] = ['Write', 'Go to', 'Sort', 'With Deft', 'Choose', 'Move'];
+/** What the open editor offers. */
+const writingCommands = (): Command[] => (get().writing ? editor.commands?.() ?? [] : []);
+const labelCommands = (): Command[] => (mail.me?.labels ?? []).map((one) => ({ id: `label-${one.id}`, name: `${one.kind === 'folder' ? 'Folder' : 'Label'}: ${one.name}`, keys: [], group: 'Go to', run: () => goTo('all', { box: one.mailbox, label: one.id }) }));
 function Palette() {
   const [text, setText] = useState(''), [here, setHere] = useState(0), list = useRef<HTMLDivElement>(null), q = text.trim().toLowerCase();
   // What can be done now is worked out once, for the thread that was open when this opened.

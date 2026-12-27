@@ -11,7 +11,8 @@ test('the menu has the same places with names and without, and all of the row wi
   await open(page);
   const places = () => page.locator('.sidebar .places .nav-row').evaluateAll((all) => all.map((one) => (one.getAttribute('aria-label') ?? one.textContent!).replace(/[,\d].*/, '').trim())), narrow = await places();
   await wider(page);
-  expect((await places()).slice(0, 9)).toEqual([...narrow.slice(0, 8), 'More']);
+  expect((await places()).slice(0, 8)).toEqual(narrow.slice(0, 8));
+  await expect.poll(async () => (await places())[8]).toBe('More');
   await page.locator('.sidebar').getByText('Ines Marlow').click();
   await expect(page.getByRole('menuitem', { name: 'Settings' })).toBeVisible();
 });
@@ -245,3 +246,15 @@ test('a mailbox that has no name but its address says it once in the settings', 
   await openSettings(page);
   await expect(page.locator('.set-box-head').getByText('ines@gmail.example')).toHaveCount(1);
 });
+
+test('a notice that stands there when the page opens pushes nothing down', async ({ page }) => {
+  await open(page, 'state=expired', false);
+  await expect(page.locator('.notice')).toBeVisible();
+  // The place of the first row, from the frame in which it is there.
+  await page.addInitScript(() => { const tops: number[] = []; Object.assign(window, { tops }); const look = () => { const row = document.querySelector('.row[data-row]'); if (row) tops.push(Math.round(row.getBoundingClientRect().top)); requestAnimationFrame(look); }; requestAnimationFrame(look); });
+  await page.reload();
+  await expect(page.locator('.notice')).toBeVisible();
+  await page.waitForTimeout(500);
+  expect([...new Set(await page.evaluate(() => (window as unknown as { tops: number[] }).tops))]).toHaveLength(1);
+});
+

@@ -2,7 +2,7 @@
 import { flushSync } from 'react-dom';
 import { begins, compose } from '../write/index.tsx';
 import { archive, archiveWord, checkMail, chooseBy, goTo, listShown, markRead, moveTo, seen, setTheme, show, step, sortable, targets, toggleSelect, toggleStar, undoLast, visible, waitsFor } from './actions.ts';
-import { closeTop, editor, windowOpen } from './back.ts';
+import { closeTop, windowOpen } from './back.ts';
 import { WHERE } from './lists.ts';
 import { framed, get, isPhone, mail, maySend, railFits, sends, set, type State } from './store.ts';
 
@@ -92,11 +92,8 @@ export const COMMANDS: Command[] = [
   { id: 'settings', name: 'Settings', keys: [], group: 'Go to', run: () => set({ setup: 'settings' }) },
   { id: 'help', name: 'Keyboard shortcuts', keys: ['?'], group: 'Go to', run: () => openOver('help') },
 ];
-/** What the open editor offers. */
-export const writingCommands = (): Command[] => (get().writing ? editor.commands?.() ?? [] : []);
 /** The mailboxes have the number keys, in the order of the menu. */
 export const boxCommands = (): Command[] => [{ id: 'box-all', name: 'All mailboxes', keys: ['1'], group: 'Go to', run: () => goTo(get().where, { box: null }) }, ...(mail.me?.mailboxes ?? []).slice(0, 8).map((one, i): Command => ({ id: `box-${one.id}`, name: `Mailbox: ${one.name}`, keys: [String(i + 2)], group: 'Go to', run: () => goTo(get().where, { box: one.id }) }))];
-export const labelCommands = (): Command[] => (mail.me?.labels ?? []).map((one) => ({ id: `label-${one.id}`, name: `${one.kind === 'folder' ? 'Folder' : 'Label'}: ${one.name}`, keys: [], group: 'Go to', run: () => goTo('all', { box: one.mailbox, label: one.id }) }));
 export const command = (id: string) => COMMANDS.find((one) => one.id === id)!;
 export function runCommand(id: string) { const one = command(id); if (!one.ready || one.ready()) one.run(); }
 
