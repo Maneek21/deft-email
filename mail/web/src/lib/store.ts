@@ -99,6 +99,8 @@ export const mail = new Mail({
 /** One value out of the mail, under the same rule. */
 export const useMail = <T>(select: (m: Mail) => T): T => useSyncExternalStore(mail.subscribe, () => select(mail));
 
+/** Why nothing goes out right now, and until when: the device has no line, or Email itself does not answer. */
+export const noLine = (m: Mail = mail) => (m.line.why === 'server' ? 'Email does not answer' : 'You are offline'), whenBack = (m: Mail = mail) => (m.line.why === 'server' ? 'when Email answers again' : 'when you are back online');
 /** In a mailbox of others somebody may only read, or only read and sort. */
 export const sends = (box: Mailbox | undefined) => box?.may !== 'read' && box?.may !== 'sort';
 /** Whether the person may answer in the mailbox of this thread, and whether they may sort it. What the server would refuse is not offered. */

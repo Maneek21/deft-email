@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import type { Message, Outgoing } from '../../../shared/types.ts';
 import { pressOf, type LaterAsk, type Waiting } from '../data/waiting.ts';
 import { ask } from '../lib/actions.ts';
-import { dismiss, get, isPhone, mail, set, toast } from '../lib/store.ts';
+import { dismiss, get, isPhone, mail, noLine, set, toast, whenBack } from '../lib/store.ts';
 import { firstName } from '../lib/text.ts';
 import { whenIn } from '../lib/time.ts';
 import { openDraft, openOut } from './index.tsx';
@@ -20,7 +20,7 @@ export async function sendDraft(id: string, how: { sure?: boolean; goAt?: number
   // The editor had the keyboard. It goes to the thread in the list, so that the next key goes on from there.
   if (document.activeElement === document.body) document.querySelector<HTMLElement>('.row[data-current="true"] [data-main], [data-thread-scroll]')?.focus({ preventScroll: true });
   // An answer that waits says so at the foot of its thread.
-  const stop = () => stopSending(id), waits = !fresh ? 0 : !mail.line.up ? toast('You are offline. This goes out when you are back.', { undo: stop }) : mail.uploads.of(id).length ? toast('This goes out when its files are uploaded.', { undo: stop }) : 0;
+  const stop = () => stopSending(id), waits = !fresh ? 0 : !mail.line.up ? toast(`${noLine()}. This goes out ${whenBack()}.`, { undo: stop }) : mail.uploads.of(id).length ? toast('This goes out when its files are uploaded.', { undo: stop }) : 0;
   const out = await mail.send(id, how);
   if (waits) dismiss(waits);
   // Another tab has seen to it, or it was taken back by the time the answer came.
@@ -73,7 +73,7 @@ export async function takeBack(out: Outgoing) {
 /** A mail made by one press: the answer to an invitation, or the one that leaves a list. The page showed who it goes to. */
 function press<A extends Extract<LaterAsk, { name: 'answerInvite' | 'unsubscribe' }>>(what: A, thread: string) {
   const answer = mail.later(what, thread), one = mail.waitingFor(thread, what.name).at(-1);
-  if (one && !mail.line.up) { const bar = toast('You are offline. This goes out when you are back.', { undo: () => stopPress(one) }); void answer.then(() => dismiss(bar)); }
+  if (one && !mail.line.up) { const bar = toast(`${noLine()}. This goes out ${whenBack()}.`, { undo: () => stopPress(one) }); void answer.then(() => dismiss(bar)); }
   return answer;
 }
 export async function stopPress(one: Waiting): Promise<void> {

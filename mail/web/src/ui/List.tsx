@@ -5,7 +5,7 @@ import { archive, archiveWord, checkMail, choose, keepPlace, prune, show, target
 import { intoThread } from '../lib/commands.ts';
 import { letters, onLetters } from '../lib/letters.ts';
 import { GROUPS, isRead, itemsOf, placeOf, queries, type Item } from '../lib/lists.ts';
-import { framed, get, mail, maySort, set, useApp, useMail, useToday } from '../lib/store.ts';
+import { framed, get, mail, maySort, set, useApp, useMail, useToday, noLine, whenBack } from '../lib/store.ts';
 import { clock, dayDiff, dueWord, when, whenIn } from '../lib/time.ts';
 import { firstName, gist, names, pieces, unanswered } from '../lib/text.ts';
 import { enter, leave } from '../search/enter.ts';
@@ -201,7 +201,7 @@ export function Rows({ items, flat, marks }: { items: Item[]; flat: boolean; mar
   for (const i of [...heads.filter((one) => one < range.from), ...Array.from({ length: Math.max(0, to - range.from) }, (_, n) => range.from + n), ...heads.filter((one) => one >= to)]) {
     const item = items[i]!, top = tops[i]!, height = heights[i]!;
     if (item.kind === 'head') shown.push(<Head key={item.id} group={item.group} count={item.count} unread={item.unread} top={top} height={height} />);
-    else if (item.kind === 'none') shown.push(<p key={item.id} role="listitem" className="group-none" data-at={item.id} style={{ transform: `translateY(${top}px)`, height }}>{item.away ? 'This mail comes when you are back online.' : filling ? 'Nothing here yet.' : GROUPS.find((one) => one.id === item.group)!.none}</p>);
+    else if (item.kind === 'none') shown.push(<p key={item.id} role="listitem" className="group-none" data-at={item.id} style={{ transform: `translateY(${top}px)`, height }}>{item.away ? `This mail comes ${whenBack()}.` : filling ? 'Nothing here yet.' : GROUPS.find((one) => one.id === item.group)!.none}</p>);
     else if (item.kind === 'more') shown.push(<More key={item.id} top={top} rows={item.rows} row={waits ? size.big : size.small} scroll={scroll} />);
     else if (item.kind === 'draft') shown.push(<DraftRow key={item.id} draft={item.draft} top={top} height={height} current={writing === item.id} />);
     else if (item.kind === 'out') shown.push(<OutRow key={item.id} out={item.out} top={top} height={height} current={(current === item.out.thread && current !== null) || writing === item.id} />);
@@ -251,7 +251,7 @@ function Notices() {
   const mine = inView(boxes, box);
   return <>
     {news && <div className="notice" data-tone="review" role="alert"><AlertCircle size={16} strokeWidth={1.5} aria-hidden="true" /><p><strong>{news.title}</strong> {news.text}</p><button type="button" className="btn ghost small" onClick={() => set({ news: null })}>Got it</button></div>}
-    {!line.up && <div className="notice" data-tone="neutral"><WifiOff size={16} strokeWidth={1.5} aria-hidden="true" />{old ? <p><strong>You were not here for 30 days.</strong> Your mail shows again when Email can be reached.</p> : <p><strong>{line.why === 'server' ? 'Email does not answer.' : 'You are offline.'}</strong> You can read, write and sort. {waiting ? `${waiting} ${waiting === 1 ? 'change goes' : 'changes go'} out` : 'Everything goes out'} when {line.why === 'server' ? 'it answers again' : 'you are back online'}.</p>}</div>}
+    {!line.up && <div className="notice" data-tone="neutral"><WifiOff size={16} strokeWidth={1.5} aria-hidden="true" />{old ? <p><strong>You were not here for 30 days.</strong> Your mail shows again when Email can be reached.</p> : <p><strong>{noLine()}.</strong> You can read, write and sort. {waiting ? `${waiting} ${waiting === 1 ? 'change goes' : 'changes go'} out` : 'Everything goes out'} {line.why === 'server' ? 'when it answers again' : whenBack()}.</p>}</div>}
     {mine.some((one) => one.away) && <AwayLine boxes={mine} />}
     {line.up && mine.map(({ id, name, cannotSend, may, health }) => cannotSend && health.state !== 'signed-out' ? <div key={`${id} sending`} className="notice" data-tone="review" role="alert"><AlertCircle size={16} strokeWidth={1.5} aria-hidden="true" /><p><strong>Sending from {name} does not work.</strong> {cannotSend.text} New mail still comes in.</p>{may === 'manage' ? <button type="button" className="btn secondary small" onClick={() => set({ setup: { reconnect: id } })}>Sign in again</button> : null}</div> : null)}
     {line.up && mine.map(({ id, name, may, health }) => health.state === 'signed-out' ? <div key={id} className="notice" data-tone="review" role="alert"><AlertCircle size={16} strokeWidth={1.5} aria-hidden="true" /><p><strong>{name} is signed out.</strong> No new mail there since {when(health.since)}. {health.text}{may === 'manage' ? '' : ' The person who looks after it must sign in again.'}</p>{may === 'manage' && <button type="button" className="btn secondary small" onClick={() => set({ setup: { reconnect: id } })}>Sign in again</button>}</div>

@@ -4,7 +4,7 @@ import { Mail } from 'lucide-react';
 import { backTo } from '../../../shared/back.ts';
 import type { Invite } from '../../../shared/types.ts';
 import { makes, type Making } from '../data/waiting.ts';
-import { closeOverlay, mail, set, useMail } from '../lib/store.ts';
+import { closeOverlay, mail, noLine, set, useMail } from '../lib/store.ts';
 import { nameOf } from '../lib/text.ts';
 import { bare, guessEvent, guessTask, lastFrom, quoteOf } from './guess.ts';
 import { dateHere, fromField, now, toField } from '../lib/time.ts';
@@ -24,7 +24,7 @@ const lastLine = (thread: string, key: string) => `Mail: ${backTo(location.origi
 /** Why nothing can be chosen: there is no line, Deft is away, or it has no project for this person. */
 function NoDeft() {
   const up = useMail((m) => m.line.up), away = useMail((m) => m.deft?.away ?? true), guest = useMail((m) => m.me?.role === 'guest'), deft = useMail((m) => m.me?.workspace.url), none = up && !away;
-  return <div className="notice" data-tone="review" role="alert"><p>{!up ? 'You are offline, so the projects are not here yet.' : away ? 'Deft cannot be reached right now.' : guest ? 'A task needs a project, and none is open to you yet. Ask somebody of the team to let you into one.' : 'A task needs a project, and there is none in Deft yet. Make one there, then come back.'}</p>
+  return <div className="notice" data-tone="review" role="alert"><p>{!up ? `${noLine()}, so the projects are not here yet.` : away ? 'Deft cannot be reached right now.' : guest ? 'A task needs a project, and none is open to you yet. Ask somebody of the team to let you into one.' : 'A task needs a project, and there is none in Deft yet. Make one there, then come back.'}</p>
     {none && !guest && deft && <a className="btn secondary small" {...linkTo(new URL('/tasks', deft).href, 'task')}>Open Deft</a>}
     <button type="button" className="btn secondary small" onClick={() => void askPlaces()}>Ask again</button></div>;
 }

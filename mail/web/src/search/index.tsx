@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo } from 'react';
 import { Search } from 'lucide-react';
 import type { Item } from '../lib/lists.ts';
 import { show } from '../lib/actions.ts';
-import { get, isPhone, mail, set, useApp, useMail } from '../lib/store.ts';
+import { get, isPhone, mail, noLine, set, useApp, useMail } from '../lib/store.ts';
 import { many, nameOf } from '../lib/text.ts';
 import { Empty, Rows, Skeleton } from '../ui/List.tsx';
 import { enter, leave } from './enter.ts';
@@ -58,6 +58,6 @@ export function Results({ text: typed_ }: { text: string }) {
       : !found ? <Skeleton flat rows={4} />
         : found.problem ? <div className="empty"><div role="alert"><h2>{found.problem.text.replace(/\.$/, '')}</h2><p>{found.problem.fix}</p></div><button type="button" className="btn secondary small" onClick={again}>Search again</button></div>
           : found.more === 'asking' ? <Empty icon={Search} title="Nothing here yet" text="Your mail provider is asked too. What it finds shows up here by itself." />
-            : <Empty icon={Search} title="Nothing found" text={found.here ? 'You are offline, so only the mail on this device was searched.' : 'Check the spelling, or use fewer words. To look in spam or in the bin, add in:spam or in:bin.'} />}
+            : <Empty icon={Search} title="Nothing found" text={found.here ? `${noLine()}, so only the mail on this device was searched.` : 'Check the spelling, or use fewer words. To look in spam or in the bin, add in:spam or in:bin.'} />}
   </>;
 }

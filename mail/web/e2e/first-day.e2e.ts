@@ -199,3 +199,14 @@ test('answered without a line: the list says that the reply waits to go out, and
   await expect(row(page, 'ravi')).toContainText('Goes out in a moment');
   await expect(row(page, 'ravi')).not.toContainText('Waits');
 });
+test('while nothing goes out it is said what is away: Email itself, or the line of this device', async ({ page }) => {
+  await open(page);
+  await openRow(page, 'ravi');
+  await page.getByRole('button', { name: 'Reply', exact: true }).click();
+  await editor(page).fill('More tonight.');
+  await turn(page, 'offline', true);
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.locator('.waits-line')).toContainText('It goes when Email answers again.');
+  await page.evaluate(() => dispatchEvent(new Event('offline')));
+  await expect(page.locator('.waits-line')).toContainText('It goes when you are back online.');
+});
