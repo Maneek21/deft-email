@@ -15,7 +15,7 @@ export type Mode = 'new' | 'reply' | 'all' | 'forward';
 const away = () => { toast('Email could not be reached.', { fix: 'Try again in a moment.' }); };
 
 // What this browser did not take is lost with the page. Toasts.tsx says how much that is.
-addEventListener('beforeunload', (event) => { if (mail.atRisk()) event.preventDefault(); });
+addEventListener('beforeunload', (event) => { if (mail.atRisk() || mail.uploads.storing.size) event.preventDefault(); });
 // Another tab has written in the same draft. What stands in this editor, or is typed for it, goes on as the other version of it.
 mail.onParted = (from, to) => { const { writing } = get(), { ahead } = begins; if (writing && mail.drafts.all.now(writing) === from) { if (ahead) ahead.key = mail.drafts.all.get(to)!.key; set({ writing: to }); } };
 

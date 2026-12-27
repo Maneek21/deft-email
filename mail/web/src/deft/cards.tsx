@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Mail } from 'lucide-react';
 import { backTo } from '../../../shared/back.ts';
 import type { Invite } from '../../../shared/types.ts';
-import { keysOf, makes, type Making } from '../data/waiting.ts';
+import { makes, type Making } from '../data/waiting.ts';
 import { closeOverlay, mail, noLine, set, useMail } from '../lib/store.ts';
 import { nameOf } from '../lib/text.ts';
 import { bare, guessEvent, guessTask, lastFrom, quoteOf } from './guess.ts';
@@ -34,9 +34,9 @@ function NoDeft() {
 const give = (ask: Making, id: string, title: string, done: string, open: string, { kind, kept: { from, ...kept } }: Card) => {
   const card = { kind, kept } as Card;
   close();
-  // This press takes the place of what stood there of it, and of the one that it is made anew for. When it is refused, one line speaks of both (`refused` in data/out.ts).
-  const all = mail.unsureFor(id), mine = from ?? all.filter((one) => one.open?.no && makes(one)?.in.key === kept.key).at(-1)?.n;
-  for (const one of all) if ((one.n === from || keysOf(one).some((key) => key === kept.key || key === kept.instead)) && !(one.open?.no && one.n !== mine)) mail.settled(one);
+  // This press takes the place of the line that it was opened from, whatever has become of that one meanwhile. When it is made anew and is refused, one line speaks of both (`refused` in data/out.ts).
+  const line = mail.unsureFor(id).find((one) => one.n === from);
+  if (line) mail.settled(line);
   void became(mail.make(ask, id, card), id, title, done, open, () => reopen(card, id));
 };
 

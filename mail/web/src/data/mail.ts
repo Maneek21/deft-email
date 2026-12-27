@@ -350,7 +350,7 @@ export class Mail {
     clearInterval(this.clock);
     // The clock of a computer that sleeps stands still, and then it jumps.
     let last = this.world.now();
-    this.clock = setInterval(() => { const now = this.world.now(), slept = now - last > AWAY; last = now; if (slept) this.back_(); }, this.world.hurry ? 20 : 15_000);
+    this.clock = setInterval(() => { const now = this.world.now(), slept = now - last > AWAY; last = now; if (slept) this.back_(); void this.reading('left'); }, this.world.hurry ? 20 : 15_000);
     const life = this.life;
     this.stream = listen({
       after: () => this.event ?? 0,
@@ -538,7 +538,7 @@ export class Mail {
     this.outElsewhere(); this.checkAge();
     if (this.phase !== 'in') { this.nudge?.(); return; }
     if (away) this.back_(); else if (!this.line.up) this.network(true);
-    void this.catchUp();
+    void this.catchUp(); void this.reading('left');
   }
   /** The stream can have died without a word: it is begun again at once, from the last event that was heard. */
   private back_() { this.checkAge(); this.nudge?.(); this.stream?.anew(); if (this.phase === 'in') void this.network_(); }
