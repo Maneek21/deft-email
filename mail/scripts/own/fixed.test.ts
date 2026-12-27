@@ -70,7 +70,7 @@ describe('to a newer version and back', () => {
     await back.shows(`This is version ${NOW}.`);
     expect([(await page.ask('me')).status, await drafts(page), await versionAt(base)]).toEqual([200, [DRAFT, 'Written later: <p>Dear Bea,</p>'], NOW]);
   }, 180_000);
-  test('the newer one gave the data another form: the older one says that it cannot read it and leaves it alone, and a backup from before the update brings it back', async () => {
+  test('the newer one gave the data another form: the older one says that it cannot read it and leaves it alone, and a backup from before the update brings it back. So does the copy that Email makes by itself', async () => {
     const { it, one, page, mailbox, base } = await inUse(form);
     await one.talk([/^/, 'b'], [/The newest: \d.*type its folder/, '']);
     const folder = join(it.places.backups, readdirSync(it.places.backups)[0]!), before = join(folder, readdirSync(folder).filter((name) => name.endsWith('.backup')).sort().at(-1)!);
@@ -89,6 +89,15 @@ describe('to a newer version and back', () => {
     await back.shows(`This is version ${NOW}.`);
     await signIn(base, 'u_maya', page);
     expect([await drafts(page), await versionAt(base)]).toEqual([[DRAFT], NOW]);
+    // The one it made by itself lies in `before`, in a folder with the time of the update, and in that one with the name of the Deft.
+    await write(page, (await page.ask('me')).body.mailboxes?.[0]?.id ?? mailbox, 'Written with the older one');
+    const copies = join(it.places.before, readdirSync(it.places.before).find((name) => name.startsWith('version-'))!), copy = join(copies, readdirSync(copies)[0]!, 'workspace.db');
+    back.mark();
+    await back.talk([/^/, 'r'], ['type its folder', copy], ['Bring it back?', 'yes']);
+    await back.shows('Your mail is back as it was on');
+    await back.shows(OPEN);
+    await signIn(base, 'u_maya', page);
+    expect(await drafts(page)).toEqual([DRAFT]);
   }, 180_000);
 });
 

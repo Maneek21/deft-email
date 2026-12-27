@@ -9,12 +9,13 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join, resolve } from 'node:path';
-import { Computer, later, letter, NOW, signIn, threads, until, windows, world, type Started } from './test/computer.ts';
+import { Computer, later as versionsLater, letter, NOW, signIn, threads, until, windows, world, type Started } from './test/computer.ts';
 import { Page } from '../test/help/server.ts';
 import { readSettings } from './own/settings.ts';
 import { standIn } from './test/github.ts';
 import { Tab } from './test/tab.ts';
 
+const SECOND = versionsLater(1), THIRD = versionsLater(2);
 const began = Date.now(), must = (is: unknown, words: string) => { if (!is) throw new Error(`not so: ${words}`); console.log(`ok ${String(Math.round((Date.now() - began) / 1000)).padStart(4)} s  ${words}`); };
 const outside = await world(), { imap, smtp, deft } = outside, git = (folder: string, ...args: string[]) => execFileSync('git', ['-C', folder, '-c', 'user.name=Test', '-c', 'user.email=test@home.example', ...args], { stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 200_000_000 });
 /** Without a folder: this code, in a folder with a space and other letters. */
@@ -108,13 +109,13 @@ try {
   writeFileSync(kept, readFileSync(copy));
 
   // ── A new version, brought by the window ──────────────────────
-  change('package.json', `"version": "${NOW}"`, `"version": "${later(1)}"`);
+  change('package.json', `"version": "${NOW}"`, `"version": "${SECOND}"`);
   git(clone, 'commit', '-qam', 'the next version');
-  const packed = git(clone, 'archive', '--format=tar.gz', `--prefix=deft-email-mail-v${later(1)}/`, 'HEAD');
+  const packed = git(clone, 'archive', '--format=tar.gz', `--prefix=deft-email-mail-v${SECOND}/`, 'HEAD');
   git(clone, 'reset', '-q', '--hard', 'HEAD~1');
   // Beside it lie what a person must never get: a lower version, and one of the earlier app.
   const github = await standIn();
-  github.tags = { [`mail-v${later(1)}`]: packed, 'mail-v0.0.0': null, 'v1.9.0-preview.35': null };
+  github.tags = { [`mail-v${SECOND}`]: packed, 'mail-v0.0.0': null, 'v1.9.0-preview.35': null };
   await quit(window);
   Object.assign(maya.env, github.env, { NODE_OPTIONS: `${maya.env.NODE_OPTIONS}${github.env.NODE_OPTIONS}` });
   const newPlace = new Computer(outside, 'a new computer'), moving = newPlace.start(mail);
@@ -131,8 +132,8 @@ try {
   await moving.talk(['pull the file (deft-email-key.txt) into this window', kept]);
   await moving.shows('That is all Email has to know.');
   const versionNow = async () => { const hanne = await signIn(base, 'u_hanne'); return (await hanne.ask('server')).body.version; };
-  must(await versionNow() === later(1), 'it is really the new one');
-  must(github.asked.length === 2 && github.asked[1]!.endsWith(`/refs/tags/mail-v${later(1)}`), 'the tags were asked for, and then the folder of the newest version and nothing else');
+  must(await versionNow() === SECOND, 'it is really the new one');
+  must(github.asked.length === 2 && github.asked[1]!.endsWith(`/refs/tags/mail-v${SECOND}`), 'the tags were asked for, and then the folder of the newest version and nothing else');
   must(readdirSync(maya.places.before).some((name) => name.startsWith('version-')), 'a copy of the data from before was kept');
   await quit(window);
 
@@ -148,7 +149,7 @@ try {
   // ── The old folder, and versions that do not start ────────────
   window = start();
   await window.shows(OPEN, 60_000);
-  must(await versionNow() === later(1) && !window.said().includes('This is a new version'), 'started from the old folder, it goes on with the new version');
+  must(await versionNow() === SECOND && !window.said().includes('This is a new version'), 'started from the old folder, it goes on with the new version');
   await quit(window);
   change('server/store/workspace.ts', /`\];\s*$/, "`, 'CREATE TABLE from_tomorrow (id TEXT) STRICT'];\n");
   change('server/main.ts', 'let stopped: Promise<void> | undefined;', "if (port) throw new Error('this version is broken');\n    let stopped: Promise<void> | undefined;");
@@ -158,16 +159,16 @@ try {
   await window.shows(/What was written since then is kept in this folder: .*not-used-/);
   await window.shows(OPEN, 60_000);
   page = await signIn(base);
-  must(await versionNow() === later(1), 'a version that changes the form of the data and then does not start: Email goes back to the one before, with the copy from before');
+  must(await versionNow() === SECOND, 'a version that changes the form of the data and then does not start: Email goes back to the one before, with the copy from before');
   must((await everything(page)).waits === 'on-hold' && (await everything(page)).file === 'the words in the file' && smtp.taken.length === 0, 'and all is there. Nobody knows what that version did, so the mail for tomorrow is on hold');
   await quit(window);
 
   git(clone, 'checkout', '-q', '.');
-  change('package.json', `"version": "${NOW}"`, `"version": "${later(2)}"`);
+  change('package.json', `"version": "${NOW}"`, `"version": "${THIRD}"`);
   window = start();
   await window.shows('The new version is in use', LONG);
   await window.shows(OPEN, 60_000);
-  must(await versionNow() === later(2) && (await page.ask('me')).status === 200, 'a good version that is unpacked over the old folder is taken with the same start');
+  must(await versionNow() === THIRD && (await page.ask('me')).status === 200, 'a good version that is unpacked over the old folder is taken with the same start');
   await quit(window);
 
   // ── A virus scanner damages a file ────────────────────────────
