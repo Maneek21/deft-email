@@ -3,8 +3,9 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { agree, current, heard, isPhone, open, openRow, put, row, settled, shown, sideways, small, standInOnly, test, turn } from './page.ts';
 
 const status = (page: Page) => page.locator('.toasts');
-/** Moves a row with a finger. */
+/** Moves a row with a finger. What makes a row follow it is loaded right after the first list. */
 async function swipe(page: Page, id: string, by: number) {
+  await page.waitForFunction(() => performance.getEntriesByType('resource').some((one) => /\/motion[-.]/.test(one.name)));
   const box = (await row(page, id).boundingBox())!, client = await page.context().newCDPSession(page), y = box.y + box.height / 2, from = by > 0 ? box.x + 40 : box.x + box.width - 40;
   await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from, y }] });
   for (let i = 1; i <= 8; i++) await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from + (by * i) / 8, y }] });
