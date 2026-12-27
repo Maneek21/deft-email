@@ -41,7 +41,7 @@ function waiting(m: Mail, id: string, name: Name): string[] {
 export const useWaiting = (id: string, name: Name) => useMail((m) => waiting(m, id, name).join('\u0000')).split('\u0000').filter(Boolean);
 /** Under the subject: each opens the thing itself. */
 export function LinkChips({ id }: { id: string }) {
-  const links = useMail((m) => m.links.get(id)), waits = useMail((m) => NAMES.some((name) => waiting(m, id, name).length > 0)), unsure = useMail((m) => m.unsureFor(id).map((one) => one.n).join(' '));
+  const links = useMail((m) => m.links.get(id)), waits = useMail((m) => NAMES.some((name) => waiting(m, id, name).length > 0)), unsure = useMail((m) => m.unsureFor(id).map((one) => `${one.n}${one.open?.no ? ' no' : ''}`).join(' '));
   useBeside(id);
   return <>
     {links?.map((one) => { const Icon = ICON[one.kind], inside = <><Icon size={12} aria-hidden="true" /><span className="ellipsis">{one.title}</span></>;
@@ -73,7 +73,8 @@ export function Unsure({ id, one }: { id: string; one: Waiting }) {
 /** Opens a card again from a message at the foot. That one can be older than what has happened since: what went to Deft once more is not typed in again, for nobody would look at the words. */
 export function reopen(card: Card, id: string): unknown {
   const is = (one: { key?: string | null } | undefined) => one?.key === card.kept.key;
-  if (mail.beside_(id).some(is)) return toast('That went to Deft already.');
+  if (mail.beside_(id).some(is) || mail.came.some(({ link }) => is(link))) return toast('That went to Deft already.');
+  if (mail.unsure.some((one) => !one.open?.no && is(makes(one)?.in))) return toast('Nobody knows whether that is in Deft already.', { fix: 'It stands above the mail, with what you can do.' });
   return mail.waiting.some((one) => is(makes(one)?.in)) ? toast('That is on its way to Deft already.') : openFromFoot({ ...card, id });
 }
 /** Says what became of something for Deft. `again` opens the card with everything that was typed, when it is certain that nothing was saved. */

@@ -272,3 +272,26 @@ test('"Open it again" in an old message opens nothing either while that waits fo
   await noLine(page, false);
   await expect(page.locator('a.chip')).toHaveCount(1);
 });
+
+test('"Open it again" in an old message opens nothing once nobody knows whether that is in Deft', async ({ page }) => {
+  standInOnly(page, 'an answer of Deft that is lost');
+  await open(page);
+  await openRow(page, 'proof');
+  await newTask(page);
+  const task = card(page, 'New task'), save = task.getByRole('button', { name: /^Create task/ }), old = toasts(page).getByRole('button', { name: 'Open it again' }).first();
+  await task.locator('#task-title').fill('Ask for a cooler grey');
+  await refuse(page, 'makeTask');
+  await save.click();
+  await expect(old).toBeVisible();
+  await again(page).click();
+  await expect(task.locator('#task-title')).toHaveValue('Ask for a cooler grey');
+  await put(page, { loseDeft: 'made' });
+  await save.click();
+  await expect(line(page)).toContainText('Nobody knows whether');
+  await old.click();
+  await expect(toasts(page)).toContainText('Nobody knows whether that is in Deft already.');
+  await expect(task).toHaveCount(0);
+  await line(page).getByRole('button', { name: 'Try again' }).click();
+  await expect(page.locator('a.chip')).toHaveCount(1);
+  await expect(line(page)).toHaveCount(0);
+});

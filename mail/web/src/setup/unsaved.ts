@@ -20,7 +20,7 @@ export const useTyped = (on: boolean): void => { useUnsaved(on); useEffect(() =>
 export function useLeave(changed: boolean, go: () => void): () => unknown { useTyped(changed); return () => asks(changed, go) || go(); }
 // The page is loaded anew, or the tab is closed: the browser asks in its own words. For drafts, which it keeps, write/index.tsx sees to that. Notes that the browser did not take for good lie in this tab alone.
 let kept = 0, asked = false, halt = () => {}, before = () => {};
-addEventListener('beforeunload', (event) => { const along = kept; kept = 0; if ((get().typed ?? 0) > along || Object.keys(mail.keeper.notesHere()).length) { asked = true; event.preventDefault(); } });
+addEventListener('beforeunload', (event) => { const along = kept; kept = 0; if ((get().typed ?? 0) > along || Object.values(mail.keeper.notesHere()).some((one) => Object.values(one).some(Boolean))) { asked = true; event.preventDefault(); } });
 /** Goes to another page for a permission. `goes`: what was typed in the form that it is pressed in is kept for the way back, so nothing is asked about that one. It takes until the page has gone, however slow the line is. Whoever was asked by the browser and is still here has stayed.
  * That counts for this one way out: whoever loads the page anew or closes the tab meanwhile is asked. And whoever closes the form does not go.
  * After 20 seconds the form wakes, for whoever has pressed Stop. The page can still come then, but not any more once somebody types on. */

@@ -59,7 +59,10 @@ export async function signOut(m: Mail) {
   await atMost(m.drafts.dropNow(), 2000);
   if (life !== m.life) return;
   // The server ends the stream too, and says so. That is not a session that ran out, here or in another page.
-  m.leaving = true; if (!m.foreign()) m.keeper.leaving();
+  m.leaving = true;
+  // What they had begun goes first. Where the browser is full, that makes room for the word to the other windows.
+  if (who) m.keeper.forgetWords(nameOf(who));
+  if (!m.foreign()) m.keeper.leaving();
   m.stream?.stop();
   const over = () => life !== m.life;
   // The call never answers when another tab has heard of the end first and has put this one out with it.

@@ -253,6 +253,18 @@ test.each(['with room for the word that they are leaving', 'without'])('a note t
   expect(JSON.parse(kept.get(NOTES)!)).toEqual({ other: { lena: 'Hers.' } });
 });
 
+test('a browser with no room for one more letter still tells the other window that somebody signs out by hand', async () => {
+  const kept = new Map<string, string>(), second = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value), removeItem: (key: string) => void kept.delete(key) } as unknown as Storage;
+  const one = await it.open({ second }), two = await it.open();
+  noting(one.mail, 'proof', 'He pays late.');
+  const size = (without = '') => [...it.kept].reduce((sum, [key, value]) => sum + (key === without ? 0 : key.length + value.length), 0), most = size(), real = it.kept.set.bind(it.kept);
+  it.kept.set = (key, value) => { if (size(key) + key.length + value.length > most) throw new DOMException('No room.', 'QuotaExceededError'); return real(key, value); };
+  noting(one.mail, 'proof', 'He pays late, and always has a reason.');
+  expect(kept.get(NOTES)).toContain('and always has a reason.');
+  await two.mail.signOut();
+  await until(() => one.mail.phase === 'signed-out');
+  expect([one.mail.out.why, one.mail.out.locked, kept.has(NOTES), it.kept.get('deft-email:leaving')]).toEqual(['by-hand', null, false, 'true']);
+});
 test('what is typed in another window for a note that has no room but in this one stays, in both of them', async () => {
   const kept = new Map<string, string>(), second = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value), removeItem: (key: string) => void kept.delete(key) } as unknown as Storage;
   const one = await it.open({ second }), two = await it.open(), who = nameOf(one.mail.session!.who!), here = () => one.mail.begun().get('proof');
