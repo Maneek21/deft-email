@@ -98,6 +98,8 @@ export async function left(m: Mail) {
   if (life !== m.life) return;
   const mine = all.filter(theirs), sorted = (some: Waiting[]) => some.sort((a, b) => a.n - b.n);
   m.waiting = sorted([...m.waiting, ...mine.filter((one) => !one.open)]); m.unsure = sorted([...m.unsure, ...mine.filter((one) => one.open)]);
+  // What is there already was told while nobody held these lines.
+  if (mine.some((one) => one.open)) found(m, [...[...m.links.values()].flat(), ...m.came.flatMap(({ link }) => link ?? [])]);
   m.lay(); m.changed();
   void m.run();
 }

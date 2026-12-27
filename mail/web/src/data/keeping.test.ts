@@ -385,6 +385,20 @@ test('and so does what a window has left that was opened long after the last loo
   await until(() => said().length === 2 && !one.mail.waiting.length);
   expect(said()).toEqual(['He pays late.', 'She pays early.']);
 });
+test('a line of a closed window about something that this one knows to be in Deft is seen to at once', async () => {
+  const one = await it.open(), key = crypto.randomUUID();
+  await one.mail.open('proof');
+  expect(await give(one, 'Ask the mill', key)).toMatchObject({ is: 'made' });
+  // The other one never gets a clear answer.
+  const two = await it.open({ fetch: async (url, init) => (/\/task$/.test(String(url)) ? Response.json({ error: { code: 'not-known', text: 'Nobody can say.', fix: null } }, { status: 409 }) : it.server.fetch(url, init)) });
+  await two.mail.open('proof');
+  expect(await give(two, 'Ask the mill', key)).toEqual({ is: 'open' });
+  await until(async () => (await it.waits(one)).length === 1);
+  it.kill(two);
+  await until(async () => (await it.waits(one)).length === 0);
+  await settle();
+  expect([one.mail.unsure, one.mail.waiting, inDeft()]).toEqual([[], [], ['Ask the mill']]);
+});
 test('what is typed for Deft is in this window alone until it lies in the store, and a line that is tried again never leaves the store without it', async () => {
   const one = await it.open(), key = crypto.randomUUID(), copy = inside(one.mail).copy!, { storing } = one.mail.uploads;
   await one.mail.open('proof');
