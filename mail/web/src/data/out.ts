@@ -216,7 +216,7 @@ function refused(m: Mail, one: Waiting, trouble: Trouble, tried = false) {
   else if (lose(m, one, card.kept.instead ? { text: 'Email can not ask Deft for the first one any more.', fix: 'Look there. If it is missing, make it anew.', anew: true, again: [text, fix].filter(Boolean).join(' ') } : { text, fix, no: true })) { m.changed(); return; }
   // It may have been done all the same. Then its undo still goes to the server.
   if (what.is === 'act' && !(tried && trouble.passing)) { m.waiting.filter((one) => one.what.is === 'undo' && one.what.id === what.id).forEach((one) => m.finish_(one)); m.befores.delete(what.id); }
-  if (what.is === 'send') { if (trouble.people !== null) m.counted.set(what.draft, trouble.people); m.drafts.known(what.draft); }
+  if (what.is === 'send') { const key = what.goAt && m.drafts.all.get(m.drafts.all.now(what.draft))?.key; if (key) m.hours.set(key, what.goAt!); if (trouble.people !== null) m.counted.set(what.draft, trouble.people); m.drafts.known(what.draft); }
   noteBack(m, one);
   m.lay(); m.changed();
   // The action was never done there, so there is nothing to take back.

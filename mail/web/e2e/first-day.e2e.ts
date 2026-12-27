@@ -309,6 +309,32 @@ test('an address typed ahead is taken back with Backspace, may stand there twice
   await page.keyboard.type('m,');
   await expect(chips).toHaveText([/bo@post\.example/, /Cy Moss/, /dora@post\.co/, /dora@post\.com/]);
 });
+test('typed ahead twice and loaded anew, an address stands there once, and Backspace takes out nobody that another window has put in', async ({ page, quiet }) => {
+  standInOnly(page, 'another window writes in the same draft');
+  test.skip(isPhone(page));
+  let come!: () => void, away = new Promise<void>((go) => { come = go; });
+  await page.route('**/Thread-*.js', async (route) => { await away; await route.continue().catch(() => {}); });
+  await open(page);
+  await expect(page.locator('.row[data-row]').first()).toBeVisible();
+  await page.keyboard.press('c'); await page.keyboard.type('ada@post.example'); await page.keyboard.press('Tab');
+  await expect.poll(() => page.evaluate(() => window.standIn.draftList().some((one) => one.to.some((x) => x.email === 'ada@post.example')))).toBe(true);
+  await page.evaluate(() => { const it = window.standIn as unknown as { drafts: Map<string, { to: { name: string; email: string }[]; revision: number; savedAt: number }>; now: () => number; tell: (event: object) => void }, one = [...it.drafts.values()].find((one) => one.to.some((x) => x.email === 'ada@post.example'))!; one.to = [...one.to, { name: '', email: 'bo@post.example' }]; one.revision++; one.savedAt = it.now(); it.tell({ is: 'draft', draft: { ...one } }); });
+  const last = () => page.evaluate(() => window.standIn.draftList().flatMap((one) => (one.to.some((x) => /@post\.example$/.test(x.email)) ? [one.to.map((x) => x.email)] : [])));
+  await expect.poll(last).toEqual([['ada@post.example', 'bo@post.example']]);
+  await page.waitForTimeout(300);
+  await page.keyboard.press('Backspace');
+  await expect.poll(last).toEqual([['bo@post.example']]);
+  // Twice the same, and the page goes before the editor has come.
+  await page.keyboard.type('cy@post.example'); await page.keyboard.press('Tab'); await page.keyboard.type('cy@post.example'); await page.keyboard.press('Tab');
+  const late = come;
+  away = Promise.resolve();
+  await page.reload();
+  late();
+  await goTo(page, 'Drafts');
+  await page.locator('.row', { hasText: 'cy@' }).first().locator('[data-main]').click();
+  await expect(page.locator('.to-chip')).toHaveText([/bo@post\.example/, /cy@post\.example/]);
+  quiet.length = 0;
+});
 test('what is typed before the editor and the store are here is there after a reload, and Tab goes on to other buttons', async ({ page, quiet }) => {
   test.skip(isPhone(page));
   let away = true;

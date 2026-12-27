@@ -137,9 +137,9 @@ function LeaveList({ overlay }: { overlay: Extract<Overlay, { kind: 'leave-list'
 }
 function SignOut() {
   // Counted in every tab and in what they keep together, again and again while this is open.
-  const rev = useMail((m) => m.rev), [all, setAll] = useState<{ drafts: number; presses: number } | null>(null), [busy, setBusy] = useState(false);
-  useEffect(() => { let on = true; const look = () => void mail.unsentAll().then((now) => { if (on) setAll(now); }, () => { if (on) setAll({ drafts: mail.drafts.unsent(), presses: mail.waiting.length }); }); look(); const clock = setInterval(look, 1000); return () => { on = false; clearInterval(clock); }; }, [rev]);
-  const forms = useApp((s) => s.typed ?? 0), open = useMail((m) => m.unsure.length), begun = [...hear(mail).keys()], asks_ = begun.filter(isQuestion).length;
+  const rev = useMail((m) => m.rev), [all, setAll] = useState<Awaited<ReturnType<typeof mail.unsentAll>> | null>(null), [busy, setBusy] = useState(false);
+  useEffect(() => { let on = true; const look = () => void mail.unsentAll().then((now) => { if (on) setAll(now); }, () => { if (on) setAll({ drafts: mail.drafts.unsent(), presses: mail.waiting.length, open: mail.unsure.length, forms: 0 }); }); look(); const clock = setInterval(look, 1000); return () => { on = false; clearInterval(clock); }; }, [rev]);
+  const forms = useApp((s) => s.typed ?? 0) + (all?.forms ?? 0), open = all?.open ?? 0, begun = [...hear(mail).keys()], asks_ = begun.filter(isQuestion).length;
   const drafts = all?.drafts ?? 0, presses = all?.presses ?? 0, notes = begun.length - asks_, stay = notes + asks_ + open + forms, unsent = drafts + presses + stay;
   const all_ = [drafts && many(drafts, 'draft that is not saved', 'drafts that are not saved'), presses && many(presses, 'change that has not gone out', 'changes that have not gone out'), notes && many(notes, 'private note that you have begun', 'private notes that you have begun'), asks_ && many(asks_, 'question to Defty that you have begun', 'questions to Defty that you have begun'), open && many(open, 'thing for Deft that is not settled', 'things for Deft that are not settled'), forms && many(forms, 'form that is not saved', 'forms that are not saved')].filter(Boolean), what = [all_.slice(0, -1).join(', '), all_.at(-1)].filter(Boolean).join(' and ');
   if (!all) return null;

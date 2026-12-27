@@ -51,7 +51,7 @@ function Form({ box, answers, kept, typed: says, leave, close }: { box: Mailbox;
   // What was set there last time and is over gives its words, and not its days.
   const [first] = useState<Away>(() => ({ ...(was ?? { text: '', outside: null, who: 'everybody' as const }), on: !over, ...(over ? { from: fromField(toField(Date.now())), until: at(7, 9) } : { from: was!.from, until: was!.until }) })), [own, setOwn] = useState(kept ?? {}), it: Away = { ...first, ...own }, form = useRef<HTMLFormElement>(null), { busy, setBusy, here } = useSaving(form), [wrong, setWrong] = useState(''), [needs, setNeeds] = useState(answers.needs), words = useRef<HTMLTextAreaElement>(null);
   const change = (more: Partial<Away>) => { setOwn((old) => ({ ...old, ...more })); setWrong(''); }, field = (time: number | null) => (time === null ? '' : toField(time)), typed = (text: string) => (text ? fromField(text) : null);
-  const run = async (what: () => Promise<unknown>) => { setBusy(true); setWrong(''); try { await what(); if (here.current) close(); } catch (error) { setBusy(false); if (error instanceof Trouble && error.code === 'needs-away') setNeeds(true); else setWrong(why(error)); } };
+  const run = async (what: () => Promise<unknown>) => { setBusy(true); setWrong(''); try { const stays = await what() === false; if (!here.current) return; if (stays) setBusy(false); else close(); } catch (error) { setBusy(false); if (error instanceof Trouble && error.code === 'needs-away') setNeeds(true); else setWrong(why(error)); } };
   const save = (event: React.FormEvent) => {
     event.preventDefault();
     if (busy) return;
@@ -60,7 +60,9 @@ function Form({ box, answers, kept, typed: says, leave, close }: { box: Mailbox;
   };
   const allow = () => void run(async () => {
     const url = await goThere(box.kind === 'graph' ? 'microsoft' : 'google', answers.provider, box.id, '', AbortSignal.timeout(30_000), { box: box.id, kept: own });
-    if (framed) window.open(url, '_blank', 'noopener'); else await goFor(url, changed);
+    if (framed) window.open(url, '_blank', 'noopener'); else { await goFor(url, changed); return false; }
+    // They have stayed after all, and so does what they typed.
+    return true;
   });
   const name = answers.provider;
   const changed = differs(own, first);

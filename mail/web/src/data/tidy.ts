@@ -36,9 +36,9 @@ export async function sweep(factory: IDBFactory, mine: Who, now: number) {
   }
 }
 /** What no tab has brought to the server yet: drafts, presses, and drafts whose files still go up. */
-export async function unsent(c: Copy): Promise<{ drafts: string[]; presses: number[] } | null> {
+export async function unsent(c: Copy): Promise<{ drafts: string[]; presses: number[]; /** For Deft, and not settled. */ open: number[] } | null> {
   return c.in(['writing', 'waiting', 'files'], 'readonly', async (store) => {
     const [writing, waiting, files] = await Promise.all([answer(store('writing').getAll()) as Promise<Writing[]>, answer(store('waiting').getAll()) as Promise<Waiting[]>, answer(store('files').getAll()) as Promise<Upload[]>]), here = new Set(writing.filter((one) => one.thrown === undefined).map((one) => one.id));
-    return { drafts: [...new Set([...writing.filter((one) => one.unsaved && one.thrown === undefined).map((one) => one.id), ...files.filter((one) => here.has(one.draft)).map((one) => one.draft)])], presses: waiting.filter((one) => !one.open).map((one) => one.n) };
+    return { drafts: [...new Set([...writing.filter((one) => one.unsaved && one.thrown === undefined).map((one) => one.id), ...files.filter((one) => here.has(one.draft)).map((one) => one.draft)])], presses: waiting.filter((one) => !one.open).map((one) => one.n), open: waiting.filter((one) => one.open).map((one) => one.n) };
   });
 }
