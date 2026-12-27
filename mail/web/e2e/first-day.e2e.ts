@@ -348,6 +348,7 @@ test('while a reply waits for the text, Tab and Enter press the button that has 
   // A blank is no letter, and leaves no draft behind.
   await turn(page, 'mailFrom', 'less', 'lena', 'And one less');
   await row(page, 'less').locator('[data-main]').click(); await page.keyboard.press('r'); await page.keyboard.press('Space');
+  await expect(page.locator('.reader').getByRole('heading', { name: 'And one less' })).toBeVisible();
   await page.locator('.reader').getByRole('button', { name: 'Archive', exact: true }).first().focus(); await page.keyboard.press('Enter');
   await expect(page.locator('.toasts')).toContainText('archived');
   await expect(row(page, 'less')).toHaveCount(0);
