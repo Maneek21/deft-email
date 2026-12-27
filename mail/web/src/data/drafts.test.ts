@@ -1,6 +1,7 @@
 /** Drafts in several tabs and on several devices: one record for each, nothing written over, never three versions out of two. */
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import type { Draft } from '../../../shared/types.ts';
+import { addFiles, cancelFile } from './upload.ts';
 import { same } from './versions.ts';
 import { Browser, file, inside, settle, texts, until, write, type Tab } from './stand-in/browser.ts';
 
@@ -32,7 +33,7 @@ test('a draft that another tab hears of before the first one has its answer is o
   const one = await it.open(), two = await it.open(), late = it.hold(/^POST \/api\/drafts$/), id = write(one);
   await until(() => texts(two).length === 1);
   await settle();
-  one.mail.uploads.add(id, [file('plan.pdf')]);
+  addFiles(one.mail.uploads, id, [file('plan.pdf')]);
   void one.mail.send(id);
   const draft = plans()[0]!.id, kept = (await it.store(two)).writing.filter((x) => x.body.subject === 'Plan');
   expect(kept.map((x) => [x.id, x.key])).toEqual([[draft, id]]);
@@ -64,7 +65,7 @@ test('the step from the first name to the id of the server takes everything alon
 test('what waits under the first name goes along when the server gives the draft its id', async () => {
   const one = await it.open(), late = it.hold(/^POST \/api\/drafts$/), id = write(one);
   await until(() => late.held);
-  one.mail.uploads.add(id, [file('plan.pdf')]);
+  addFiles(one.mail.uploads, id, [file('plan.pdf')]);
   void one.mail.send(id);
   await settle();
   // The tab dies before it hears the answer, and another one is open that has only heard of the draft from the server.
@@ -102,8 +103,8 @@ test('two tabs without a line write different words in one draft: both are kept,
   await it.offline();
   one.mail.drafts.write(id, { html: '<div>First.</div>' });
   await settle();
-  one.mail.uploads.add(id, [file('one.pdf')]);
-  two.mail.uploads.add(draft, [file('two.pdf')]);
+  addFiles(one.mail.uploads, id, [file('one.pdf')]);
+  addFiles(two.mail.uploads, draft, [file('two.pdf')]);
   two.mail.drafts.write(draft, { html: '<div>Second.</div>' });
   await until(() => parted.length);
   // What is typed on in the second tab goes into the second version.
@@ -242,7 +243,7 @@ test('the store itself says no to a delete while another record names the same d
 });
 test('a second version that has files of the first one lives on when the first is thrown away', async () => {
   const one = await it.open(), id = write(one);
-  one.mail.uploads.add(id, [file('plan.pdf')]);
+  addFiles(one.mail.uploads, id, [file('plan.pdf')]);
   await until(() => one.mail.drafts.all.get(id)!.body.files!.length === 1);
   await saved(one, id);
   const two = await it.open(), draft = plans()[0]!.id;
@@ -306,7 +307,7 @@ test('the same after a reload', async () => {
 
 test('a file that was taken out elsewhere stays out, and one that was added here stays in', async () => {
   const one = await it.open(), id = write(one);
-  one.mail.uploads.add(id, [file('old.pdf'), file('stays.pdf')]);
+  addFiles(one.mail.uploads, id, [file('old.pdf'), file('stays.pdf')]);
   await until(() => one.mail.drafts.all.get(id)!.body.files!.length === 2);
   await saved(one, id);
   await it.offline();
@@ -321,7 +322,7 @@ test('thrown away, a draft keeps its files until it is too late to undo, also th
   const one = await it.open(), id = write(one);
   await saved(one, id);
   it.server.slow = 30;
-  one.mail.uploads.add(id, [file('plan.pdf')]);
+  addFiles(one.mail.uploads, id, [file('plan.pdf')]);
   await until(() => one.mail.uploads.of(id)[0]?.state === 'going');
   const back = one.mail.drafts.drop(id, 5000);
   await settle(80);
@@ -330,7 +331,7 @@ test('thrown away, a draft keeps its files until it is too late to undo, also th
   expect(back()).toBe(true);
   await until(() => one.mail.drafts.all.get(id)!.body.files!.length === 1 && !one.mail.drafts.unsent());
   expect(plans()[0]!.files.map((x) => x.name)).toEqual(['plan.pdf']);
-  one.mail.uploads.add(id, [file('more.pdf')]);
+  addFiles(one.mail.uploads, id, [file('more.pdf')]);
   one.mail.drafts.drop(id, 30);
   await until(() => !plans().length);
   await settle();
@@ -507,7 +508,7 @@ test('a draft that has gone is kept for a file that was added in this tab, and n
   const one = await it.open(), id = write(one);
   await saved(one, id);
   const two = await it.open(), draft = plans()[0]!.id, slow = it.hold(/\/files$/);
-  one.mail.uploads.add(id, [file('one.pdf')]);
+  addFiles(one.mail.uploads, id, [file('one.pdf')]);
   await until(() => slow.held);
   await two.mail.catchUp();
   expect(two.mail.uploads.of(draft)).toHaveLength(1);
@@ -522,7 +523,7 @@ test('a draft that has gone is kept for a file of a tab that is closed: nobody e
   const two = await it.open(), draft = plans()[0]!.id;
   await until(() => texts(two).length === 1);
   await it.offline();
-  one.mail.uploads.add(id, [file('one.pdf')]);
+  addFiles(one.mail.uploads, id, [file('one.pdf')]);
   await until(async () => (await it.store(two)).files.length === 1);
   await two.mail.catchUp();
   it.kill(one);
@@ -537,14 +538,14 @@ test('a file that waits belongs to the tab it was added in: the other one brings
   const two = await it.open(), draft = plans()[0]!.id;
   await until(() => texts(two).length === 1);
   await it.offline();
-  one.mail.uploads.add(id, [file('one.pdf'), file('out.pdf')]);
+  addFiles(one.mail.uploads, id, [file('one.pdf'), file('out.pdf')]);
   await until(async () => (await it.store(two)).files.length === 2);
   // An older look at the store, from before the file went up.
   const then = await it.store(two);
   await two.mail.catchUp();
   expect(two.mail.uploads.of(draft).map((x) => x.name).sort()).toEqual(['one.pdf', 'out.pdf']);
   // Taken out here, it does not go up there either.
-  two.mail.uploads.cancel(two.mail.uploads.of(draft).find((x) => x.name === 'out.pdf')!.id);
+  cancelFile(two.mail.uploads, two.mail.uploads.of(draft).find((x) => x.name === 'out.pdf')!.id);
   await until(async () => (await it.store(two)).files.length === 1);
   await one.mail.catchUp();
   expect(one.mail.uploads.of(id).map((x) => x.name)).toEqual(['one.pdf']);
@@ -556,7 +557,7 @@ test('a file that waits belongs to the tab it was added in: the other one brings
   expect([two.mail.uploads.of(draft).length, it.asked(/\/files$/).length, plans()[0]!.files.map((x) => x.name)]).toEqual([0, 1, ['one.pdf']]);
   // Nor is one of its own taken up again.
   const late = it.hold(/\/files$/);
-  two.mail.uploads.add(draft, [file('own.pdf')]);
+  addFiles(two.mail.uploads, draft, [file('own.pdf')]);
   await until(() => late.held);
   const before = await it.store(two);
   expect(before.files).toHaveLength(1);

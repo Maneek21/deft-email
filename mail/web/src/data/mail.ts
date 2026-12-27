@@ -835,6 +835,8 @@ export class Mail {
   lay() {
     const presses: Press[] = [];
     for (const { what } of this.waiting) if (what.is === 'act') presses.push({ id: what.id, do: what.do, threads: what.threads }); else if (what.is === 'undo') presses.push({ id: what.id, undo: what.back });
+      // One for a later hour takes the thread along when it goes.
+      else if (what.is === 'send' && what.archive && !what.goAt) presses.push({ id: what.key, do: { do: 'move', to: 'archive' }, threads: [{ ...what.archive, seen: 0 }] });
     this.book.setPresses(presses);
   }
   /** `tried`: an earlier press for the same may have been done. */
@@ -930,9 +932,9 @@ export class Mail {
    * Sends a draft, now or later. Pressed offline, the server decides whether it may still go. What goes is what stands there in this moment, or nothing.
    * Resolves with the mail, with null when it did not go, and with nothing when another tab has seen to it.
    */
-  send(draft: string, how: { goAt?: number; sure?: boolean; people?: number } = {}): Promise<Outgoing | null | undefined> {
+  send(draft: string, how: { goAt?: number; sure?: boolean; people?: number; /** The answered thread leaves the inbox when it has gone, and here at once. */ archive?: boolean } = {}): Promise<Outgoing | null | undefined> {
     const now = this.drafts.all.get(draft), thread = now?.body.thread, row = thread ? this.book.base.get(thread) : undefined;
-    const one = this.wait_({ is: 'send', draft: this.drafts.all.now(draft), key: uuid(), goAt: how.goAt ?? null, sure: how.sure ?? false, seen: row?.version ?? null, ...(how.people ? { people: how.people } : {}), ...(now ? { saw: this.sees(now) } : {}) });
+    const one = this.wait_({ is: 'send', draft: this.drafts.all.now(draft), key: uuid(), goAt: how.goAt ?? null, sure: how.sure ?? false, seen: row?.version ?? null, ...(how.people ? { people: how.people } : {}), ...(how.archive && row ? { archive: { id: row.id, at: row.at } } : {}), ...(now ? { saw: this.sees(now) } : {}) });
     return new Promise((done) => { this.answers.set(one.n, (what) => done(typeof what === 'symbol' ? undefined : what as Outgoing | null)); });
   }
   /** A send that has no answer yet: the line is away, or a file still goes up. */

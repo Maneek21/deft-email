@@ -6,6 +6,7 @@ import { nameOutside } from '../../../shared/outside.ts';
 import { bareSubject } from '../../../shared/subject.ts';
 import type { Address, Attachment, Remind, Reply, Thread } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
+import { addFiles, cancelFile } from '../data/upload.ts';
 import type { Body, Writing as Draft } from '../data/versions.ts';
 import type { Upload } from '../data/uploads.ts';
 import { goTo } from '../lib/actions.ts';
@@ -147,14 +148,14 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   }, [shared]);
 
   // ── Files ──
-  const attach = (list: FileList | File[] | null) => { const all = [...list ?? []]; if (all.length) { mail.uploads.add(id, all); setStop(null); } };
+  const attach = (list: FileList | File[] | null) => { const all = [...list ?? []]; if (all.length) { addFiles(mail.uploads, id, all); setStop(null); } };
   const picture = (list: FileList | File[] | null) => {
-    const all = [...list ?? []], ids = mail.uploads.add(id, all, true);
+    const all = [...list ?? []], ids = addFiles(mail.uploads, id, all, true);
     rich.current.show(ids.flatMap((up_, i) => { const url = mail.uploads.urls.get(up_); return url ? [{ id: up_, name: all[i]!.name, url }] : []; }));
   };
   /** A long mail that is passed on whole (`ORIGINAL` at the server) holds all of its files, so it goes with the first of them that is taken out. */
   const without = (file: Attachment) => { const theirs = thread?.messages.find((x) => x.id === answers)?.files ?? one.start?.files ?? []; return files.filter((x) => x !== file && !(x.id === 'original' && theirs.some((y) => y.id === file.id))); };
-  const cancel = (up_: Upload) => { mail.uploads.cancel(up_.id); if (up_.inline) rich.current.takeOut(up_.id); };
+  const cancel = (up_: Upload) => { cancelFile(mail.uploads, up_.id); if (up_.inline) rich.current.takeOut(up_.id); };
   const take = (event: React.DragEvent) => {
     const items = [...event.dataTransfer.items].filter((item) => item.kind === 'file'), folders = items.filter((item) => item.webkitGetAsEntry?.()?.isDirectory);
     setDrop(false);
@@ -180,7 +181,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   const call = (reply: Reply, slash = false) => {
     // Who it goes to may still stand there as letters.
     takeIn(); setTyped(null);
-    rich.current.insert(ready(reply.html, mail.drafts.all.get(here.current)?.body.to ?? [], (picture) => mail.uploads.add(here.current, [picture], true)[0]!), slash);
+    rich.current.insert(ready(reply.html, mail.drafts.all.get(here.current)?.body.to ?? [], (picture) => addFiles(mail.uploads, here.current, [picture], true)[0]!), slash);
   };
   const saveReply = async () => {
     const { html: words, lost } = await kept(rich.current.taken(), async (file) => mail.uploads.bytes.get(await mail.draftPicture(here.current, file) ?? '') ?? null);

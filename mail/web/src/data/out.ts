@@ -6,6 +6,8 @@ import type { Out } from './routes.ts';
 import type { DeftLink, Note, Outgoing } from '../../../shared/types.ts';
 import { Trouble, type Ask } from './client.ts';
 import type { Mail } from './mail.ts';
+import { pressed } from './rows.ts';
+import { filesReady } from './upload.ts';
 import { named, same } from './versions.ts';
 import { ELSEWHERE, laneOf, makes, many, OPEN, pressOf, sends, type Lane, type Pressed, type Saw, type SendRequest, type Waiting } from './waiting.ts';
 
@@ -135,7 +137,7 @@ async function doIt(m: Mail, { n, what, server, offline, at }: Waiting): Promise
 }
 /** Gets a draft ready to leave, and writes down exactly what is asked of the server. Nothing goes when it is another mail by now than the one that was seen. */
 async function ready(m: Mail, n: number, what: Extract<Pressed, { is: 'send' }>, offline: boolean, at: number): Promise<SendRequest | Outgoing> {
-  await m.uploads.ready(what.draft);
+  await filesReady(m.uploads, what.draft);
   m.drafts.tidy(what.draft);
   await m.catchUp();
   const saved = await m.drafts.save(what.draft);
@@ -149,7 +151,7 @@ async function ready(m: Mail, n: number, what: Extract<Pressed, { is: 'send' }>,
   const other = what.saw ? differs(what.saw, m.sees(one), { ...one.names, ...Object.fromEntries(m.uploads.names) }) : null;
   if (other) throw new Trouble('changed', other === 'signature' ? 'Not sent. The signature of this mailbox was changed after you pressed Send.' : other === 'words' ? 'Not sent. This draft was changed after you pressed Send.' : `Not sent. ${other.file} is not in it any more.`, typeof other === 'object' ? 'Add it again, then send it.' : 'Look at it, then send it.', 409);
   if (one.unsaved) throw new Trouble('busy', '', null, 409);
-  const request: SendRequest = { draft: one.draft.id, in: { revision: one.draft.revision, key: what.key, ...(what.goAt ? { at: what.goAt } : {}), ...(offline || m.world.now() - at > OLD_PRESS ? { pressedAt: at } : {}), ...(what.seen !== null ? { seen: what.seen } : {}), ...(what.sure ? { sureItDidNotGo: true } : {}), ...(what.people ? { people: what.people } : {}), ...(typeof what.saw?.signature === 'string' ? { signature: what.saw.signature } : {}), zone: Intl.DateTimeFormat().resolvedOptions().timeZone } };
+  const request: SendRequest = { draft: one.draft.id, in: { revision: one.draft.revision, key: what.key, ...(what.goAt ? { at: what.goAt } : {}), ...(offline || m.world.now() - at > OLD_PRESS ? { pressedAt: at } : {}), ...(what.seen !== null ? { seen: what.seen } : {}), ...(what.sure ? { sureItDidNotGo: true } : {}), ...(what.people ? { people: what.people } : {}), ...(what.archive ? { archive: true } : {}), ...(typeof what.saw?.signature === 'string' ? { signature: what.saw.signature } : {}), zone: Intl.DateTimeFormat().resolvedOptions().timeZone } };
   await leaves(m, n, request);
   const now = m.waiting.find((x) => x.n === n)?.what;
   return (now?.is === 'send' ? now.request : undefined) ?? request;
@@ -184,7 +186,9 @@ function answered(m: Mail, { n, what }: Waiting, answer: unknown) {
     if (what.is === 'undo') m.befores.delete(what.id);
     if (what.is === 'act' && done.offer) { if (m.onOffer) m.onOffer(done.offer, what.id); else m.offered = [done.offer, what.id]; }
   } else if (what.is === 'send') {
-    const out = answer as Outgoing, now = m.took(out, asked.beat);
+    const out = answer as Outgoing, now = m.took(out, asked.beat), row = what.archive && out.archive && out.state === 'held' ? m.book.base.get(what.archive.id) : undefined;
+    // The press is over, and the server tells the row a moment later. Until then it stays where the press has put it.
+    if (row && row.version <= (what.seen ?? 0)) m.book.tell([pressed(row, { do: 'move', to: 'archive' }, what.archive!.at, m.book.labels)]);
     // Taken back or refused by the time the answer is here: the draft is there again, and stays.
     if (!((!now || now.state === 'refused') && m.drafts.isBack(out.draft, asked.drafts))) m.drafts.forget(what.draft);
     answer = now ?? ELSEWHERE;

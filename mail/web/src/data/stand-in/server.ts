@@ -21,7 +21,7 @@ import { esc, md, plain } from './text.ts';
 
 const faces = import.meta.glob<string>('./faces/*.webp', { eager: true, import: 'default' });
 type Mail = Message & { /** The version of the thread when it came. */ since: number };
-type Held = { id: string; mailbox: string; subject: string; group: Group; why: string | null; due: number | null; starred: boolean; labels: string[]; snoozedUntil: number | null; owner: string | null; draft: string | null; version: number; client: string; hidden: boolean; messages: Mail[]; /** Until when the person waits for an answer here. `back`: when they were told. */ waits?: { since: number; until: number; back: number | null; automatic: boolean } | null; /** What rules did here, as long as it stands. */ ruled?: Ruled | null };
+type Held = { id: string; mailbox: string; subject: string; group: Group; why: string | null; due: number | null; starred: boolean; labels: string[]; snoozedUntil: number | null; owner: string | null; draft: string | null; version: number; client: string; hidden: boolean; messages: Mail[]; /** Until when the person waits for an answer here. `back`: when they were told. */ waits?: { since: number; until: number; back: number | null; automatic: boolean } | null; /** What rules did here, as long as it stands. */ ruled?: Ruled | null; /** New mail in it skips the inbox. */ muted?: boolean };
 type No = { status: number; code: string; text: string; fix: string | null; people?: number; at?: number };
 class Refuse extends Error { readonly no: No; constructor(status: number, code: string, text: string, fix: string | null = null, people?: number, at?: number) { super(text); this.no = { status, code, text, fix, ...(people === undefined ? {} : { people }), ...(at === undefined ? {} : { at }) }; } }
 /** The same words as the real server, for what is not there and for what is somebody else's. */
@@ -97,6 +97,8 @@ export class StandIn {
   /** The draft of each mail, for the way back. */
   private sent = new Map<string, Draft>();
   private outgoing = new Map<string, Outgoing>();
+  /** Mails that take their thread out of the inbox: as much of it as was seen, by the version it had then. */
+  private leaves = new Map<string, number>();
   private notes: Note[] = [];
   private links: DeftLink[] = [];
   private labels: Omit<Label, 'unread'>[] = [];
@@ -113,7 +115,7 @@ export class StandIn {
   private access = new Map<string, Map<string, May>>();
   private agents: Out<'agents'>['agents'] = [];
   private did: Out<'agentLog'>['did'] = [];
-  private settings: z.infer<typeof MeSchema>['settings'] = { undoSeconds: 10, pictures: 'ask', theme: 'system', notify: 'needs' };
+  private settings: z.infer<typeof MeSchema>['settings'] = { undoSeconds: 10, pictures: 'ask', theme: 'system', notify: 'needs', archive: false };
   /** The browsers that are told of new mail, each with the sign-in it belongs to. A test puts others beside this one. */
   devices: (Omit<Out<'addDevice'>, 'here'> & { root: string })[] = [];
   private device({ root, ...one }: StandIn['devices'][number], session: string | null): Out<'addDevice'> { return { ...one, here: root === this.sessions.get(session!)?.root }; }
@@ -144,7 +146,7 @@ export class StandIn {
   private begin() {
     const { at } = this;
     this.made = 0;
-    this.threads.clear(); this.outgoing.clear(); this.drafts.clear(); this.done.clear(); this.undos.clear(); this.log = [];
+    this.threads.clear(); this.outgoing.clear(); this.leaves.clear(); this.drafts.clear(); this.done.clear(); this.undos.clear(); this.log = [];
     for (const seed of [...seeds(at), ...many(at, this.options.rows ?? 0)]) this.plant(seed);
     this.boxes = BOXES.map((one) => ({ ...one, signature: `<p>Ines Marlow<br>Saltmarsh Studio${one.id === 'accounts' ? ', Accounts' : ''}</p>`, sendAs: [{ name: 'Ines Marlow', email: one.email, from: 'provider' }] }));
     for (const one of this.boxes) this.health.set(one.id, { state: 'live', checkedAt: this.now() });
@@ -185,13 +187,26 @@ export class StandIn {
     // The latest writer last. A mail that only we wrote shows who it went to.
     const theirs = held.messages.some((one) => !one.mine), ours = ({ email }: Address) => email === person(ME).email || this.boxes.some((one) => one.email === email);
     for (const one of held.messages) for (const who of theirs || !ours(one.from) ? [one.from] : [one.from, ...one.to]) { writers.delete(who.email); writers.set(who.email, who); }
-    const sending = held.messages.find((one) => one.outgoing && one.outgoing.state !== 'accepted')?.outgoing?.state ?? null, back = held.waits?.back ?? null, asks = [...this.drafts.values()].findLast((one) => one.thread === held.id && one.askedToSend)?.askedToSend, places = [...new Set(held.messages.map((one) => one.place))];
+    const sending = held.messages.find((one) => one.outgoing && one.outgoing.state !== 'accepted')?.outgoing?.state ?? null, back = held.waits?.back ?? null, asks = [...this.drafts.values()].findLast((one) => one.thread === held.id && one.askedToSend)?.askedToSend, places = [...new Set(held.messages.map((one) => this.placeNow(held, one)))];
     return {
-      ...this.plainRow(held, last, writers, sending), places, ...(held.waits ? { waits: { since: held.waits.since, until: held.waits.until, back, automatic: held.waits.automatic } } : {}),
+      ...this.plainRow(held, last, writers, sending), places, ...(places.includes('snoozed') ? {} : { snoozedUntil: null }), ...(held.muted ? { muted: true as const } : {}), ...(held.waits ? { waits: { since: held.waits.since, until: held.waits.until, back, automatic: held.waits.automatic } } : {}),
       // What came back stands on top, whatever stood there before.
       ...(asks ? { asks } : {}),
       ...(back !== null || asks ? { group: 'needs' as const, why: null, due: null, places: places.includes('inbox') ? places : ['inbox' as const, ...places] } : {}),
     };
+  }
+  /** Where a mail stands: an answer that is on its way takes what was seen out of the inbox here already, and the provider hears of it when that has gone. */
+  private placeNow(held: Held, { place, since }: Mail): Place {
+    return (place === 'inbox' || place === 'snoozed') && [...this.leaves].some(([id, seen]) => { const out = this.outgoing.get(id); return out?.thread === held.id && since <= seen && ['held', 'queued', 'sending'].includes(out.state); }) ? 'archive' : place;
+  }
+  /** It has gone, so now they are archived. When some did not get it the person has the word first. */
+  private archived(held: Held, out: Outgoing): Outgoing {
+    const { archive: _, ...gone } = out, seen = this.leaves.get(out.id);
+    if (seen === undefined || !(out.state === 'accepted' || (out.state === 'partly' && out.closed))) return out;
+    this.leaves.delete(out.id);
+    for (const one of held.messages) if (one.since <= seen && (one.place === 'inbox' || one.place === 'snoozed')) one.place = 'archive';
+    held.snoozedUntil = null;
+    return gone;
   }
   private plainRow(held: Held, last: Mail, writers: Map<string, Address>, sending: ThreadRow['sending']): Omit<ThreadRow, 'places'> {
     // A mail that has not gone yet moves nothing in the list, as on the real server.
@@ -209,7 +224,7 @@ export class StandIn {
   private copyOf: string | null = null;
   draftList(): Draft[] { return [...this.drafts.values()]; }
   messageOf(out: string): Message | undefined { for (const held of [...this.fresh.values(), ...this.threads.values()]) { const one = held.messages.find((x) => x.outgoing?.id === out); if (one) return one; } return undefined; }
-  private whole(held: Held): Thread { return { ...this.row(held), ...(held.ruled ? { ruled: { rules: this.rulesHere(held.mailbox).map((one) => one.id).filter((id) => held.ruled!.rules.includes(id)), did: held.ruled.did } } : {}), messages: held.messages.map(({ since: _, ...one }) => one) }; }
+  private whole(held: Held): Thread { return { ...this.row(held), ...(held.ruled ? { ruled: { rules: this.rulesHere(held.mailbox).map((one) => one.id).filter((id) => held.ruled!.rules.includes(id)), did: held.ruled.did } } : {}), messages: held.messages.map((mail) => { const { since: _, ...one } = mail; return { ...one, place: this.placeNow(held, mail) }; }) }; }
   private standsIn(row: ThreadRow, where: string) {
     if (where === 'starred') return row.starred && !row.places.every((one) => one === 'bin' || one === 'spam');
     if (where === 'all') return !row.places.every((one) => one === 'bin' || one === 'spam');
@@ -226,7 +241,7 @@ export class StandIn {
     const one = this.boxes.find((x) => x.id === id);
     if (!one) throw notHere();
     let unread = 0;
-    for (const held of this.threads.values()) if (held.mailbox === id && !held.hidden && held.messages.some((m) => m.unread && m.place === 'inbox')) unread++;
+    for (const held of this.threads.values()) if (held.mailbox === id && !held.hidden && held.messages.some((m) => m.unread && this.placeNow(held, m) === 'inbox')) unread++;
     return { id, kind: id === 'accounts' ? 'imap' : 'fake', name: one.name, email: one.email, sendAs: one.sendAs, signature: one.signature, shared: one.shared, mine: !one.shared, health: this.health.get(id)!, can: { labels: !one.folders, searchAll: true }, unread, may: this.access.get(id)?.get(ME) ?? 'manage', cannotSend: this.cannotSend.get(id) ?? null, largest: this.largest, names: one.names ?? 'address', away: this.away_.get(id)?.on ? { from: this.away_.get(id)!.from, until: this.away_.get(id)!.until } : null };
   }
   private label(one: Omit<Label, 'unread'>): Label { return { ...one, unread: [...this.threads.values()].filter((held) => held.labels.includes(one.id) && held.messages.some((m) => m.unread)).length }; }
@@ -259,7 +274,7 @@ export class StandIn {
       case 'arriveOn': {
         const held = this.get(args[0] as string), theirs = held.messages.find((one) => !one.mine) ?? held.messages[0]!, html = md(args[1] as string);
         held.version++;
-        held.messages.push({ ...theirs, id: this.id(`${held.id}-r`), at: this.now(), place: 'inbox', unread: true, html, text: plain(html), files: [], quoted: null, invite: null, warning: null, since: held.version });
+        held.messages.push({ ...theirs, id: this.id(`${held.id}-r`), at: this.now(), place: held.muted ? 'archive' : 'inbox', unread: true, html, text: plain(html), files: [], quoted: null, invite: null, warning: null, since: held.version });
         // An automatic answer is none.
         if (held.waits && args[2] === 'automatic') held.waits.automatic = true; else held.waits = null;
         this.came_(held);
@@ -491,7 +506,7 @@ export class StandIn {
       this.outgoing.set(id, gone);
       this.tell({ is: 'outgoing', outgoing: gone });
       const held = out.thread ? this.threads.get(out.thread) : undefined, message = held?.messages.find((one) => one.outgoing?.id === id);
-      if (held && message) { message.outgoing = gone; held.version++; this.waitFor(held, gone); this.changed([held]); }
+      if (held && message) { this.outgoing.set(id, message.outgoing = this.archived(held, gone)); held.version++; this.waitFor(held, gone); this.changed([held]); }
     }
     for (const held of this.threads.values()) if (held.waits?.back === null && held.waits.until <= this.now()) { held.waits.back = this.now(); held.version++; this.changed([held]); }
   }
@@ -591,6 +606,10 @@ export class StandIn {
       this.undos.set(id, held.map(({ here }) => { const { version: _, ...back } = structuredClone(here); return { id: here.id, back }; }));
       for (const { here, seen } of held) {
         // Only the mail that was there when the person looked. Our own stays in Sent, but for the bin.
+        const folder_ = what.do === 'label' && this.labels.find((one) => one.id === what.label)?.kind === 'folder';
+        // What somebody does by hand counts, and an answer that is on its way takes nothing along any more.
+        if (['move', 'snooze', 'mute'].includes(what.do) || folder_) for (const id of this.leaves.keys()) if (this.outgoing.get(id)?.thread === here.id) this.leaves.delete(id);
+        if ((what.do === 'move' && what.to === 'inbox') || what.do === 'snooze' || (folder_ && !what.on)) here.muted = false;
         const put = (place: Place) => { for (const one of here.messages) if (one.since <= seen && (one.place !== 'sent' || place === 'bin')) one.place = place; };
         switch (what.do) {
           case 'move': put(what.to); here.snoozedUntil = null; break;
@@ -605,13 +624,14 @@ export class StandIn {
           }
           case 'group': here.group = what.group; here.why = what.group === 'rest' ? null : what.group === 'needs' ? 'You moved it here' : 'You are waiting for an answer'; break;
           case 'own': here.owner = what.person; break;
+          case 'mute': here.muted = what.on; if (what.on) { for (const one of here.messages) if (one.place === 'inbox' || one.place === 'snoozed') one.place = 'archive'; here.snoozedUntil = null; } break;
           case 'remind': { const mine = here.waits?.since ?? here.messages.findLast((one) => one.mine)?.at; if (what.at !== null && mine === undefined) throw new Refuse(409, 'not-waiting', 'There is no mail of yours in this thread that still waits for an answer.', 'Write one first.'); here.waits = what.at === null ? null : { since: mine!, until: what.at, back: null, automatic: false }; this.wake(what.at); break; }
         }
         // Whoever deals with what came back is done with it, and what is thrown away needs no answer.
-        if (here.waits && (what.do === 'move' ? what.to === 'bin' || what.to === 'spam' || (what.to === 'archive' && here.waits.back !== null) : what.do === 'label' && what.on && here.waits.back !== null && this.labels.find((one) => one.id === what.label)?.kind === 'folder')) here.waits = null;
+        if (here.waits && (what.do === 'mute' ? what.on && here.waits.back !== null : what.do === 'move' ? what.to === 'bin' || what.to === 'spam' || (what.to === 'archive' && here.waits.back !== null) : what.do === 'label' && what.on && here.waits.back !== null && this.labels.find((one) => one.id === what.label)?.kind === 'folder')) here.waits = null;
         if (here.waits?.back && what.do === 'snooze') { here.waits = { ...here.waits, until: what.until, back: null, automatic: false }; this.wake(what.until); }
         // Whoever puts it away is done with what an agent asks about the draft in it.
-        if (what.do === 'move' || what.do === 'snooze' ? !('to' in what) || what.to !== 'inbox' : what.do === 'group' ? what.group !== 'needs' : what.do === 'label' && what.on && this.labels.find((one) => one.id === what.label)?.kind === 'folder') for (const draft of this.drafts.values()) if (draft.thread === here.id && draft.askedToSend) { this.askedBefore.set(`${id} ${draft.id}`, draft.askedToSend); draft.askedToSend = null; this.tell({ is: 'draft', draft: { ...draft } }); }
+        if (what.do === 'mute' ? what.on : what.do === 'move' || what.do === 'snooze' ? !('to' in what) || what.to !== 'inbox' : what.do === 'group' ? what.group !== 'needs' : what.do === 'label' && what.on && this.labels.find((one) => one.id === what.label)?.kind === 'folder') for (const draft of this.drafts.values()) if (draft.thread === here.id && draft.askedToSend) { this.askedBefore.set(`${id} ${draft.id}`, draft.askedToSend); draft.askedToSend = null; this.tell({ is: 'draft', draft: { ...draft } }); }
         if (!['read', 'own', 'remind'].includes(what.do)) here.ruled = null;
         here.version++;
       }
@@ -634,7 +654,7 @@ export class StandIn {
       const begins = (text: string, value: string) => new RegExp(`(?<![\\p{L}\\p{N}])${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'iu').test(text), who = (all: Address[]) => all.map((one) => `${one.name} ${one.email}`).join(' '), day = (value: string) => new Date(`${value}T00:00`).getTime(), back = (value: string) => this.now() - Number.parseInt(value, 10) * 86_400_000 * ({ d: 1, w: 7, m: 30, y: 365 }[value.at(-1)!] ?? 1);
       const fits = (held: Held, one: Mail) => terms.every(({ not, key, value }) => {
         const label = this.labels.find((x) => x.name.toLowerCase() === value), is = key === 'from' ? begins(who([one.from]), value) || (value === 'me' && one.mine) : key === 'to' ? begins(who([...one.to, ...one.cc]), value) : key === 'subject' ? begins(held.subject, value) : key === 'has' ? one.files.length > 0
-          : key === 'is' ? (value === 'starred' ? held.starred : one.unread === (value === 'unread')) : key === 'in' || key === 'label' ? value === 'anywhere' || one.place === value || Boolean(label && held.labels.includes(label.id)) : key === 'before' ? one.at < day(value) : key === 'after' ? one.at >= day(value) : key === 'newer_than' ? one.at >= back(value) : key === 'older_than' ? one.at < back(value)
+          : key === 'is' ? (value === 'starred' ? held.starred : value === 'muted' ? Boolean(held.muted) : one.unread === (value === 'unread')) : key === 'in' || key === 'label' ? value === 'anywhere' || one.place === value || Boolean(label && held.labels.includes(label.id)) : key === 'before' ? one.at < day(value) : key === 'after' ? one.at >= day(value) : key === 'newer_than' ? one.at >= back(value) : key === 'older_than' ? one.at < back(value)
             : begins(`${held.subject} ${who([one.from, ...one.to])} ${one.text} ${one.files.map((x) => x.name).join(' ')}`, value);
         return is !== not;
       }) && ((one.place !== 'spam' && one.place !== 'bin') || terms.some((x) => x.key === 'in'));
@@ -690,7 +710,7 @@ export class StandIn {
     },
     dropDraft: ({ id }, given) => { const draft = this.drafts.get(id!); if (draft && (given?.seen === undefined || Number(given.seen) === draft.revision)) { this.drafts.delete(id!); this.noteDraft(draft, null); this.tell({ is: 'draft-gone', id: id! }); } return { ok: true }; },
     // A key that is known is answered before anybody looks at the draft.
-    send: ({ id }, { revision, key, at, pressedAt, seen, sureItDidNotGo, people, signature }) => {
+    send: ({ id }, { revision, key, at, pressedAt, seen, sureItDidNotGo, people, signature, archive }) => {
       const known = this.done.get(`send ${key}`) as Outgoing | undefined;
       if (known && this.takenBack.has(known.id)) throw new Refuse(409, 'taken-back', 'This was taken back, so it does not go out.', 'Look in Drafts.');
       return known ? this.outgoing.get(known.id) ?? known : this.once(`send ${key}`, () => {
@@ -708,7 +728,8 @@ export class StandIn {
       const newer = pressedAt !== undefined && held && seen !== undefined && held.messages.some((one) => one.since > seen && !one.mine), late = pressedAt !== undefined && this.now() - pressedAt > 3_600_000;
       const alone = !held;
       if (!held) { held = { id: this.id('thread'), mailbox: draft.mailbox, subject: draft.subject || '(no subject)', group: 'rest', why: null, due: null, starred: false, labels: [], snoozedUntil: null, owner: null, draft: null, version: 1, client: '', hidden: false, messages: [] }; }
-      const out = this.goOut('mail', alone ? null : held, draft.mailbox, draft.to.length ? draft.to : to, draft.subject, { people: to.map((one) => ({ email: one.email, is: 'waiting', text: null })), draft: draft.id, words: alone ? plain(draft.html) : null, ...(newer || late ? { state: 'on-hold', hold: late ? 'late' : 'newer-mail', text: late ? 'You pressed Send more than an hour ago.' : 'New mail came to this thread after you pressed Send.', fix: 'Look at it again, then send it.' } : at ? { state: 'scheduled', goesAt: at } : {}) });
+      const out = this.goOut('mail', alone ? null : held, draft.mailbox, draft.to.length ? draft.to : to, draft.subject, { people: to.map((one) => ({ email: one.email, is: 'waiting', text: null })), draft: draft.id, words: alone ? plain(draft.html) : null, ...(archive && !alone ? { archive: true as const } : {}), ...(newer || late ? { state: 'on-hold', hold: late ? 'late' : 'newer-mail', text: late ? 'You pressed Send more than an hour ago.' : 'New mail came to this thread after you pressed Send.', fix: 'Look at it again, then send it.' } : at ? { state: 'scheduled', goesAt: at } : {}) });
+      if (out.archive) this.leaves.set(out.id, seen ?? held.version);
       held.version++; held.draft = null;
       const signed = draft.signature && this.boxes.find((one) => one.id === draft.mailbox)?.signature, html = `${draft.html}${signed ? `<br>${signed}` : ''}`;
       held.messages.push({ id: this.id('mail'), thread: held.id, place: 'sent', unread: false, from: this.from(draft.mailbox, draft.from), to: draft.to, cc: draft.cc, bcc: draft.bcc, replyTo: [], at: this.now(), html, quoted: null, text: plain(html), files: draft.files, invite: null, pictures: 0, unsubscribe: null, warning: null, mine: true, draftedBy: draft.writtenBy, sentBy: { id: ME, name: person(ME).name }, outgoing: out, missing: null, copies: 1, since: held.version });
@@ -740,10 +761,13 @@ export class StandIn {
       const held = out.thread ? this.threads.get(out.thread) : undefined, message = held?.messages.find((one) => one.outgoing?.id === out.id);
       if (say === 'release' && (out.state !== 'on-hold' || out.hold === 'restored')) throw new Refuse(409, 'not-allowed', 'That does not fit how this mail stands now.', 'Look at it again.');
       if (say === 'it-went' || say === 'send-again') { this.outgoing.delete(out.id); this.tell({ is: 'outgoing-gone', id: out.id }); }
-      if (say === 'it-went') { const over: Outgoing = { ...out, state: out.state === 'partly' ? 'partly' : 'accepted', hold: null, text: null, fix: null, closed: true, settledAt: out.settledAt ?? this.now() }; if (held && message) { message.outgoing = over; held.version++; this.waitFor(held, over); this.changed([held]); } return { outgoing: over }; }
+      if (say === 'it-went') { const over: Outgoing = { ...out, state: out.state === 'partly' ? 'partly' : 'accepted', hold: null, text: null, fix: null, closed: true, settledAt: out.settledAt ?? this.now() }; if (held && message) { message.outgoing = this.archived(held, over); held.version++; this.waitFor(held, over); this.changed([held]); } return { outgoing: over }; }
       // Only those with a clear no, as a mail of its own.
       const no = out.people.filter((one) => one.is === 'refused'), next: Outgoing = { ...out, ...(say === 'send-again' ? { id: this.id('out'), people: no.map((one) => ({ ...one, is: 'waiting' as const, text: null })) } : {}), state: 'held', hold: null, text: null, fix: null, goesAt: this.now() + (say === 'send-again' ? 300 : 0) };
       this.outgoing.set(next.id, next);
+      // The wish goes with the mail that is still to go.
+      const seen = this.leaves.get(out.id);
+      if (seen !== undefined && next.id !== out.id) { this.leaves.delete(out.id); this.leaves.set(next.id, seen); }
       if (held && message) { message.outgoing = next; held.version++; this.changed([held]); }
       this.tell({ is: 'outgoing', outgoing: next });
       if (!this.clock) setTimeout(() => this.settleAll(), 320);
@@ -823,7 +847,7 @@ export class StandIn {
     },
 
     notes: ({ id }) => ({ notes: this.notes.filter((one) => one.thread === id) }),
-    addNote: ({ id }, { key, text, mentions, shared }, mine) => this.once(`note ${key}`, () => { const note: Note = { id: this.id('note'), thread: id!, who: mine, at: this.now(), text, mentions, own: !shared || !this.box(this.get(id!).mailbox).shared, key }, held = this.get(id!); this.notes.push(note); held.version++; this.tell({ is: 'note', note }); this.changed([held]); return note; }),
+    addNote: ({ id }, { key, text, mentions, shared }, mine) => this.once(`note ${key}`, () => { const note: Note = { id: this.id('note'), thread: id!, who: mine, at: this.now(), text, mentions, own: !shared || !this.box(this.get(id!).mailbox).shared, key }, held = this.get(id!); this.notes.push(note); held.version++; if (mentions.length) held.muted = false; this.tell({ is: 'note', note }); this.changed([held]); return note; }),
     access: ({ id }) => ({ people: [...this.access.get(id!) ?? new Map([[ME, 'manage' as const]])].map(([one, may]) => ({ id: one, name: person(one).name, email: person(one).email, picture: faces[`./faces/${one}.webp`] ?? null, may })).sort((a, b) => Number(b.id === ME) - Number(a.id === ME) || a.name.localeCompare(b.name)), list: this.listOf(id!), notes: this.notes.filter((one) => !one.own && this.threads.get(one.thread)?.mailbox === id).length }),
     setAccess: ({ id }, { people, from }) => {
       if (from !== this.listOf(id!)) throw new Refuse(409, 'list-changed', 'Somebody else has changed this list meanwhile, so nothing was saved.', 'Look at it as it is now, then make your change again.');
@@ -949,7 +973,7 @@ export class StandIn {
       if (!here) return [];
       const places = new Map(back.messages.map((m) => [m.id, m]));
       for (const m of here.messages) { const old = places.get(m.id); if (old) { m.place = old.place; m.unread = old.unread; } }
-      Object.assign(here, { group: back.group, why: back.why, starred: back.starred, labels: back.labels, snoozedUntil: back.snoozedUntil, owner: back.owner, waits: back.waits ?? null, ruled: back.ruled ?? null }); here.version++;
+      Object.assign(here, { group: back.group, why: back.why, starred: back.starred, labels: back.labels, snoozedUntil: back.snoozedUntil, owner: back.owner, waits: back.waits ?? null, ruled: back.ruled ?? null, muted: back.muted ?? false }); here.version++;
       return [here];
     });
     this.changed(held);
@@ -960,6 +984,8 @@ export class StandIn {
     const wish = this.sent.get(out.id)?.remind, since = out.settledAt ?? this.now(), day = new Date(since);
     if (!['accepted', 'partly'].includes(out.state)) return;
     if (held.waits?.back) held.waits = null;
+    // Whoever writes in it wants to hear what comes back.
+    if (out.kind === 'mail') held.muted = false;
     // Nobody waits for the person any more: it is somebody else's turn, or nobody's.
     if (held.group === 'needs' && out.kind === 'mail') Object.assign(held, plain(this.sent.get(out.id)?.html ?? '').includes('?') ? { group: 'waiting', why: `You asked ${(out.to[0]?.name || out.to[0]?.email || 'somebody').split(' ')[0]} a question`, due: null } : { group: 'rest', why: null, due: null });
     if (wish) { held.waits = { since, until: 'at' in wish ? wish.at : new Date(day.getFullYear(), day.getMonth(), day.getDate() + wish.days, 8).getTime(), back: null, automatic: false }; this.wake(held.waits.until); }
@@ -974,7 +1000,7 @@ export class StandIn {
   private toDraft(out: Outgoing, mayHaveGone: string | null): Draft | null {
     this.takenBack.add(out.id);
     const held = out.thread ? this.threads.get(this.joined.get(out.thread) ?? out.thread) : undefined, message = held?.messages.find((one) => one.outgoing?.id === out.id), before = this.sent.get(out.id);
-    this.outgoing.delete(out.id); this.fresh.delete(out.id);
+    this.outgoing.delete(out.id); this.fresh.delete(out.id); this.leaves.delete(out.id);
     this.tell({ is: 'outgoing-gone', id: out.id });
     if (out.kind !== 'mail') {
       // Nothing to write on: only the answer to the invitation is open again.
