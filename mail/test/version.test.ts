@@ -32,13 +32,15 @@ test('the guide names this version at each place where somebody gets one', () =>
   expect(part('## Update'), 'the update').toContain(`git fetch origin tag mail-v${NOW} &&\n   git checkout mail-v${NOW} &&\n   docker compose up`);
 });
 test('the lines that keep a backup before an update wait for a new one, and say so when none comes', () => {
-  const lines = /exec -e NOW=\$NOW email sh -c '([^\n]*)'\n/.exec(guide)![1]!, folder = mkdtempSync(join(tmpdir(), 'email-guide-')), name = (at: number) => `email-${new Date(at).toISOString().replace(/[:.]/g, '-')}.backup`;
-  // The same lines, in a folder of ours, and not so patient.
-  const run = (between = '') => execFileSync('sh', ['-c', lines.replace('cd /backups', `cd '${folder}'`).replace('seq 150', 'seq 3').replace('sleep 2', `${between || ':'}; sleep 0.1`)], { encoding: 'utf8', env: { ...process.env, NOW: `email-${new Date().toISOString().slice(0, 19).replaceAll(':', '-')}` } }).trim(), old = name(Date.now() - 60_000), fresh = name(Date.now() + 5000);
+  const lines = /exec -e NOW="\$NOW" -e OLD="\$OLD" email sh -c '([^\n]*)'\n/.exec(guide)![1]!, folder = mkdtempSync(join(tmpdir(), 'email-guide-')), name = (at: number) => `email-${new Date(at).toISOString().replace(/[:.]/g, '-')}.backup`;
+  // The same lines, in a folder of ours, and not so patient. `OLD` is what lay there before.
+  const run = (between = '') => execFileSync('sh', ['-c', lines.replace('cd /backups', `cd '${folder}'`).replace('seq 150', 'seq 3').replace('sleep 2', `${between || ':'}; sleep 0.1`)], { encoding: 'utf8', env: { ...process.env, OLD: readdirSync(folder).join('\n'), NOW: `email-${new Date().toISOString().slice(0, 19).replaceAll(':', '-')}` } }).trim(), old = name(Date.now() - 60_000), fresh = name(Date.now() + 5000);
   try {
     mkdirSync(join(folder, 'files')); writeFileSync(join(folder, 'files', 'a'), 'A file'); writeFileSync(join(folder, old), 'old');
     // Put there by hand under a name of its own. It says nothing about when it was made.
     writeFileSync(join(folder, 'email-saved.backup'), 'by hand'); writeFileSync(join(folder, 'email-20260101T120000Z.backup'), 'by hand'); writeFileSync(join(folder, 'email-keep-01-01T12-00-00-000Z.backup'), 'by hand');
+    // The clock of this computer was put back since this one was made.
+    writeFileSync(join(folder, name(Date.now() + 600_000)), 'of a clock that went ahead');
     expect([run(), readdirSync(folder).filter((one) => one.startsWith('before-'))]).toEqual(['No new backup was put aside. Do not update yet.', []]);
     const said = run(`echo new > ${fresh}`);
     expect(said.endsWith(`/${fresh}`)).toBe(true);
