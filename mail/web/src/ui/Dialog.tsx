@@ -22,7 +22,8 @@ export function Dialog({ title, onClose, children, width = 440, hideTitle, first
   const box = useRef<HTMLDivElement>(null), id = useId();
   useFocusInside(box, onClose, first);
   return createPortal(
-    <div className="scrim" onPointerDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    // The same press would take the keyboard out of what has opened with it.
+    <div className="scrim" onPointerDown={(event) => { if (event.target === event.currentTarget) onClose(); }} onMouseDown={(event) => { if (event.target === event.currentTarget) event.preventDefault(); }}>
       <div ref={box} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1} className={`dialog ${className}`} style={{ '--width': `${width / 16}rem` } as CSSProperties}>
         <div className={hideTitle ? 'sr-only' : 'dialog-head'}><h2 id={id}>{title}</h2>{!hideTitle && <IconButton icon={X} label="Close" onClick={onClose} />}</div>
         {children}

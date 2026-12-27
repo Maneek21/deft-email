@@ -7,39 +7,40 @@
 import { useLayoutEffect, useRef } from 'react';
 import { putAway } from '../write/index.tsx';
 import type { Command } from './commands.ts';
-import { closeOverlay, get, isPhone, mail, PHONE, set, subscribe, type State } from './store.ts';
+import { asks, closeOverlay, get, isPhone, mail, PHONE, set, subscribe, type State } from './store.ts';
 
 /** The settings, or a mailbox that is being connected. What was opened out of the settings goes back to them. Without any mailbox there is nothing under it. */
-export const leaveSetup = () => set(({ setup }) => ({ setup: (typeof setup === 'object' ? setup?.from : setup === 'connect' && mail.me?.mailboxes.length ? 'settings' : null) ?? null }));
+export const leaveSetup = (): unknown => asks(get().typed, leaveSetup) || set(({ setup }) => ({ setup: (typeof setup === 'object' ? setup?.from : setup === 'connect' && mail.me?.mailboxes.length ? 'settings' : null) ?? null }));
 /** The editor puts itself away when it is there: it takes in what stands in its fields. */
 export const editor: { close: (() => void) | null; /** What can be done with what is written. Ctrl K shows it first. */ commands: (() => Command[]) | null; /** Puts plain words where the cursor stood last. */ put: ((text: string) => void) | null } = { close: null, commands: null, put: null };
 /** On a phone: back to the list, whatever stands under the thread. */
-export const leaveThread = () => { mail.current = null; set({ opened: false, writing: null, asking: null }); };
+export const leaveThread = (): unknown => asks(get().wish, leaveThread) || (mail.current = null, set({ opened: false, writing: null, asking: null }));
+const leaveDefty = (): unknown => asks(get().wish, leaveDefty) || set({ asking: null });
 /** From the bottom to the top. The windows come over all of them. */
-const LAYERS: { on: (s: State) => boolean; away: () => void }[] = [
+const LAYERS: { on: (s: State) => boolean; away: () => unknown }[] = [
   { on: (s) => s.search !== null, away: () => set({ search: null }) },
   { on: (s) => s.selected.size > 0, away: () => set({ selected: new Set() }) },
   // Beside the list a thread covers nothing.
   { on: (s) => isPhone() && s.opened && !s.alone, away: leaveThread },
-  { on: (s) => s.asking !== null, away: () => set({ asking: null }) },
+  { on: (s) => s.asking !== null, away: leaveDefty },
   { on: (s) => s.writing !== null, away: () => (editor.close ?? putAway)() },
   { on: (s) => s.setup !== null, away: leaveSetup },
   // A window that was asked for and is not there yet.
   { on: (s) => s.overlay !== null && !windows.length, away: closeOverlay },
 ];
 /** Menus and dialogs, as they were opened. */
-const windows: (() => void)[] = [];
-const open = () => { const s = get(); return [...LAYERS.filter((one) => one.on(s)).map((one) => one.away), ...windows]; };
-/** It counts as closed from this moment, however long the page takes to draw that. */
-const close = (one: () => void) => { drop(one); one(); };
-const drop = (one: () => void) => { const i = windows.indexOf(one); if (i >= 0) windows.splice(i, 1); };
+const windows: (() => unknown)[] = [];
+const open = () => LAYERS.flatMap(({ on, away }) => (on(get()) ? [away] : [])).concat(windows);
+/** It counts as closed from this moment, however long the page takes to draw that. One that asks first has its place again. */
+const close = (one: () => unknown) => { const was = drop(one); if (one() && was) windows.push(one); };
+const drop = (one: () => unknown) => windows.includes(one) && windows.splice(windows.indexOf(one), 1);
 /** Closes what is on top. False when there is only the list. */
 export function closeTop(): boolean { const top = open().at(-1); if (top) close(top); return top !== undefined; }
 /** What the open ones look like on the page, the last one on top. The keyboard stays inside of that. */
 export const boxes: HTMLElement[] = [];
 export const windowOpen = () => windows.length > 0;
 /** A menu or a dialog: it is on top from the moment it is there until it is gone. */
-export function useWindow(close: () => void): void {
+export function useWindow(close: () => unknown): void {
   const now = useRef(close);
   now.current = close;
   useLayoutEffect(() => {

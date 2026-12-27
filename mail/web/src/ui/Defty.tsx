@@ -14,7 +14,7 @@ import { allow, askPlaces, brought, WHY } from '../deft/allow.ts';
 import { usePlaces } from '../deft/look.ts';
 import { editor, windowOpen } from '../lib/back.ts';
 import { isTyping } from '../lib/commands.ts';
-import { get, isPhone, mail, maySend, set, toast, useApp, useMail } from '../lib/store.ts';
+import { asks, get, isPhone, mail, maySend, set, toast, useApp, useMail } from '../lib/store.ts';
 import { firstName, many } from '../lib/text.ts';
 import { whenIn } from '../lib/time.ts';
 import { answeredOf, filed } from '../write/answer.ts';
@@ -119,7 +119,10 @@ export function Defty({ id }: { id: string }) {
     if (opens && !more.length) set({ asking: null }); else setNow({ is: 'says', ...asked, text: said, notes: more, below });
   };
   const stop = () => { running.current?.abort(); setNow(null); };
-  const close = () => { set({ asking: null }); document.querySelector<HTMLElement>(get().writing ? '[data-editor]' : '[data-thread-scroll]')?.focus(); };
+  // What was asked and answered has done its work.
+  const typed = words !== '' && !(now?.is === 'says' && now.words === words);
+  useEffect(() => { if (!typed) return; set({ wish: true }); return () => set({ wish: false }); }, [typed]);
+  const close = () => { if (asks(typed, close)) return; set({ asking: null }); document.querySelector<HTMLElement>(get().writing ? '[data-editor]' : '[data-thread-scroll]')?.focus(); };
   const copy = async (what: string) => { try { await navigator.clipboard.writeText(what); setCopied(true); } catch { getSelection()?.selectAllChildren(box.current!.querySelector('.defty-text')!); toast('It is marked. Copy it with your keyboard.'); } };
   const put = (what: string) => {
     const there = mail.drafts.ofThread(id), { writing } = get();

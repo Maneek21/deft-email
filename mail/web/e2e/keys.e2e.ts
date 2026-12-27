@@ -86,7 +86,8 @@ test('help and the commands open over everything, and what was there is there ag
   await expect(page.getByRole('combobox', { name: 'Search commands and mail' })).toBeFocused();
   await press(page, 'Escape');
   await expect(card.getByRole('textbox', { name: 'Title' })).toHaveValue('Ask Ravi for the drawings');
-  await press(page, 'Escape');
+  // The title was typed, so this one asks.
+  for (const key of ['Escape', 'Tab', 'Enter']) await press(page, key);
   await expect(card).toHaveCount(0);
   // In the settings and while a mailbox is connected too, and Escape leaves both, one after the other.
   await openSettings(page);

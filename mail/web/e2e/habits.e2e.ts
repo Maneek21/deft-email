@@ -131,9 +131,13 @@ test('a refusal says why, and what was typed stays', async ({ page }) => {
   // What was typed is not gone with one key.
   await page.keyboard.press('Enter'); await page.getByRole('textbox', { name: 'Text' }).click(); await page.keyboard.type('More. ');
   await page.keyboard.press('Escape');
-  await expect(page.locator('.kept-form').getByRole('button', { name: 'Cancel' })).toBeFocused();
-  await expect(page.getByRole('textbox', { name: 'Text' })).toContainText('More.');
+  const asks = page.getByRole('dialog', { name: 'Throw it away?' });
+  await expect(asks.getByRole('button', { name: 'Keep it' })).toBeFocused();
   await page.keyboard.press('Enter');
+  await expect(page.getByRole('textbox', { name: 'Text' })).toContainText('More.');
+  await expect(page.getByRole('textbox', { name: 'Text' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await asks.getByRole('button', { name: 'Throw it away' }).click();
   await expect(page.locator('.kept-form')).toHaveCount(0);
 });
 test('changing one more reply takes nothing from the one that is changed already', async ({ page }) => {

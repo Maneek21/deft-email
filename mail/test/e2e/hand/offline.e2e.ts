@@ -147,7 +147,7 @@ const BUSY: Record<string, { go: (page: Page) => Promise<void>; over: (page: Pag
   },
   'a saved reply is being written in the settings': {
     go: async (page) => { await settings(page); await page.getByRole('button', { name: 'New saved reply' }).click(); await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Opening hours'); await page.getByRole('textbox', { name: 'Text' }).click(); await page.keyboard.type('We are open from nine'); },
-    over: async (page) => { await page.getByRole('button', { name: 'Cancel' }).click(); await page.getByRole('button', { name: /^(Close the settings|Back to your mail)$/ }).click(); },
+    over: async (page) => { await page.getByRole('button', { name: 'Cancel' }).click(); await page.getByRole('button', { name: 'Throw it away' }).click(); await page.getByRole('button', { name: /^(Close the settings|Back to your mail)$/ }).click(); },
   },
   'a saved reply was deleted, and only the message brings it back': {
     go: async (page) => { await settings(page); await page.getByRole('button', { name: 'Delete Thank you' }).click(); await expect(page.locator('.toast')).toContainText('is deleted'); await page.getByRole('button', { name: /^(Close the settings|Back to your mail)$/ }).click(); },

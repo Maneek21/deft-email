@@ -55,6 +55,7 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 - **`mail.unsure`** holds what was meant for Deft and of which nobody knows whether it was made. It goes out no more by itself: `mail.tryAgainFor(one)` or `mail.settled(one)`. Where `open.anew` stands, trying again never helps: the person looks in Deft, and the card that went along with the press opens again with another key. A task, a page or an event that Deft has refused stands there too (`open.no`), with why and with its card, until the person opens it again or leaves it.
 - **A mailbox that was taken away** leaves with its threads, notes, links and panels (`mail.disconnected`, `mail.onGone`), and an answer that was on its way does not bring it back.
 - The screen reads with `useMail(select)` and `useApp(select)`. A selector must give the same thing back while nothing it reads has changed: pick a value, do not build an object.
+- **What was typed in a form** goes only after one question, the same everywhere: a form closes through `useLeave(changed, go)` in `setup/unsaved.ts`, and whatever leads away from the settings or from the panel of Defty looks with `asks` in `lib/store.ts` first. While a form is saved its `fields` rest (`useSaving`), and it closes with `closeWindow`, which takes no other window away.
 - `mail.act(ids, what)` for threads, `mail.later({ name, at, in }, thread)` for the rest that may wait, `mail.call(name, …)` for questions.
 
 ## A message on the screen
