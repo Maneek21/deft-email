@@ -1,7 +1,7 @@
 /** What somebody expects who comes from another mail program and opens this one for the first time. */
 import { expect, type Page } from '@playwright/test';
 import { command, editor, goTo, openSettings } from './hand.ts';
-import { isPhone, open, openRow, put, row, settled, test, turn } from './page.ts';
+import { isPhone, open, openRow, put, row, settled, standInOnly, test, turn } from './page.ts';
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
 const wider = async (page: Page) => { await page.setViewportSize({ width: 1440, height: 900 }); await button(page, 'Wide menu').click(); };
@@ -230,6 +230,80 @@ test('what was typed for a reply that has not begun is offered again, also when 
   await expect(editor(page)).toHaveText('Soon, else e', { timeout: 6000 });
   await expect(toasts).not.toContainText('archived');
 });
+test('what was typed for a reply that has not begun waits at its mail, also when the message about it is gone, and takes nothing else away', async ({ page }) => {
+  test.skip(isPhone(page));
+  await open(page);
+  const toasts = page.locator('.toasts'), rows = page.locator('.row[data-row] [data-main]');
+  await put(page, { slow: 1500 });
+  await page.keyboard.press('j'); await page.keyboard.press('r'); await page.keyboard.type('Yes');
+  await rows.nth(3).click();
+  await expect(toasts).toContainText('“Yes” is in no reply yet.');
+  await put(page, { slow: 0 });
+  await openSettings(page);
+  const box = page.locator('.set-box').first(), name = box.getByLabel(/^Name in the menu/);
+  await box.getByRole('button').first().click();
+  const before = await name.inputValue();
+  await name.fill('Ines, at work');
+  await button(page, 'Write it').click();
+  await expect(toasts).toContainText('Save what you changed here first.');
+  await expect(name).toHaveValue('Ines, at work');
+  await name.fill(before);
+  await goTo(page, 'Inbox');
+  await rows.first().click();
+  await expect(toasts).not.toContainText('Yes');
+  await button(page, 'Go on with “Yes”').click();
+  await expect(editor(page)).toHaveText('Yes');
+  await page.keyboard.press('Escape');
+  await expect(button(page, 'Go on with your reply')).toBeVisible();
+  await expect(button(page, 'Go on with “Yes”')).toHaveCount(0);
+});
+test('words that wait for a reply go on waiting without a line, and nobody leaves the page over them without a question', async ({ page }) => {
+  test.skip(isPhone(page));
+  await open(page);
+  const toasts = page.locator('.toasts'), composer = page.locator('.composer');
+  // Whether the browser would ask before the page goes.
+  const asks = () => page.evaluate(() => { const leave = new Event('beforeunload', { cancelable: true }); dispatchEvent(leave); return leave.defaultPrevented; });
+  await put(page, { slow: 1500 });
+  await turn(page, 'mailFrom', 'more', 'lena', 'One more thing');
+  await row(page, 'more').locator('[data-main]').click(); await page.keyboard.press('r');
+  expect(await asks()).toBe(false);
+  await page.keyboard.type('Yes');
+  expect(await asks()).toBe(true);
+  await turn(page, 'offline', true);
+  await row(page, 'ravi').locator('[data-main]').click();
+  await expect(toasts).toContainText('“Yes” is in no reply yet.');
+  expect(await asks()).toBe(true);
+  await button(page, 'Write it').click();
+  await expect(toasts).toContainText('What you type waits for it.');
+  await page.keyboard.type(', we can');
+  await expect(composer).toHaveCount(0);
+  await expect(toasts).not.toContainText('archived');
+  await put(page, { slow: 0 });
+  await turn(page, 'offline', false);
+  await expect(editor(page)).toHaveText('Yes, we can', { timeout: 10_000 });
+  // Tab goes to a button, and what is pressed there is a press.
+  await page.keyboard.press('Escape');
+  await put(page, { slow: 1500 });
+  await turn(page, 'mailFrom', 'late', 'lena', 'And another');
+  await row(page, 'late').locator('[data-main]').click(); await page.keyboard.press('r'); await page.keyboard.type('No');
+  await page.keyboard.press('Tab');
+  await expect(toasts).toContainText('“No” is in no reply yet.');
+});
+test('a mail is not forwarded without its text, and the reply that waits there does not open in place of that', async ({ page }) => {
+  test.skip(isPhone(page));
+  await open(page);
+  standInOnly(page, 'a draft of a thread that was never here');
+  await turn(page, 'draftBy', 'arch4', 'Defty', 'This is what I would say.');
+  await goTo(page, 'Drafts');
+  await expect(page.locator('.row', { hasText: 'This is what I would say.' })).toBeVisible();
+  await put(page, { slow: 7000 });
+  await page.evaluate(() => { location.hash = '#/t/arch4'; });
+  await expect(page.locator('.thread-wait')).toBeVisible();
+  await page.keyboard.press('f');
+  await expect(page.locator('.toasts')).toContainText('The text of this thread is not here yet.', { timeout: 6000 });
+  await button(page, 'Open your draft').click();
+  await expect(editor(page)).toContainText('This is what I would say.', { timeout: 10_000 });
+});
 test('a reply that waits for the text takes no keyboard out of another field, and offers what was typed', async ({ page }) => {
   test.skip(isPhone(page));
   await page.setViewportSize({ width: 1920, height: 1080 });
@@ -279,6 +353,9 @@ test('whoever may only read is told so when something is chosen, and is offered 
   await row(page, 'ravi').locator('[data-main]').click({ modifiers: ['Control'] });
   await expect(page.locator('.chosen-bar')).toContainText('You can only read this mail.');
   await expect(page.locator('.chosen-bar').getByRole('button')).toHaveCount(1);
+  await row(page, 'lead').locator('[data-main]').click({ modifiers: ['Control'] });
+  await expect(page.getByText('2 threads chosen')).toBeVisible();
+  await expect(page.locator('main .hints')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await command(page, 'filters');
   await expect(page.locator('.palette-row')).toHaveText('Search all mail for “filters”');

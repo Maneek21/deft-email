@@ -31,8 +31,9 @@ const DraftRow = part(() => import('./Seldom.tsx'), (it) => it.DraftRow), OutRow
 export const ChosenBar = part(() => import('./Seldom.tsx'), (it) => it.ChosenBar, { wait: <div className="list-top chosen-bar" /> });
 
 /** How rows follow a finger and close up. It comes right after the first list. */
-let motion: typeof import('./motion.ts') | null = null;
-const bringMotion = () => void fetched(() => import('./motion.ts')).then((it) => { motion = it; }, () => {});
+let motion: typeof import('./motion.ts') | null = null, finger: PointerEvent | null = null;
+const bringMotion = () => fetched(() => import('./motion.ts')).then((it) => { motion = it; }, () => {});
+for (const one of ['pointerup', 'pointercancel']) addEventListener(one, () => { finger = null; }, true);
 /** How high a row is, with letters as they come. */
 const SIZE = { desk: { big: 72, small: 54, head: 38, none: 40 }, phone: { big: 84, small: 64, head: 46, none: 48 } };
 const isBig = (row: ThreadRow, flat: boolean) => !flat && row.group !== 'rest';
@@ -53,7 +54,7 @@ const Row = memo(function Row({ row, found, marks, top, height, current, chosen,
   const later = () => set({ overlay: { kind: waits ? 'remind' : 'snooze', ids: [id] } });
   /** The finger did more than press. */
   const moved = useRef(false);
-  const down = (event: React.PointerEvent<HTMLElement>) => { if (!event.isPrimary) return; moved.current = false; if (!motion) bringMotion(); motion?.follow(event.nativeEvent, event.currentTarget, moved, { right: () => archive([id]), left: later, long: () => choose(id) }); };
+  const down = (event: React.PointerEvent<HTMLElement>) => { if (!event.isPrimary) return; moved.current = false; const press = finger = event.nativeEvent, el = event.currentTarget, go = () => { if (finger === press) motion?.follow(press, el, moved, { right: () => archive([id]), left: later, long: () => choose(id) }); }; if (motion) go(); else void bringMotion().then(go); };
   const press = (event: React.MouseEvent) => {
     if (moved.current) return;
     if (event.shiftKey) return toggleSelect(id, true);
@@ -117,7 +118,7 @@ export function Rows({ items, flat, marks }: { items: Item[]; flat: boolean; mar
   const waits = useApp((s) => s.where === 'waiting' && s.search === null);
   const filling = useMail((m) => fills(m, box)), drafted = useMail((m) => m.drafts.all.size ? m.drafts.list().map((one) => one.body.thread ?? '').join(' ') : '');
   const up = useMail((m) => m.line.up);
-  useEffect(() => { if (!motion) bringMotion(); }, [up]);
+  useEffect(() => { if (!motion) void bringMotion(); }, [up]);
   const k = useSyncExternalStore(onLetters, letters), size = useMemo(() => { const { big, small, head, none } = phone ? SIZE.phone : SIZE.desk; return { big: big * k, small: small * k, head: head * k, none: none * k }; }, [phone, k]);
   const { tops, heights, total, index } = useMemo(() => {
     const tops_ = new Float64Array(items.length), heights_ = new Float64Array(items.length), index_ = new Map<string, number>();
