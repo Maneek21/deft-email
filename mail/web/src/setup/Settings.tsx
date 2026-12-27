@@ -12,6 +12,7 @@ import { ask } from '../lib/deeds.ts';
 import { allowed, askToNotify, canNotify } from '../lib/notify.ts';
 import { leaveSetup } from '../lib/back.ts';
 import { framed, mail, set, toast, useMail } from '../lib/store.ts';
+import { why } from '../lib/why.ts';
 import { whenIn } from '../lib/time.ts';
 import { IconButton, usePhone } from '../ui/bits.tsx';
 import { Agents } from '../agents/index.tsx';
@@ -118,7 +119,7 @@ function Addresses({ box }: { box: Mailbox }) {
     event.preventDefault();
     if (!isAddress(email.trim())) { setWrong('That does not look like an email address.'); field.current!.focus(); return; }
     try { mail.connected(await mail.call('addSendAs', { at: { id: box.id }, in: { address: { name: name.trim(), email: email.trim() } } })); flushSync(close); more.current?.focus(); }
-    catch (error) { if (!(error instanceof Trouble)) throw error; setWrong(`${error.text} ${error.fix ?? ''}`.trim()); }
+    catch (error) { setWrong(why(error)); }
   };
   const drop = async (address: string) => { const now = await ask(mail.call('dropSendAs', { at: { id: box.id, email: address } })); if (now) { mail.connected(now); more.current?.focus(); } };
   return <div role="group" aria-label="Addresses you send from"><p className="set-label">Addresses you send from</p>

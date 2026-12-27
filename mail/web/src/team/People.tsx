@@ -81,7 +81,7 @@ function People({ box, count, onClose }: { box: Mailbox; /** How many there are,
   return <Dialog title={`Who uses ${box.name}`} onClose={onClose} width={560} className="team">
     <div className="card-form team-body">
       <p className="team-first" ref={top} tabIndex={-1}><span className="address">{box.email}</span></p>
-      {problem && <div className="notice" data-tone="blocked" role="alert"><p><strong>{problem.text}</strong> {problem.fix}</p></div>}
+      {problem && <div className="notice" data-tone="blocked" role="alert"><p><strong>{problem.text}</strong> {whatToDo(problem.fix)}</p></div>}
       {!now ? !problem && <div role="status"><span className="sr-only">Asking who sees it</span><ul className="team-list" aria-hidden="true">{Array.from({ length: count ?? 2 }, (_, i) => <li key={i}><span className="skeleton face-wait" /><span className="team-name"><span className="skeleton" style={{ width: '38%' }} /><span className="skeleton" style={{ width: '56%' }} /></span></li>)}</ul></div> : <>
         <ul className="team-list" aria-label="People">{now.people.map((one, i) => <li key={one.id}>
           <Avatar who={one} size={32} /><span className="team-name"><strong className="ellipsis">{one.name}{one.id === me ? ' (you)' : ''}</strong><span className="quiet ellipsis">{one.email}</span></span>

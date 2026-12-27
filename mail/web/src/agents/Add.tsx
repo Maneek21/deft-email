@@ -2,9 +2,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Check, Copy, ExternalLink } from 'lucide-react';
 import type { Mailbox } from '../../../shared/types.ts';
-import { Trouble } from '../data/client.ts';
 import type { Out } from '../data/routes.ts';
 import { mail, toast } from '../lib/store.ts';
+import { why } from '../lib/why.ts';
 import { Choice } from '../setup/Choice.tsx';
 import { useUnsaved } from '../setup/unsaved.ts';
 import { Dialog } from '../ui/Dialog.tsx';
@@ -28,7 +28,7 @@ export function Add({ boxes, onMade, onClose }: { boxes: Mailbox[]; onMade: (age
       // They left while it was made. Nobody has seen this key, and nobody ever will, so it ends.
       await mail.call('dropAgent', { at: { id: one.agent.id } });
       toast(`The key for ${one.agent.name} was not kept.`, { fix: 'You left before it was shown. Make it once more.' });
-    } catch (error) { if (!(error instanceof Trouble)) throw error; setWrong(`${error.text} ${error.fix ?? ''}`.trim()); } finally { setBusy(false); }
+    } catch (error) { setWrong(why(error)); } finally { setBusy(false); }
   };
   // While the key is made the window stays, because it is shown only once. Drawn anew it is on top again, see below.
   const close = () => { if (busy) setAsked(asked + 1); else onClose(); };

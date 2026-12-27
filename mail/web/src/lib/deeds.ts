@@ -4,6 +4,7 @@ import { Trouble } from '../data/client.ts';
 import { change, markRead, placeIn, stillHere, targets, visible } from './actions.ts';
 import { GROUPS } from './lists.ts';
 import { get, mail, maySort, toast } from './store.ts';
+import { whatToDo } from './why.ts';
 import { whenIn } from './time.ts';
 
 /** Whether there is a thread after the open one in the list, or before it. */
@@ -29,7 +30,7 @@ export function toggleLabel(ids: string[], label: string, on: boolean) {
 }
 /** Waits for an answer. What goes wrong is said, and gives nothing. */
 export async function ask<T>(what: Promise<T>): Promise<T | null> {
-  try { return await what; } catch (error) { if (error instanceof Trouble) toast(error.text, { fix: error.fix }); else throw error; return null; }
+  try { return await what; } catch (error) { if (error instanceof Trouble) toast(error.text, { fix: whatToDo(error.fix) }); else throw error; return null; }
 }
 export function block(row: ThreadRow, email: string) {
   const turn = (on: boolean) => mail.later({ name: 'block', at: { id: row.mailbox }, in: { email, on } });

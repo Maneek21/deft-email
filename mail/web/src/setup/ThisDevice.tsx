@@ -61,7 +61,7 @@ function WhileClosed() {
     {offered ? <Choice legend="Tell me also while Email is closed" value={on ? 'on' : 'off'} options={[['off', 'No'], ['on', 'Yes']]} onChange={(next) => { if (busy) return; if (next === 'on') void start(); else void end(); }} />
       : <div role="group" aria-label="Tell me also while Email is closed"><p className="set-title">Tell me also while Email is closed</p><p className="quiet small-text">{why(may as Exclude<Can, 'yes'>)}</p></div>}
     {busy && !on && <p className="set-note" role="status">Asking your browser</p>}
-    {wrong && <p className="wrong" role="alert">{wrong.text} {wrong.fix}</p>}
+    {wrong && <p className="wrong" role="alert">{wrong.text} {whatToDo(wrong.fix)}</p>}
     {on && <><Choice legend="What it says" note="It can stand on a locked screen." value={is.says} options={[['that', 'Only that there is mail'], ['who', 'Who and what about']]} onChange={(says) => void change({ says })} />
       <Choice legend="Which mail" note="A thread that comes back by itself is told too: a snooze that is over, or no answer." value={is.which} options={[['needs', 'What needs me'], ['all', 'All in the inbox']]} onChange={(which) => void change({ which })} />
       <Choice legend="Quiet hours" note="Mail that comes meanwhile is told in one notice afterwards." value={is.quiet ? 'on' : 'off'} options={[['off', 'None'], ['on', 'Every day']]} onChange={(next) => void change({ quiet: next === 'on' ? { ...NIGHT, zone: Intl.DateTimeFormat().resolvedOptions().timeZone } : null })} />

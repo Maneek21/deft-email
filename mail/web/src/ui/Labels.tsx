@@ -2,11 +2,11 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
 import type { Label, Mailbox } from '../../../shared/types.ts';
-import { Trouble } from '../data/client.ts';
 import { putLabel, toggleLabel } from '../lib/deeds.ts';
 import { useWindow } from '../lib/back.ts';
 import { closeOverlay, get, mail, set, toast, useMail } from '../lib/store.ts';
 import { many } from '../lib/text.ts';
+import { why } from '../lib/why.ts';
 import { IconButton } from './bits.tsx';
 import { Dialog } from './Dialog.tsx';
 import { BoxMark } from './Places.tsx';
@@ -18,7 +18,7 @@ function useChange() {
   const [busy, setBusy] = useState(false), [wrong, setWrong] = useState('');
   const run = async <T,>(what: () => Promise<T>): Promise<T | null> => {
     setBusy(true); setWrong('');
-    try { return await what(); } catch (error) { if (!(error instanceof Trouble)) throw error; setWrong(`${error.text} ${error.fix ?? ''}`.trim()); return null; } finally { setBusy(false); }
+    try { return await what(); } catch (error) { setWrong(why(error)); return null; } finally { setBusy(false); }
   };
   return { busy, wrong, run, clear: () => setWrong('') };
 }

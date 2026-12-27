@@ -15,6 +15,7 @@ import { clockFor, now, toField, twice, whenFull } from '../lib/time.ts';
 import { at, fromField } from '../lib/dates.ts';
 import { fileKind, size } from '../lib/files.ts';
 import { many, nameOf, names } from '../lib/text.ts';
+import { why } from '../lib/why.ts';
 import { SaveReply } from '../replies/Kept.tsx';
 import { forBox } from '../replies/words.ts';
 import { AwayWindow } from '../rules/Away.tsx';
@@ -35,7 +36,7 @@ import { BoxMark, Places } from './Places.tsx';
 import { LabelMark } from './Shell.tsx';
 
 const close = closeOverlay;
-const failed = (error: unknown) => (error instanceof Trouble ? `${error.text} ${error.fix ?? ''}` : '');
+const failed = (error: unknown) => (error instanceof Trouble ? why(error) : '');
 
 // ── A time later on ─────────────────────────────────────────────
 function PickTime({ verb, run }: { verb: string; run: (at: number) => void }) {

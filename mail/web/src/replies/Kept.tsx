@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, ImagePlus, Pencil, Plus, Trash2 } from 'lucide-reac
 import type { Mailbox, Reply } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
 import { closeOverlay, dismiss, mail, sends, toast, useMail } from '../lib/store.ts';
+import { why } from '../lib/why.ts';
 import { useUnsaved } from '../setup/unsaved.ts';
 import { IconButton, usePhone } from '../ui/bits.tsx';
 import { Dialog } from '../ui/Dialog.tsx';
@@ -13,7 +14,6 @@ import '../write/write.css';
 import { glance, pageOf, tooMuch } from './words.ts';
 import './replies.css';
 
-const why = (error: unknown): string => { if (!(error instanceof Trouble)) throw error; return `${error.text} ${error.fix ?? ''}`.trim(); };
 const NONE: Mailbox[] = [];
 /** The mailboxes in which this person can keep some for everybody. */
 const useManaged = () => { const boxes = useMail((m) => m.me?.mailboxes) ?? NONE; return boxes.filter((one) => one.shared && one.may === 'manage'); };

@@ -1,12 +1,13 @@
 /** What is done with rules, and how each of it is taken back. */
 import type { Address, Rule } from '../../../shared/types.ts';
-import { Trouble } from '../data/client.ts';
+import type { Trouble } from '../data/client.ts';
 import type { Before } from '../data/rows.ts';
 import { targets } from '../lib/actions.ts';
 import { get, mail, toast } from '../lib/store.ts';
+import { why } from '../lib/why.ts';
 import { doneWith, type Words } from './words.ts';
 
-export const why = (error: unknown): string => { if (!(error instanceof Trouble)) throw error; return `${error.text} ${error.fix ?? ''}`.trim(); };
+export { why };
 /** A step back that did not work says so. When only the line was away it can be pressed again: nothing else goes on with it. */
 export const back = (what: () => Promise<unknown>) => () => void what().catch((error: unknown) => { const text = why(error); if ((error as Trouble).passing) toast(`${(error as Trouble).text} Try it again.`, { undo: back(what) }); else toast(text); });
 /** The first moment of this month, here. */
