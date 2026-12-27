@@ -36,7 +36,7 @@ function Form({ title, box, words: first, rule, boxes, onBox, close }: { title: 
   const labels = useMail((m) => m.me?.labels ?? NONE).filter((one) => one.mailbox === box.id), { when, then } = words, label = labels.find((one) => one.id === then.label) ?? (old && old.then.label === then.label ? namedIn(labels, old, box) : null), gone = then.label !== undefined && !labels.some((one) => one.id === then.label);
   const ready = isWhole(words) && !gone, asked = useTried(box.id, words, ready), tried = asked?.is ?? null, press = useRef({ of: '', key: '', now: '' });
   // What is typed in the menu of a word and not used yet. It stands there again when that menu is opened once more.
-  const half = useRef<Record<string, string>>({}).current, changed = also || Object.keys(half).length > 0 || JSON.stringify(words) !== JSON.stringify(first), leave = useLeave(changed, close);
+  const [half, setHalf] = useState<Half['all']>({}), halves: Half = { all: half, put: (name, text) => setHalf(({ [name]: _, ...all }) => (text ? { ...all, [name]: text } : all)) }, changed = also || Object.keys(half).length > 0 || JSON.stringify(words) !== JSON.stringify(first), leave = useLeave(changed, close);
   // The word that had the keyboard can be gone with what was chosen.
   useLayoutEffect(() => { if (document.activeElement === document.body) says.current?.querySelector<HTMLElement>('button')?.focus(); });
   // Whoever wanted the same for what lies here meant those mails, and other words are for others.
@@ -87,17 +87,17 @@ function Form({ title, box, words: first, rule, boxes, onBox, close }: { title: 
         const now = when.from, known = now && !('domain' in now) ? now : first.when.from && !('domain' in first.when.from) ? first.when.from : null, domain = now && 'domain' in now ? now.domain : known && domainOf(known);
         return [...(known ? [{ label: nameOf(known), ...(known.name ? { note: known.email } : {}), on: now === known, run: () => setWhen('from', known) }] : []), ...(domain ? [{ label: `Everybody at ${domain}`, on: Boolean(now && 'domain' in now), run: () => setWhen('from', { domain }) }] : []),
           ...(now && !only(when) ? [{ label: 'Anybody', run: () => setWhen('from') }] : []),
-          { custom: <Typed half={half} name="An address, or a domain" start="" verb="Use it" check={(text) => (typedFrom(text) ? '' : 'Write it like ana@studio.example, or studio.example.')} run={(text) => { setOpen(null); setWhen('from', typedFrom(text)!); }} /> }];
+          { custom: <Typed half={halves} name="An address, or a domain" start="" verb="Use it" check={(text) => (typedFrom(text) ? '' : 'Write it like ana@studio.example, or studio.example.')} run={(text) => { setOpen(null); setWhen('from', typedFrom(text)!); }} /> }];
       }
       case 'to': return [...box.sendAs.map((one): MenuItem => ({ label: one.email, on: when.to === one.email.toLowerCase(), run: () => setWhen('to', one.email.toLowerCase()) })), ...(when.to !== undefined && !only(when) ? [{ label: box.sendAs.length > 1 ? 'Any of my addresses' : 'Any address', run: () => setWhen('to') }] : [])];
-      case 'subject': return [...(when.subject !== undefined && !only(when) ? [{ label: 'Any subject', run: () => setWhen('subject') }] : []), { custom: <Typed half={half} name="Words in the subject" start={when.subject ?? ''} verb="Use them" check={(text) => (/[\p{L}\p{N}]/u.test(text) ? '' : 'Type at least one word.')} run={(text) => { setOpen(null); setWhen('subject', text.trim().replace(/\s+/g, ' ')); }} /> }];
+      case 'subject': return [...(when.subject !== undefined && !only(when) ? [{ label: 'Any subject', run: () => setWhen('subject') }] : []), { custom: <Typed half={halves} name="Words in the subject" start={when.subject ?? ''} verb="Use them" check={(text) => (/[\p{L}\p{N}]/u.test(text) ? '' : 'Type at least one word.')} run={(text) => { setOpen(null); setWhen('subject', text.trim().replace(/\s+/g, ' ')); }} /> }];
       case 'file': return [{ label: 'With a file', on: true, run: () => {} }, ...(only(when) ? [] : [{ label: 'With or without a file', run: () => setWhen('file') }])];
       case 'list': return [{ label: 'From a mailing list', on: true, run: () => {} }, ...(only(when) ? [] : [{ label: 'From a list or not', run: () => setWhen('list') }])];
       case 'star': return [{ label: 'A star', on: true, run: () => {} }, ...(only(then) ? [] : [{ label: 'No star', run: () => setThen('star') }])];
       case 'read': return [{ label: 'Marked read', on: true, run: () => {} }, ...(only(then) ? [] : [{ label: 'Stays unread', run: () => setThen('read') }])];
       case 'place': return [...([['out', 'Leaves the inbox'], ['needs', `Stands under ${NEEDS}`], ['rest', `Stands under ${REST}`]] as const).map(([place, name]): MenuItem => ({ label: name, on: then.place === place, run: () => setThen('place', place) })), ...(then.place && !only(then) ? [{ label: 'Stands where it does without a rule', run: () => setThen('place') }] : [])];
       case 'label': return [...labels.map((one): MenuItem => ({ label: one.name, mark: <LabelMark label={one} />, on: one.id === then.label, run: () => setThen('label', one.id) })), ...(then.label !== undefined && !only(then) ? [{ label: 'None', run: () => setThen('label') }] : []),
-        { custom: <NewLabel half={half} box={box} onMade={(id, isFolder) => { setOpen(null); change({ then: { ...(isFolder ? without(then, 'place') : then), label: id } }); }} /> }];
+        { custom: <NewLabel half={halves} box={box} onMade={(id, isFolder) => { setOpen(null); change({ then: { ...(isFolder ? without(then, 'place') : then), label: id } }); }} /> }];
     }
   };
   return <Dialog title={title} onClose={leave} width={520} first=".btn.primary"><form ref={form} className="card-form rule-form" onSubmit={(event) => void save(event)}><div {...fields(busy)}>
@@ -135,13 +135,14 @@ function Fits({ tried, words }: { tried: Tried | { wrong: string } | null; words
 }
 
 /** Something to type in place of the choices over it. Enter takes it. */
-function Typed({ half, name, start, verb, check, run }: { half: Record<string, string>; name: string; start: string; verb: string; check: (text: string) => string; run: (text: string) => void | Promise<string> }) {
-  const [text, setText] = useState(half[name] ?? start), [wrong, setWrong] = useState(''), [busy, setBusy] = useState(false);
+type Half = { all: Record<string, string>; put: (name: string, text: string) => void };
+function Typed({ half, name, start, verb, check, run }: { half: Half; name: string; start: string; verb: string; check: (text: string) => string; run: (text: string) => void | Promise<string> }) {
+  const [text, setText] = useState(half.all[name] ?? start), [wrong, setWrong] = useState(''), [busy, setBusy] = useState(false);
   const go = async () => { const no = check(text); if (no || busy) return setWrong(no); setBusy(true); const said = await run(text); if (said) { setWrong(said); setBusy(false); } else keep(start); };
-  const keep = (now: string) => { if (now.trim() && now !== start) half[name] = now; else delete half[name]; };
+  const keep = (now: string) => half.put(name, now.trim() && now !== start ? now : '');
   return <form className="pick-time" onSubmit={(event) => { event.preventDefault(); event.stopPropagation(); void go(); }}><label htmlFor="rule-typed">{name}</label><div><input id="rule-typed" className="input" value={text} maxLength={200} autoComplete="off" autoCapitalize="off" spellCheck={false} readOnly={busy} aria-invalid={wrong ? true : undefined} aria-describedby="rule-typed-wrong" onChange={(event) => { setText(event.target.value); keep(event.target.value); setWrong(''); }} /><button type="submit" className="btn secondary small" disabled={!text.trim() || busy} aria-busy={busy}>{verb}</button></div><p id="rule-typed-wrong" className="small-text" role="alert">{wrong}</p></form>;
 }
-function NewLabel({ half, box, onMade }: { half: Record<string, string>; box: Mailbox; onMade: (id: string, folder: boolean) => void }) {
+function NewLabel({ half, box, onMade }: { half: Half; box: Mailbox; onMade: (id: string, folder: boolean) => void }) {
   // Who has closed this menu meanwhile finds the label in it the next time, and the word that they are at stays.
   const here = useRef(true);
   useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);

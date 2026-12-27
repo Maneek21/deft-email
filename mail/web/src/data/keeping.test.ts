@@ -3,7 +3,7 @@ import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { answer, Copy, nameOf } from './copy.ts';
 import type { Mail } from './mail.ts';
-import { LOCKED, SESSION, type Session } from './session.ts';
+import { LOCKED, NOTES, SESSION, type Session } from './session.ts';
 import { Browser, file, inside, settle, texts, until, write, type Tab } from './stand-in/browser.ts';
 import { addFiles } from './upload.ts';
 
@@ -204,8 +204,28 @@ test('signing out counts what no tab has brought to the server, each thing once'
   void three.mail.enter();
   await until(() => three.mail.phase === 'in');
   it.kill(two);
-  expect(await three.mail.unsentAll()).toEqual({ drafts: 2, presses: 1 });
-  expect(await one.mail.unsentAll()).toEqual({ drafts: 2, presses: 1 });
+  expect(await three.mail.unsentAll()).toEqual({ drafts: 2, presses: 1, open: 0, forms: 0 });
+  expect(await one.mail.unsentAll()).toEqual({ drafts: 2, presses: 1, open: 0, forms: 0 });
+});
+test('signing out counts what Deft refused in another tab, and what is typed in the forms there', async () => {
+  const one = await it.open(), two = await it.open(), who = nameOf(one.mail.session!.who!);
+  it.server.refuseNext = { text: 'This project is closed.', fix: '', of: 'makeTask' };
+  await one.mail.open('proof');
+  const wish = { key: 'press-one', title: 'Ask the mill', text: '', project: 'studio', who: null, due: null };
+  expect(await one.mail.make({ name: 'makeTask', at: { id: 'proof' }, in: wish } as never, 'proof', { kind: 'task', kept: { key: 'press-one', title: 'Ask the mill' } } as never)).toEqual({ is: 'not' });
+  // As setup/unsaved.ts says it, also for somebody else.
+  one.mail.world.tabs!.hold(`typed ${one.mail.name} 2 ${who}`); one.mail.world.tabs!.hold(`typed ${one.mail.name} 5 somebody`);
+  await until(async () => (await two.mail.unsentAll()).open === 1);
+  expect([two.mail.unsure.length, await two.mail.unsentAll(), (await one.mail.unsentAll()).forms]).toEqual([0, { drafts: 0, presses: 0, open: 1, forms: 2 }, 0]);
+});
+test('a note that had no room but in one tab goes too when the person signs out by hand in another one', async () => {
+  const kept = new Map<string, string>(), second = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value), removeItem: (key: string) => void kept.delete(key) } as unknown as Storage;
+  const one = await it.open({ second }), two = await it.open(), who = nameOf(one.mail.session!.who!);
+  second.setItem(NOTES, JSON.stringify({ [who]: { proof: 'He pays late.' }, other: { lena: 'Hers.' } }));
+  expect(one.mail.keeper.notes(who)).toEqual({ proof: 'He pays late.' });
+  await two.mail.signOut();
+  await until(() => one.mail.phase === 'signed-out');
+  expect(JSON.parse(kept.get(NOTES)!)).toEqual({ other: { lena: 'Hers.' } });
 });
 
 // ── A long time ─────────────────────────────────────────────────

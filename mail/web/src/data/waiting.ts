@@ -44,6 +44,8 @@ export const sends = (one: Pick<Waiting, 'what'>) => one.what.is === 'send' || (
 /** What makes a thing in Deft. Its key is also the key of the thing. */
 export type Making = Extract<LaterAsk, { name: 'makeTask' | 'makePage' | 'keepFile' | 'makeEvent' }>;
 export const makes = (one: Pick<Waiting, 'what'>): Making | null => (one.what.is === 'ask' && ['makeTask', 'makePage', 'keepFile', 'makeEvent'].includes(one.what.ask.name) ? one.what.ask as Making : null);
+/** The keys of this thing for Deft, and of the one that it is made anew for. */
+export const keysOf = (one: Pick<Waiting, 'what'>): (string | undefined)[] => [makes(one)?.in.key, one.what.is === 'ask' ? one.what.card?.kept.instead : undefined].filter(Boolean);
 /** What goes to Deft waits in a line of its own: Deft can be slow, and no mail waits for that. */
 export type Lane = 'mail' | 'deft';
 export const laneOf = (one: Waiting): Lane => (makes(one) ? 'deft' : 'mail');
