@@ -373,6 +373,15 @@ test('a press stays a press, and whoever may only read drags nothing', async ({ 
   await page.mouse.move(from.x + 90, from.y + 20); await page.mouse.down(); await page.mouse.move(from.x + 40, from.y + 60, { steps: 5 });
   await expect(card(page)).toHaveCount(0);
   await page.mouse.up();
+  // In a window as narrow as a phone a row follows the mouse to the side, as it does a finger.
+  await turn(page, 'may', 'ines', 'manage');
+  await page.setViewportSize({ width: 600, height: 800 });
+  await expect(page.locator('.bottom')).toBeVisible();
+  if (!await page.locator('.list').count()) await page.getByRole('button', { name: 'Back to the list' }).click();
+  const there = (await row(page, 'ravi').boundingBox())!;
+  await page.mouse.move(there.x + 200, there.y + 30); await page.mouse.down(); await page.mouse.move(there.x + 230, there.y + 34, { steps: 4 });
+  await expect(card(page)).toHaveCount(0);
+  await page.mouse.move(there.x + 200, there.y + 30, { steps: 4 }); await page.mouse.up();
 });
 test('a finger never drags', async ({ page }) => {
   test.skip(!isPhone(page), 'It is about fingers.');
