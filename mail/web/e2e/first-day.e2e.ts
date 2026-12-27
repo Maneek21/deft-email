@@ -1,6 +1,6 @@
 /** What somebody expects who comes from another mail program and opens this one for the first time. */
 import { expect, type Page } from '@playwright/test';
-import { command, editor, openSettings } from './hand.ts';
+import { command, editor, goTo, openSettings } from './hand.ts';
 import { isPhone, open, openRow, put, row, settled, test, turn } from './page.ts';
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
@@ -309,6 +309,33 @@ test('answered by keys alone: after each Send the keyboard is on the thread in t
     expect(await page.evaluate(() => document.activeElement?.closest<HTMLElement>('.row')?.dataset.row)).toBe(id);
     await expect(current).toBeInViewport();
   }
+});
+test('a reply that is opened while another thread is read stands under its own thread from the beginning', async ({ page }) => {
+  test.skip(isPhone(page));
+  await open(page);
+  for (const id of ['home', 'ravi']) {
+    await openRow(page, id);
+    await page.getByRole('button', { name: 'Reply', exact: true }).click();
+    await editor(page).fill(`About ${id}`);
+    await page.keyboard.press('Escape');
+    await expect(editor(page)).toHaveCount(0);
+  }
+  await goTo(page, 'Drafts');
+  const draft = (words: string) => page.locator('.row', { hasText: words }).locator('[data-main]'), thread = page.locator('article.thread');
+  await draft('About home').click();
+  await expect(editor(page)).toContainText('About home');
+  const first = await thread.getAttribute('aria-label');
+  // Everything the editor stands under, also for a moment only.
+  await page.evaluate(() => {
+    const seen: (string | null)[] = (window as unknown as { under: (string | null)[] }).under = [];
+    let last = document.querySelector('.composer');
+    new MutationObserver(() => { const one = document.querySelector('.composer'); if (one && one !== last) { last = one; seen.push(one.closest('article')?.getAttribute('aria-label') ?? null); } }).observe(document.body, { childList: true, subtree: true });
+  });
+  await draft('About ravi').click();
+  await expect(editor(page)).toContainText('About ravi');
+  await expect(thread).not.toHaveAttribute('aria-label', first!);
+  await settled(page);
+  expect(await page.evaluate(() => (window as unknown as { under: (string | null)[] }).under)).toEqual([await thread.getAttribute('aria-label')]);
 });
 test('answered without a line: the list says that the reply waits to go out, and not that it is a draft', async ({ page }) => {
   await open(page);

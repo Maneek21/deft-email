@@ -105,10 +105,10 @@ const MessageView = memo(function MessageView({ message, index, open, only, phon
 });
 
 export function Thread() {
-  const wanted = useApp((s) => s.current), before = useDeferredValue(wanted);
-  // What stood there stays until the next one is drawn, unless it is gone by then.
+  const wanted = useApp((s) => s.current), chosen = useApp((s) => s.selected.size), writing = useApp((s) => s.writing), alone = useApp((s) => s.alone);
+  // What stood there stays until the next one is drawn, unless it is gone by then, or somebody writes in the next one: the editor has to have its own thread from the beginning.
+  const writes = useMail((m) => Boolean(writing && wanted && m.drafts.all.get(writing)?.body.thread === wanted)), later = useDeferredValue(wanted), before = writes ? wanted : later;
   const id = useMail((m) => (before && (m.book.row(before) || m.threads.has(before)) ? before : wanted)), row = useMail((m) => (id ? m.book.row(id) : undefined)), thread = useMail((m) => (id ? m.threads.get(id) : undefined));
-  const chosen = useApp((s) => s.selected.size), writing = useApp((s) => s.writing), alone = useApp((s) => s.alone);
   // What is written under a thread that can not be had, or that has gone, goes on by itself. It stays like that until it is closed, so that nobody is interrupted when the thread comes after all.
   const lost = useMail((m) => { const its = writing ? m.drafts.all.get(writing)?.body.thread : null; return Boolean(its && !m.book.row(its) && !m.threads.has(its) && (m.missing.has(its) || !m.line.up)); });
   useLayoutEffect(() => { if (lost) set({ alone: true }); }, [lost]);
