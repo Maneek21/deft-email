@@ -4,6 +4,10 @@
  * `was`: the key it had until the same card was saved in another window. An old message at the foot still knows it by that one.
  * `instead`: the key of a press of which nobody knows what became, and `first`: what that was called. The person has looked, and makes the thing anew. When this is saved, that one is seen to.
  */
+import { load } from '../data/client.ts';
+import type { Became, Mail } from '../data/mail.ts';
+import type { Waiting } from '../data/waiting.ts';
+
 export type Project = { id: string; name: string; seenBy: string };
 export type TaskDraft = { key: string; was?: string; from?: number; instead?: string; first?: string; title: string; who: string; due: string; project: string; /** Without the way back to the mail, which always stands at its end. It goes along only while `quote` is on, and is kept without it. */ text: string; quote: boolean; /** Projects that were found by their name and are not in Deft's list. */ found: Project[] };
 export type PageDraft = { key: string; was?: string; from?: number; instead?: string; first?: string; title: string; text: string; audience: 'me' | 'team' };
@@ -11,3 +15,8 @@ export type PageDraft = { key: string; was?: string; from?: number; instead?: st
 export type EventDraft = { key: string; was?: string; from?: number; instead?: string; first?: string; title: string; start: string; end: string; place: string; /** It is on its way to Deft for a permission, and the person has typed something in it. It is kept nowhere else. */ typed?: true };
 /** A card with what was typed in it. */
 export type Card = { kind: 'task'; kept: TaskDraft } | { kind: 'save'; kept: PageDraft } | { kind: 'event'; kept: EventDraft };
+/** The same wish once more. When that part of the page did not come, it stands there as before. */
+export async function tryAgainFor(m: Mail, one: Waiting): Promise<Became> {
+  const { life } = m, out = await load(() => import('../data/out.ts')).catch(() => null);
+  return out && life === m.life ? out.sameAgain(m, one) : { is: 'open' };
+}

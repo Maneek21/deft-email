@@ -7,7 +7,7 @@ import { makes, type Making, type Waiting } from '../data/waiting.ts';
 import { around, type What } from '../data/frame.ts';
 import { framed, mail, noLine, set, toast, useMail, whenBack, type Overlay } from '../lib/store.ts';
 import { openFromFoot } from '../setup/unsaved.ts';
-import type { Card } from './drafts.ts';
+import { tryAgainFor, type Card } from './drafts.ts';
 import './deft.css';
 
 export const GONE = 'Gone from Deft';
@@ -60,7 +60,7 @@ const about = (id: string, one: Waiting) => (one.open?.again && one.what.is === 
 /** What Deft has refused opens again with everything that was typed. Or Deft's answer was lost. The person looks there, or wants the same again: the server looks for it before it asks Deft. Where the server can not find it any more, the person looks, and makes it anew when it is missing. */
 export function Unsure({ id, one }: { id: string; one: Waiting }) {
   const ask = makes(one)!, title = about(id, one), [path, what] = THERE[ask.name], there = new URL(path, mail.me?.workspace.url ?? location.origin).href, card = one.what.is === 'ask' ? one.what.card : undefined;
-  const again = () => void became(mail.tryAgainFor(one), id, title, 'Saved in Deft.', 'Open', card && (() => reopen(card, id)));
+  const again = () => void became(tryAgainFor(mail, one), id, title, 'Saved in Deft.', 'Open', card && (() => reopen(card, id)));
   /** Another press, so another key. The old one is seen to when this one is saved. */
   const anew = () => { if (ask.name !== 'keepFile') set({ overlay: card ? { ...card, id, kept: { ...card.kept, from: one.n, key: crypto.randomUUID(), ...(one.open?.again ? {} : { instead: ask.in.key, first: title }) } } as Overlay : { kind: KIND[ask.name], id } }); };
   if (one.open?.no && card) return <div className="notice unsure" data-tone="review" role="alert"><AlertCircle size={16} strokeWidth={1.5} aria-hidden="true" /><p><strong>“{title}” was not saved in Deft.</strong> {one.open.text} {one.open.fix}</p>

@@ -13,7 +13,7 @@ import { Kbd } from '../ui/bits.tsx';
 import { differs, fields, useLeave, useSaving } from '../setup/unsaved.ts';
 import { Dialog } from '../ui/Dialog.tsx';
 import { allow, askPlaces, WHY } from './allow.ts';
-import type { Card, EventDraft, PageDraft, Project, TaskDraft } from './drafts.ts';
+import { tryAgainFor, type Card, type EventDraft, type PageDraft, type Project, type TaskDraft } from './drafts.ts';
 import { became, linkTo, reopen } from './links.tsx';
 import { useLook, usePlaces } from './look.ts';
 
@@ -157,7 +157,7 @@ export function useKeepFile(thread: string, message: string, file: { id: string;
   const keep = () => {
     if (asks) { setTold(undefined); setAsking(true); return; }
     const before = mail.unsureFor(thread).find((one) => one.n === open);
-    void became(before ? mail.tryAgainFor(before) : mail.make({ name: 'keepFile', at: { id: thread }, in: { key: uuid(), message, file: file.id } }, thread), thread, file.name, `${file.name} is in your drive.`, 'Open');
+    void became(before ? tryAgainFor(mail, before) : mail.make({ name: 'keepFile', at: { id: thread }, in: { key: uuid(), message, file: file.id } }, thread), thread, file.name, `${file.name} is in your drive.`, 'Open');
   };
   return {
     keep, waits, kept, words: kept ? 'In Drive' : waits ? 'Saving' : open !== undefined ? 'Save it once more' : 'Save to Drive',

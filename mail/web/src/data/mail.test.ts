@@ -6,7 +6,7 @@ import { Mail, type Say } from './mail.ts';
 import type { Query } from './rows.ts';
 import { StandIn, type Options } from './stand-in/server.ts';
 import { start as begin } from './start.ts';
-import type { Card } from '../deft/drafts.ts';
+import { tryAgainFor, type Card } from '../deft/drafts.ts';
 import { notesOf, waitingNotes } from '../deft/notes.ts';
 
 const store = () => { const all = new Map<string, string>(); return { getItem: (key: string) => all.get(key) ?? null, setItem: (key: string, value: string) => void all.set(key, value), removeItem: (key: string) => void all.delete(key), clear: () => all.clear(), key: () => null, get length() { return all.size; } } as Storage; };
@@ -571,16 +571,16 @@ test('trying again while Deft is away does not make it certain that nothing was 
   server.loseDeft = 'not made';
   expect(await mail.make(wish, 'proof', card)).toEqual({ is: 'open' });
   server.deftAway = true;
-  expect(await mail.tryAgainFor(mail.unsure[0]!)).toEqual({ is: 'open' });
+  expect(await tryAgainFor(mail, mail.unsure[0]!)).toEqual({ is: 'open' });
   expect([mail.unsure.length, mail.unsure[0]!.open!.anew, mail.unsure[0]!.what]).toMatchObject([1, undefined, { card }]);
   // The server does not know this mail any more. That says nothing about Deft, and asking again will not either.
   server.deftAway = false;
   const { fetch } = server;
   server.fetch = async (url, init) => (/task$/.test(String(url)) ? Response.json({ error: { code: 'not-found', text: 'This is not here.', fix: null } }, { status: 404 }) : fetch(url, init));
-  expect(await mail.tryAgainFor(mail.unsure[0]!)).toEqual({ is: 'open' });
+  expect(await tryAgainFor(mail, mail.unsure[0]!)).toEqual({ is: 'open' });
   expect(mail.unsure[0]!.open).toMatchObject({ anew: true });
   server.fetch = fetch;
-  expect(await mail.tryAgainFor(mail.unsure[0]!)).toMatchObject({ is: 'made', link: { title: 'Ask the mill' } });
+  expect(await tryAgainFor(mail, mail.unsure[0]!)).toMatchObject({ is: 'made', link: { title: 'Ask the mill' } });
   expect(mail.unsure).toEqual([]);
 });
 
@@ -870,7 +870,7 @@ test('when nobody knows whether it was made, it is kept and said so, also after 
   mail = await reload(mail);
   expect(mail.unsureFor('proof')).toHaveLength(1);
   // The same wish goes with the same key: what is there already is not made twice.
-  const again = await mail.tryAgainFor(mail.unsureFor('proof')[0]!), asked = server.heard.filter((one) => /\/task$/.test(one.line)).map((one) => (one.body as { key: string }).key);
+  const again = await tryAgainFor(mail, mail.unsureFor('proof')[0]!), asked = server.heard.filter((one) => /\/task$/.test(one.line)).map((one) => (one.body as { key: string }).key);
   expect(again).toMatchObject({ is: 'made', link: { title: 'Ask the mill', key: ask.in.key } });
   expect([mail.unsure, asked]).toEqual([[], [ask.in.key, ask.in.key]]);
   await settle(mail);
@@ -899,7 +899,7 @@ test('a file that is saved once more says that the person has looked, and has a 
   await read(mail);
   server.loseDeft = 'not made';
   expect((await mail.make({ name: 'keepFile', at: { id: 'proof' }, in: { key, message: 'proof-3', file: 'f-proof' } }, 'proof')).is).toBe('open');
-  expect(await mail.tryAgainFor(mail.unsureFor('proof')[0]!)).toMatchObject({ is: 'made', link: { from: { message: 'proof-3', file: 'f-proof' } } });
+  expect(await tryAgainFor(mail, mail.unsureFor('proof')[0]!)).toMatchObject({ is: 'made', link: { from: { message: 'proof-3', file: 'f-proof' } } });
   const asked = server.heard.filter((one) => /\/file$/.test(one.line)).map((one) => one.body as { key: string; sure?: boolean });
   expect([asked.length, asked[0]!.sure, asked[1]!.sure, asked[1]!.key === key]).toEqual([2, undefined, true, false]);
 });
@@ -1039,7 +1039,7 @@ test('after a restore the lines go on, and what waited for Deft is not known, no
   expect(await next).toMatchObject({ is: 'made', link: { title: 'A new one' } });
   expect(mail.unsureFor('proof').map((one) => one.what.is === 'ask' && 'title' in one.what.ask.in && one.what.ask.in.title)).toEqual(['Ask the mill']);
   // Tried again it goes to the server as it is now.
-  expect((await mail.tryAgainFor(mail.unsure[0]!)).is).toBe('made');
+  expect((await tryAgainFor(mail, mail.unsure[0]!)).is).toBe('made');
 });
 
 // ── Beside a thread ─────────────────────────────────────────────
