@@ -310,6 +310,17 @@ test('a sign-in that is over by the clock of this device is nobody who signed ou
     expect(it.kept.get(NOTES)).toContain('He pays late.');
   }
 });
+test('whoever signs out by hand after their sign-in was over by the clock leaves nothing here either', async () => {
+  const one = await it.open(), { who } = one.mail.session!;
+  noting(one.mail, 'proof', 'He pays late.');
+  await until(async () => (await Copy.open(who!, it.indexedDB)).read(it.clock).then((kept) => kept.rows.length > 0));
+  it.kept.set(SESSION, JSON.stringify({ ...session()!, until: it.clock - 1 }));
+  one.mail.session = { ...one.mail.session!, until: it.clock - 1 };
+  await one.mail.signOut();
+  expect([one.mail.phase, one.mail.out.why, one.mail.out.locked, it.kept.has(NOTES), it.kept.has(LOCKED)]).toEqual(['signed-out', 'by-hand', null, false, false]);
+  const left = await (await Copy.open(who!, it.indexedDB)).read(it.clock);
+  expect([left.me, left.rows]).toEqual([null, []]);
+});
 test('a clock that is wrong by weeks keeps nobody from signing in, or from staying signed in', async () => {
   for (const wrong of [-90, -3, 3, 45, 400]) {
     it.close(); it = new Browser(); it.kept.clear();

@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 're
 import { nameOf } from '../data/copy.ts';
 import { asks, get, mail, set, type Overlay } from '../lib/store.ts';
 
-const count = (name: 'unsaved' | 'typed', by: number) => { set((s) => ({ [name]: (s[name] ?? 0) + by })); if (name === 'typed') tell(); };
+const count = (name: 'unsaved' | 'typed', by: number) => { set((s) => ({ [name]: (s[name] ?? 0) + by })); if (name === 'typed') { tell(); /* Another page is slow to come, and meanwhile something is typed in a form that does not go along. */ if (by > 0) halt(); } };
 let free = () => {}, told = '';
 /** Says to the other tabs what goes with this one, for whoever signs out there: forms with something typed, and notes that the browser had no room for. */
 export const tell = (): void => {

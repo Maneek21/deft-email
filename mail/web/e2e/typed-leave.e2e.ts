@@ -177,6 +177,29 @@ test('whoever closes the form on that slow way stays here, with what they type n
   await page.waitForTimeout(1500);
   await expect(task.locator('#task-title')).toHaveValue('Ask for a cooler grey');
 });
+test('a slow way out that began beside a file takes nothing that is typed in a form meanwhile', async ({ page }) => {
+  await open(page, 'asks'); await openRow(page, 'proof');
+  let go!: () => void;
+  const slow = new Promise<void>((done) => { go = done; });
+  await page.route(/[?&]code=code-/, async (route) => { await slow; await route.fulfill({ status: 200, contentType: 'text/html', body: 'Somewhere else' }).catch(() => {}); });
+  await page.getByRole('button', { name: /report-proof/ }).click();
+  await button(page, 'Save to Drive').click();
+  await expect(button(page, 'Allow in Deft')).toBeVisible();
+  await page.evaluate((task) => {
+    const press = (name: string) => { [...document.querySelectorAll('button')].find((one) => [one.textContent, one.getAttribute('aria-label')].includes(name))!.click(); }, wait = (ms: number) => new Promise((done) => { setTimeout(done, ms); });
+    void (async () => {
+      await wait(1000); (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await wait(500); press(task);
+      await wait(500); const field = document.querySelector<HTMLInputElement>('#task-title')!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, 'Ask for a cooler grey'); field.dispatchEvent(new Event('input', { bubbles: true }));
+    })();
+  }, isPhone(page) ? 'Task' : 'Make a task');
+  await button(page, 'Allow in Deft').click({ noWaitAfter: true });
+  await page.waitForTimeout(3000);
+  go();
+  await page.waitForTimeout(1500);
+  await expect(page.getByRole('dialog', { name: 'New task' }).locator('#task-title')).toHaveValue('Ask for a cooler grey');
+});
 test('when the next page is so slow that the form wakes, whoever types on in it stays here with all of it', async ({ page }) => {
   await open(page, 'asks'); await openRow(page, 'proof');
   const window_ = page.getByRole('dialog', { name: 'New event' }), place = window_.getByLabel('Place');

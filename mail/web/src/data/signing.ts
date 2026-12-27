@@ -51,8 +51,10 @@ export const whose = (m: Mail, session: string): Promise<Me> => call(beside(m, s
 export async function endAtServer(m: Mail, session: string, server?: string): Promise<void> { await call(beside(m, session), 'signOut', { server: server ?? (await whose(m, session)).server }); }
 
 export async function signOut(m: Mail) {
+  const { session: mine } = m;
   m.outElsewhere();
-  const { session, life } = m, who = session?.who ?? null, atMost = (what: Promise<unknown>, ms: number) => Promise.race([what.catch(() => {}), new Promise((go) => setTimeout(go, ms))]);
+  // The sign-in can have been over by the clock just then. Whoever presses this wants nothing left here all the same.
+  const { session, life } = m, who = (session ?? (m.out.why === 'ended' ? mine : null))?.who ?? null, atMost = (what: Promise<unknown>, ms: number) => Promise.race([what.catch(() => {}), new Promise((go) => setTimeout(go, ms))]);
   // What was thrown away goes first: without a session nothing can be deleted.
   await atMost(m.drafts.dropNow(), 2000);
   if (life !== m.life) return;
