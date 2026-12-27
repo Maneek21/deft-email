@@ -59,7 +59,7 @@ export function App() {
     return () => { view.removeEventListener('resize', fit); view.removeEventListener('scroll', fit); };
   }, []);
   // Whoever comes in next starts at the inbox, without anything of the one before.
-  useEffect(() => { if (phase === 'signed-out' || phase === 'asking') set({ where: 'inbox', box: null, label: null, current: null, opened: false, writing: null, selected: new Set(), search: null, overlay: null, toasts: [], asking: null, setup: null, above: 0, news: null }); }, [phase]);
+  useEffect(() => { if (phase === 'signed-out' || phase === 'asking') set({ where: 'inbox', box: null, label: null, current: null, opened: false, writing: null, typed: {}, selected: new Set(), search: null, overlay: null, toasts: [], asking: null, setup: null, above: 0, news: null }); }, [phase]);
   if (phase === 'signed-out' || phase === 'asking') return gate ? <Gate /> : phase === 'asking' ? <Asking /> : <SignIn />;
   return <Home />;
 }
