@@ -56,6 +56,8 @@ export function Writing({ draft: id, thread }: { draft: string; thread: Thread |
     if (sent()) say(); else setTimeout(() => { if (mail.phase === 'in' && !mail.drafts.all.has(id)) say(); }, 700);
   }, [gone, out, id]);
   useEffect(() => { if (one) was.current = !waits; }, [one, waits]);
+  // Whatever stands here now, the editor or what is in its place: the next key is for that, and what was typed before is in the draft.
+  useLayoutEffect(() => { begins.ahead = null; }, [id]);
   if (!one) return out ? <OnItsWay out={out} /> : null;
   if (waits) return <Waits key={id} one={one} waits={waits} />;
   if (both && mail.drafts.twins(id).length) return <Choose id={id} />;
@@ -123,7 +125,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   // Mostly it comes at once, and then nothing has to be said.
   useEffect(() => { const clock = setTimeout(() => setLate(true), 700); return () => clearTimeout(clock); }, []);
   // With the text comes the rest. Whoever was added by hand stays.
-  useLayoutEffect(() => { if (!comes || mode === 'new') return; takeIn(); keep(); turnInto(id, mode, thread!); setStop(null); if (mode !== 'forward' && !section.current?.querySelector('.composer-fields')?.contains(document.activeElement)) setFull(false); }, [comes]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { if (!comes || mode === 'new') return; takeIn(); keep(); turnInto(id, mode, thread!); setStop(null); if (mode !== 'forward' && !section.current?.querySelector('.composer-fields')?.contains(document.activeElement)) setFull(fresh); }, [comes]); // eslint-disable-line react-hooks/exhaustive-deps
   // Only an assistant changes a draft and leaves it its own (`edited`). When it does so before the eyes of the person, they hear it, and what they press in that moment was meant for the words before.
   const seen = useRef(one.draft), came = useRef(-Infinity), unsaid = useRef(false), [changed, setChanged] = useState<number | null>(null), isNews = (now: Draft['draft']) => Boolean(now?.writtenBy && !now.edited && seen.current && now.revision > seen.current.revision);
   useLayoutEffect(() => { if (isNews(one.draft)) { came.current = performance.now(); unsaid.current = true; setChanged(Date.now()); setStop(null); accepted.current.clear(); } seen.current = one.draft; }, [one.draft]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -132,7 +134,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   // The same draft was changed in another place, and nothing here waits to be saved.
   useEffect(() => { if (!dirty.current && html !== mail.uploads.named(mine.current)) { mine.current = html; rich.current.set(html); } }, [html]);
   // Together with the page: who types right after the press writes here, and not on the keys of the list.
-  useLayoutEffect(() => { if (to.length || lacks || ahead) rich.current.focus(mode === 'forward' && !lacks && !ahead ? undefined : 'end'); begins.ahead = null; }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { if (to.length || lacks || ahead) rich.current.focus(mode === 'forward' && !lacks && !ahead ? undefined : 'end'); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     // Nothing is lost when the page is put away.
     const away = () => { if (document.visibilityState === 'hidden') { takeIn(); keep(); mail.leaveWords(); } }, gone = () => { takeIn(); keep(); mail.leaveWords(); };

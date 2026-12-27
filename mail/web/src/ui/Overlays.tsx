@@ -7,7 +7,7 @@ import { archive, archiveWord, goTo, lacksStar, markRead, moveTo, show, toggleSt
 import { ask, block, download, hasUnread, original, putLabel, regroup, remind, snooze, toggleLabel } from '../lib/deeds.ts';
 import { fits, seldom } from '../lib/also.ts';
 import { editor } from '../lib/back.ts';
-import { boxCommands, caps, COMMANDS, searchFor, type Command, type CommandGroup } from '../lib/commands.ts';
+import { boxCommands, COMMANDS, searchFor, type Command, type CommandGroup } from '../lib/commands.ts';
 import { GROUPS, placeOf } from '../lib/lists.ts';
 import { mute, muteWord } from '../lib/mute.ts';
 import { printThread } from '../lib/print.ts';
@@ -33,7 +33,7 @@ import { Dialog, KindIcon } from './Dialog.tsx';
 import { readyTimes, RemindMenu, TimeMenu } from './Times.tsx';
 import { EventCard, SaveCard, TaskCard, useKeepFile } from '../deft/cards.tsx';
 import { lastFrom } from '../deft/guess.ts';
-import { iconOf } from './icons.ts';
+import { caps, iconOf } from './icons.ts';
 import { Labels } from './Labels.tsx';
 import { Rail } from './Rail.tsx';
 import { BoxMark, Places } from './Places.tsx';

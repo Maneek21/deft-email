@@ -3,7 +3,7 @@
  * both come with the thread and not with the first load, and so does what an answer begins with (answer.ts).
  * What is written is kept and sent through `mail.drafts`, `mail.uploads` and `mail.send`.
  */
-import type { Address, Mailbox } from '../../../shared/types.ts';
+import type { Mailbox } from '../../../shared/types.ts';
 import { fetched } from '../data/client.ts';
 import type { Body } from '../data/versions.ts';
 import type { Waiting } from '../data/waiting.ts';
@@ -29,14 +29,14 @@ addEventListener('beforeunload', (event) => {
 // ── Starting ────────────────────────────────────────────────────
 /** The words of a link as words, never as looks. */
 export const asHtml = (text: string) => text.split(/\r?\n/).map((line) => `<div>${line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') || '<br>'}</div>`).join('');
-/** Starts writing: a new message, or an answer to the open thread. What a pressed mailto link brings along (the people, `subject`, `text`) stands in the new message, and nothing is sent by it. */
-export function compose(mode: Mode, more: { to?: Address[]; cc?: Address[]; bcc?: Address[]; subject?: string; text?: string } = {}): void {
+/** Starts writing: a new message, or an answer to the open thread. What a pressed mailto link brings along (`wordsOf` in hand/link.ts) stands in the new message, and nothing is sent by it. */
+export function compose(mode: Mode, more: Partial<Body> = {}): void {
   // Before anything is begun: it could not be opened, and would stay behind as an empty draft.
   if (unsaved()) return;
   if (mode === 'new') {
     const box = home();
     if (!box) { if (mail.me?.mailboxes.length) toast('You may not send from this mailbox.', { fix: 'Ask whoever shares it with you for more.' }); else set({ setup: 'connect' }); return; }
-    return openDraft(fresh(box, { to: more.to ?? [], cc: more.cc ?? [], bcc: more.bcc ?? [], subject: more.subject?.replace(/\s+/g, ' ').trim().slice(0, 2000) ?? '', html: more.text?.trim() ? asHtml(more.text.slice(0, 100_000)) : '' }));
+    return openDraft(fresh(box, more));
   }
   const id = get().current;
   if (!id) return;

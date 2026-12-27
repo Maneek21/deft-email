@@ -101,9 +101,6 @@ export function runCommand(id: string) { const one = command(id); if (!one.ready
 const byKey = (key: string): Pick<Command, 'run' | 'ready'> | undefined => COMMANDS.find((one) => one.keys.includes(key)) ?? (/^(shift\+)?h$|^g [mn]$/.test(key) ? { run: () => void fetched(() => import('../team/early.ts')).then(() => { runCommand(COMMANDS.find((one) => one.keys.includes(key))!.id); }, () => {}) } : undefined);
 /** Some commands come with the windows. Whoever presses one of their keys before that waits for them a moment (`byKey`). */
 export const add = (before: string, ...some: Command[]) => COMMANDS.splice(COMMANDS.findIndex((one) => one.id === before), 0, ...some);
-const NAMES: Record<string, string> = { mod: MOD, shift: 'Shift', ArrowDown: '↓', ArrowUp: '↑', Escape: 'Esc' };
-/** "shift+u" and "g i" as the caps to draw. */
-export const caps = (key: string) => key.split(/[+ ](?=.)/).map((one) => NAMES[one] ?? (one.length === 1 ? one.toUpperCase() : one));
 
 /** A sign that a keyboard has only behind AltGr, or behind the option key of a Mac. Windows says Ctrl and Alt for that key. */
 const bySecondHand = (event: KeyboardEvent) => event.key.length === 1 && !/[\p{L}\p{N}\s]/u.test(event.key) && (event.getModifierState('AltGraph') || (event.altKey && (isMac || event.ctrlKey)));
