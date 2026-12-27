@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, readdirSync, renameSync, rmSync, writeFileSyn
 import { join } from 'node:path';
 import { beforeAll, describe, expect, test } from 'vitest';
 import { startFakeDeft } from '../../test/fake-deft/index.ts';
-import { install, putTogether, type Computer } from '../test/computer.ts';
+import { install, later, numbered, putTogether, type Computer } from '../test/computer.ts';
 import { desk, OPEN } from '../test/desk.ts';
 import { readSettings, saveSettings } from './settings.ts';
 
@@ -16,7 +16,7 @@ const breaks = (before: string) => (put: Put) => put('server/main.ts', 'backup.s
 let made: Record<'broken' | 'brokenNewer' | 'alone', string>;
 beforeAll(async () => {
   const make = (name: string, ...changes: ((put: Put) => void)[]) => putTogether(at.outside, { name, change: (put) => { for (const one of changes) one(put); } });
-  made = { broken: await make('broken', breaks('')), brokenNewer: await make('broken newer', tomorrow, breaks("store.db.prepare(\"UPDATE outgoing SET state = 'accepted'\").run();")), alone: await make('alone', (put) => put('package.json', '"version": "0.1.0"', '"version": "0.1.1"')) };
+  made = { broken: await make('broken', breaks('')), brokenNewer: await make('broken newer', tomorrow, breaks("store.db.prepare(\"UPDATE outgoing SET state = 'accepted'\").run();")), alone: await make('alone', numbered(later(1))) };
 }, 120_000);
 
 const comes = (it: Computer, folder: string, ...words: string[]) => { if (!existsSync(join(it.places.versions, stampOf(folder)))) stamps.set(folder, install(it, folder)); return at.from(folder, it, ...words); };

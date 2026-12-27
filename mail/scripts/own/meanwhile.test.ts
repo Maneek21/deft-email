@@ -7,18 +7,18 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { startFakeDeft } from '../../test/fake-deft/index.ts';
-import { install, putTogether, root, signIn, type Computer } from '../test/computer.ts';
+import { install, later, NOW, numbered, putTogether, root, signIn, type Computer } from '../test/computer.ts';
 import { desk, OPEN } from '../test/desk.ts';
 import { Tab } from '../test/tab.ts';
 import { noteChange } from './change.ts';
 import { readSettings, saveSettings } from './settings.ts';
 import { filesOf, versionOf } from './versions.ts';
 
-const at = desk(), PAGE = /open this one yourself: (\S+)/, NEXT = '0.1.2';
+const at = desk(), PAGE = /open this one yourself: (\S+)/, NEXT = later(2);
 /** The version of tomorrow, as `u` fetches it, and the same put together, because a test has no internet. */
 let next: string, github: Server;
 beforeAll(async () => {
-  next = await putTogether(at.outside, { name: 'the next', change: (put) => { put('package.json', '"version": "0.1.0"', `"version": "${NEXT}"`); put('server/store/workspace.ts', /`\];\s*$/, "`, 'CREATE TABLE from_tomorrow (id TEXT) STRICT'];\n"); } });
+  next = await putTogether(at.outside, { name: 'the next', change: (put) => { numbered(NEXT)(put); put('server/store/workspace.ts', /`\];\s*$/, "`, 'CREATE TABLE from_tomorrow (id TEXT) STRICT'];\n"); } });
   const packed = join(at.outside.path, 'packed');
   for (const file of filesOf(next)) { mkdirSync(join(packed, 'mail', file, '..'), { recursive: true }); copyFileSync(join(next, file), join(packed, 'mail', file)); }
   const git = (...args: string[]) => execFileSync('git', ['-C', packed, '-c', 'core.autocrlf=false', '-c', 'core.longpaths=true', '-c', 'user.name=Test', '-c', 'user.email=test@home.example', ...args], { maxBuffer: 50_000_000 });
@@ -197,7 +197,7 @@ describe('the copy before an update fails, and the old version runs on', () => {
     await two.talk([/^/, 'r'], ['type its folder', it.places.backups], ['Bring it back?', 'yes']);
     await two.shows('Your mail is back');
     await two.shows(OPEN);
-    expect([await at.waits(page), await versionAt(page.base), readSettings(it.places).version]).toEqual([[['on-hold', 'restored']], '0.1.0', old]);
+    expect([await at.waits(page), await versionAt(page.base), readSettings(it.places).version]).toEqual([[['on-hold', 'restored']], NOW, old]);
   }, 120_000);
   test('and so is the new address of the Deft', async () => {
     const moved = await startFakeDeft(), { it, lies } = await withNext(), disk = full(it), { one, page } = await waiting(it);
@@ -210,7 +210,7 @@ describe('the copy before an update fails, and the old version runs on', () => {
       disk.room();
       await one.talk([/^/, 'd'], ['Type the address of the other Deft', moved.url], ['the same Deft as before', 'yes']);
       await one.shows(`Your Deft is ${moved.url} now.`);
-      expect([await at.waits(page), await versionAt(page.base)]).toEqual([[['scheduled', null]], '0.1.0']);
+      expect([await at.waits(page), await versionAt(page.base)]).toEqual([[['scheduled', null]], NOW]);
     } finally { await moved.stop(); }
   }, 120_000);
 });
