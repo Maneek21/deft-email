@@ -104,7 +104,7 @@ When there is no newer version, when GitHub does not answer, or when only a part
 1. **Fetch the version you had, before anything else goes.** Take the address of the download in step 2 at the top, and write the number that you wrote down into it. Unpack it. The folder you began with can hold an older one still. *When that version is not there any more, stop here: nothing has changed, and Email goes on as it is.*
 2. Type `x`, then `2`, then `yes`. *The program goes, and your data, key and backups stay. The window says in which folder.* Copy its name out of the window: you may need it in step 4.
 3. Start the version from step 1, as in step 3 at the top. *Mostly everything is there as you left it.*
-4. A newer version may have changed the form of your data. An older one cannot read that. Then the window says *"Your mail was last opened by a newer version of Email"*, and nothing is lost. Type `r`. Open the folder that the window named in step 2. Your computer hides it, so put its name into the address line of the Explorer, or press Shift, Command and G in the Finder of a Mac and put it in there. In it open `before`, then the last of the folders whose names begin with `version-` and go on with the day and the time of an update, then the one with the name of your Deft. Pull the file `workspace.db` into the window, press Enter, and say yes. Then sign in again. *Your mail is as it was right before that update.* What you wrote since then is not in Email any more, but kept aside. Mail that was waiting is on hold, and you decide.
+4. A newer version may have changed the form of your data. An older one cannot read that. Then the window says *"Your mail was last opened by a newer version of Email"*, and nothing is lost. Type `r`. Open the folder that the window named in step 2. Your computer hides it, so put its name into the address line of the Explorer, or press Shift, Command and G in the Finder of a Mac, or Ctrl and L in the window of your files on Linux, and put it in there. In it open `before`, then the last of the folders whose names begin with `version-` and go on with the day and the time of an update, then the one with the name of your Deft. Pull the file `workspace.db` into the window, press Enter, and say yes. Then sign in again. *Your mail is as it was right before that update.* What you wrote since then is not in Email any more, but kept aside. Mail that was waiting is on hold, and you decide.
 
 `u` would bring the newer version again. So wait with it until there is one after that. If Email was to start with your computer, type `s` once more: step 2 has ended that.
 
@@ -257,10 +257,10 @@ Each version has a name, and this guide names the newest one. So read it [here](
    ```sh
    NOW=email-$(date -u +%Y-%m-%dT%H-%M-%S)
    docker compose restart email &&
-   docker compose exec -e NOW=$NOW email sh -c 'cd /backups && for i in $(seq 150); do new=$(ls | grep "^email-[0-9-]*T[0-9-]*Z[.]backup$" | tail -1); [ "$new" \> "$NOW" ] && break; sleep 2; done; [ "$new" \> "$NOW" ] && to=before-$(date -u +%Y-%m-%d-%H%M%S) && mkdir $to && cp $new $to && (test ! -d files || cp -r files $to) && ls -d $PWD/$to/*.backup || echo "No new backup was made. Do not update yet."'
+   docker compose exec -e NOW=$NOW email sh -c 'cd /backups && for i in $(seq 150); do new=$(ls | grep "^email-[0-9-]*T[0-9-]*Z[.]backup$" | tail -1); [ "$new" \> "$NOW" ] && break; sleep 2; done; [ "$new" \> "$NOW" ] && to=before-$(date -u +%Y-%m-%d-%H%M%S) && mkdir $to && cp $new $to && (test ! -d files || cp -r files $to) && ls -d $PWD/$to/*.backup || echo "No new backup was put aside. Do not update yet."'
    ```
 
-   *It says where the backup lies: `/backups/before-` and so on.* Write that down too. When it says that none was made, `docker compose logs email` says why. What somebody writes from now on is not in it, so go on with step 3 at once.
+   *It says where the backup lies: `/backups/before-` and so on.* Write that down too. When it says that none was put aside, look at `docker compose logs email` and at whether the disk is full, and do this step again. What somebody writes from now on is not in it, so go on with step 3 at once.
 3. **Take the new version:**
 
    ```sh
