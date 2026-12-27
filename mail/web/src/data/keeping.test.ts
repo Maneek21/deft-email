@@ -245,6 +245,15 @@ test('a clock that is wrong by weeks keeps nobody from signing in, or from stayi
 });
 
 // ── The page is closed in the middle of a word ──────────────────
+test('signing out counts what another open tab is still bringing into the store', async () => {
+  const one = await it.open(), two = await it.open();
+  inside(one.mail).copy!.keepWriting = () => new Promise(() => {});
+  write(one);
+  one.mail.leaveWords();
+  expect((await two.mail.unsentAll()).drafts).toBe(1);
+  // In its own tab it is counted once.
+  expect((await one.mail.unsentAll()).drafts).toBe(1);
+});
 test('words that the store had not taken when the page was closed are there in the next one, once, and nothing of them stays after a sign-out', async () => {
   const leave = (one: Tab) => { inside(one.mail).copy!.keepWriting = () => new Promise(() => {}); };
   let one = await it.open();

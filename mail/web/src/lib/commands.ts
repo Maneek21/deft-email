@@ -112,7 +112,7 @@ function named(event: KeyboardEvent): string {
 }
 export const isTyping = (target: EventTarget | null) => target instanceof HTMLElement && (target.matches('input:not([type="checkbox"]):not([type="radio"]):not([type="button"]), textarea, select, [role="textbox"]') || target.isContentEditable);
 /** The list or the thread has the page: no window, no settings, no editor and no answer of Defty stands there. Only then a key does something to mail, wherever the keyboard is. */
-const free = (s: State) => !s.overlay && !windowOpen() && !s.setup && !s.writing && !begins.soon && s.asking === null && mail.me?.mailboxes.length !== 0;
+const clear = (s: State) => !s.overlay && !windowOpen() && !s.setup, free = (s: State) => clear(s) && !s.writing && !begins.soon && s.asking === null && mail.me?.mailboxes.length !== 0;
 /** Where one is. */
 const spot = (s: State) => [s.where, s.box, s.label, s.search === null, s.current, s.opened, s.selected.size > 0].join('|');
 /** The first of two keys, and where it was pressed. */
@@ -130,8 +130,8 @@ export function onKey(event: KeyboardEvent) {
   if (key === 'mod+k') { if (at('[data-editor]')) return; event.preventDefault(); if (s.overlay?.kind === 'palette') closeTop(); else openOver('palette'); return; }
   if (key === 'Escape') { event.preventDefault(); return begins.soon ? begins.soon.end() : back(); }
   if (typing || (!bySecondHand(event) && (event.altKey || (isMac ? event.ctrlKey : event.metaKey)))) return;
-  // An answer that has no field yet: what is typed goes into it.
-  if (!key.startsWith('mod+') && typeAhead(event.key)) return event.preventDefault();
+  // An answer that has no field yet: what is typed goes into it, unless something lies over it.
+  if (clear(s) && !key.startsWith('mod+') && typeAhead(event.key)) return event.preventDefault();
   if (key === '?') return take(byKey(key));
   if (!free(s)) return;
   if (/^(shift\+)?(Enter| )$/.test(key) && at(press)) return;

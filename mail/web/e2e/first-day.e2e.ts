@@ -1,7 +1,7 @@
 /** What somebody expects who comes from another mail program and opens this one for the first time. */
 import { expect, type Page } from '@playwright/test';
 import { command, editor, goTo, openSettings } from './hand.ts';
-import { drafts, isPhone, open, openRow, put, row, settled, standInOnly, test, turn } from './page.ts';
+import { current, drafts, isPhone, open, openRow, put, row, settled, standInOnly, test, turn } from './page.ts';
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
 const wider = async (page: Page) => { await page.setViewportSize({ width: 1440, height: 900 }); await button(page, 'Wide menu').click(); };
@@ -227,6 +227,97 @@ test('a reply that waits for the text does not open over what the person has gon
   await rest();
   await expect(page.locator('.composer')).toHaveCount(0);
 });
+test('what is typed for a new message before the editor is here stands in To', async ({ page }) => {
+  test.skip(isPhone(page));
+  let come!: () => void;
+  const late = new Promise<void>((go) => { come = go; });
+  await page.route('**/Thread-*.js', async (route) => { await late; await route.continue(); });
+  await open(page);
+  await expect(page.locator('.row[data-row]').first()).toBeVisible();
+  await page.keyboard.press('c'); await page.keyboard.type('adaa'); await page.keyboard.press('Backspace');
+  come();
+  const to = page.getByLabel('To', { exact: true });
+  await expect(to).toBeFocused();
+  await expect(to).toHaveValue('ada');
+  await page.keyboard.type('@post.example,');
+  await expect(page.locator('.to-chip')).toHaveText([/ada@post\.example/]);
+});
+test('what is typed after an address was pressed in another program stands in the text, before the editor is here too', async ({ page }) => {
+  test.skip(isPhone(page));
+  let come!: () => void;
+  const late = new Promise<void>((go) => { come = go; });
+  await page.route('**/Thread-*.js', async (route) => { await late; await route.continue(); });
+  await open(page);
+  await expect(page.locator('.row[data-row]').first()).toBeVisible();
+  const before = (await drafts(page)).length;
+  await page.evaluate(() => { location.hash = '#mailto=mailto:bo@post.example?subject=Vans%26body=Dear%20Bo,'; });
+  await expect.poll(async () => (await drafts(page)).length, { timeout: 5000 }).toBe(before + 1);
+  await page.keyboard.type('two are free');
+  come();
+  await expect(editor(page)).toContainText('two are free');
+  await expect(page.locator('.to-chip')).toHaveText([/bo@post\.example/]);
+  await expect(page.getByText('so this is a message of its own')).toHaveCount(0);
+});
+test('an address that is typed ahead ends with Tab or Enter as in the line itself, and is there after a reload', async ({ page, quiet }) => {
+  test.skip(isPhone(page));
+  let come!: () => void, away = new Promise<void>((go) => { come = go; });
+  await page.route('**/Thread-*.js', async (route) => { await away; await route.continue().catch(() => {}); });
+  await open(page);
+  await expect(page.locator('.row[data-row]').first()).toBeVisible();
+  await page.keyboard.press('c'); await page.keyboard.type('ada@post.example'); await page.keyboard.press('Tab'); await page.keyboard.type('bo@post.example'); await page.keyboard.press('Enter'); await page.keyboard.type('cy@po');
+  const to = page.getByLabel('To', { exact: true }), chips = page.locator('.to-chip');
+  come();
+  await expect(to).toBeFocused();
+  await expect(to).toHaveValue('cy@po');
+  await expect(chips).toHaveText([/ada@post\.example/, /bo@post\.example/]);
+  await page.keyboard.type('st.example,');
+  await expect(chips).toHaveCount(3);
+  // The same, and the page goes before the editor has come.
+  away = new Promise<void>((go) => { come = go; });
+  await page.reload();
+  await expect(page.locator('.row[data-row]').first()).toBeVisible();
+  await page.keyboard.press('c'); await page.keyboard.type('dora@post.example'); await page.keyboard.press('Tab');
+  const late = come;
+  away = Promise.resolve();
+  await page.reload();
+  late();
+  await goTo(page, 'Drafts');
+  await page.locator('.row', { hasText: 'dora' }).locator('[data-main]').click();
+  await expect(chips).toHaveText([/dora@post\.example/]);
+  quiet.length = 0;
+});
+test('what is typed before the editor and the store are here is there after a reload, and Tab goes on to other buttons', async ({ page, quiet }) => {
+  test.skip(isPhone(page));
+  let away = true;
+  await page.route(/\/(Thread|written)-[^/]*\.js/, async (route) => { if (away) await new Promise((go) => setTimeout(go, 60_000)); await route.continue().catch(() => {}); });
+  await open(page);
+  await expect(page.locator('.row[data-row]').first()).toBeVisible();
+  await page.keyboard.press('j'); await page.keyboard.press('r'); await page.keyboard.type('Yes, we can');
+  await expect(page.locator('.row[data-current="true"]')).toContainText('Draft');
+  const box = page.locator('.row[data-current="true"]').getByRole('checkbox'), thread = (await current(page))!;
+  await page.keyboard.press('Tab'); await box.focus(); await page.keyboard.press('Space');
+  await expect(box).toBeChecked();
+  away = false;
+  await page.reload();
+  await row(page, thread).locator('[data-main]').click();
+  await button(page, 'Go on with your reply').click();
+  await expect(editor(page)).toHaveText('Yes, we can');
+  quiet.length = 0;
+});
+test('whoever writes an address while the text of the mail comes goes on with it', async ({ page }) => {
+  test.skip(isPhone(page));
+  await open(page);
+  await put(page, { slow: 2500 });
+  await turn(page, 'mailFrom', 'more', 'lena', 'One more thing');
+  await row(page, 'more').locator('[data-main]').click(); await page.keyboard.press('r'); await page.keyboard.type('Yes');
+  await expect(editor(page)).toHaveText('Yes');
+  const to = page.getByLabel('To', { exact: true });
+  await to.click(); await page.keyboard.type('ada@po');
+  await expect(page.locator('.to-chip')).toHaveText([/lena/i], { timeout: 10_000 });
+  await expect(to).toBeFocused();
+  await page.keyboard.type('st.example,');
+  await expect(page.locator('.to-chip')).toHaveText([/lena/i, /ada@post\.example/]);
+});
 test('the first letter of a reply is a draft, also while the mail is not here, and whom it goes to comes with the text of the mail', async ({ page }) => {
   test.skip(isPhone(page));
   await open(page);
@@ -329,6 +420,7 @@ test('beside a reply that is there already the words of a forward are a message 
   await page.keyboard.press('f'); await page.keyboard.type('Please see');
   await expect(page.locator('.composer.fresh')).toBeVisible();
   await expect(editor(page)).toHaveText('Please see'); await expect(editor(page)).toBeFocused();
+  await expect(page.locator('.toasts')).toContainText('so this is a message of its own');
   await page.keyboard.press('Escape');
   await expect(page.locator('.toasts')).toContainText('Saved in Drafts.');
   await main.click(); await page.keyboard.press('r');
@@ -348,6 +440,7 @@ test('while a reply waits for the text, Tab and Enter press the button that has 
   // A blank is no letter, and leaves no draft behind.
   await turn(page, 'mailFrom', 'less', 'lena', 'And one less');
   await row(page, 'less').locator('[data-main]').click(); await page.keyboard.press('r'); await page.keyboard.press('Space');
+  await expect(page.locator('.reader').getByRole('heading', { name: 'And one less' })).toBeVisible();
   await page.locator('.reader').getByRole('button', { name: 'Archive', exact: true }).first().focus(); await page.keyboard.press('Enter');
   await expect(page.locator('.toasts')).toContainText('archived');
   await expect(row(page, 'less')).toHaveCount(0);

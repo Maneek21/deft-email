@@ -1,8 +1,15 @@
 /** What just happened, at the foot of the list, with the way back. */
 import { useEffect, useRef, useState } from 'react';
 import { Undo2, X } from 'lucide-react';
-import { dismiss, holdToasts, useApp } from '../lib/store.ts';
+import { dismiss, holdToasts, mail, toast, useApp } from '../lib/store.ts';
+import { many } from '../lib/text.ts';
 import { IconButton, usePhone } from './bits.tsx';
+
+// Said once, for everything that this browser did not take. The question whether to leave is asked in write/index.tsx.
+addEventListener('beforeunload', () => {
+  const n = mail.atRisk();
+  if (n) toast(`${many(n, 'thing')} you wrote or pressed ${n === 1 ? 'is' : 'are'} only in this page.`, { fix: 'This browser did not keep it. Stay until it is saved.' });
+});
 
 /** Said once to a screen reader, and seen going down. */
 function Countdown({ until }: { until: number }) {
