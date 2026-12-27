@@ -254,7 +254,7 @@ Each version has a name, and this guide names the newest one. So read it [here](
 
    ```sh
    docker compose restart email && sleep 20
-   docker compose exec email sh -c 'cd /backups && to=before-$(date +%Y-%m-%d-%H%M) && mkdir $to && cp $(ls | grep "^email-.*backup$" | tail -1) $to && (test ! -d files || cp -r files $to) && ls -d $PWD/$to/*.backup'
+   docker compose exec email sh -c 'cd /backups && to=before-$(date +%Y-%m-%d-%H%M%S) && mkdir $to && cp $(ls | grep "^email-.*backup$" | tail -1) $to && (test ! -d files || cp -r files $to) && ls -d $PWD/$to/*.backup'
    ```
 
    *It says where the backup lies: `/backups/before-` and so on.* Write that down too.
@@ -279,7 +279,7 @@ docker compose up -d --build --wait
 
 ```sh
 docker compose stop &&
-docker compose run --rm email node dist/server/store/restore.js /backups/before-2026-01-31-1000/email-2026-01-31T10-00-00-000Z.backup &&
+docker compose run --rm email node dist/server/store/restore.js /backups/before-2026-01-31-100000/email-2026-01-31T10-00-00-000Z.backup &&
 docker compose up -d --wait
 ```
 
