@@ -456,7 +456,7 @@ export class StandIn {
   /** What an agent asked about a draft, before an action took it away. */
   private readonly askedBefore = new Map<string, NonNullable<Draft['askedToSend']>>();
   private addDraft(body: Partial<DraftBody> & Pick<DraftBody, 'mode' | 'mailbox'>, savedAt = this.now(), key = `made-${this.made + 1}`, versionOf: string | null = null): Draft {
-    const draft: Draft = { from: person(ME).email, thread: null, answers: null, to: [], cc: [], bcc: [], subject: '', html: '', files: [], signature: true, quote: true, ...body, id: this.id('draft'), revision: 1, savedAt, startedAt: savedAt, writtenBy: null, edited: false, mayHaveGone: null, askedToSend: null, versionOf, lacks: [], key };
+    const draft: Draft = { from: this.boxes.find((one) => one.id === body.mailbox)?.email ?? person(ME).email, thread: null, answers: null, to: [], cc: [], bcc: [], subject: '', html: '', files: [], signature: true, quote: true, ...body, id: this.id('draft'), revision: 1, savedAt, startedAt: savedAt, writtenBy: null, edited: false, mayHaveGone: null, askedToSend: null, versionOf, lacks: [], key };
     this.drafts.set(draft.id, draft);
     return draft;
   }
@@ -710,7 +710,7 @@ export class StandIn {
       if (!held) { held = { id: this.id('thread'), mailbox: draft.mailbox, subject: draft.subject || '(no subject)', group: 'rest', why: null, due: null, starred: false, labels: [], snoozedUntil: null, owner: null, draft: null, version: 1, client: '', hidden: false, messages: [] }; }
       const out = this.goOut('mail', alone ? null : held, draft.mailbox, draft.to.length ? draft.to : to, draft.subject, { people: to.map((one) => ({ email: one.email, is: 'waiting', text: null })), draft: draft.id, words: alone ? plain(draft.html) : null, ...(newer || late ? { state: 'on-hold', hold: late ? 'late' : 'newer-mail', text: late ? 'You pressed Send more than an hour ago.' : 'New mail came to this thread after you pressed Send.', fix: 'Look at it again, then send it.' } : at ? { state: 'scheduled', goesAt: at } : {}) });
       held.version++; held.draft = null;
-      const html = draft.html + (draft.signature ? this.boxes.find((one) => one.id === draft.mailbox)?.signature ?? '' : '');
+      const signed = draft.signature && this.boxes.find((one) => one.id === draft.mailbox)?.signature, html = `${draft.html}${signed ? `<br>${signed}` : ''}`;
       held.messages.push({ id: this.id('mail'), thread: held.id, place: 'sent', unread: false, from: this.from(draft.mailbox, draft.from), to: draft.to, cc: draft.cc, bcc: draft.bcc, replyTo: [], at: this.now(), html, quoted: null, text: plain(html), files: draft.files, invite: null, pictures: 0, unsubscribe: null, warning: null, mine: true, draftedBy: draft.writtenBy, sentBy: { id: ME, name: person(ME).name }, outgoing: out, missing: null, copies: 1, since: held.version });
       this.drafts.delete(draft.id); this.sent.set(out.id, draft);
       this.tell({ is: 'draft-gone', id: draft.id });
