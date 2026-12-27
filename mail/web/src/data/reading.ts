@@ -6,9 +6,9 @@ import type { DeftLink, Message } from '../../../shared/types.ts';
 import { begunIn, moveNote } from '../deft/notes.ts';
 import { load, Trouble } from './client.ts';
 import { answer } from './copy.ts';
-import { KEEP_IN_MEMORY, type Mail } from './mail.ts';
+import { KEEP_IN_MEMORY, type Became, type Mail } from './mail.ts';
 import { missing as textsFor } from './tidy.ts';
-import { keysOf, pressOf, type Waiting } from './waiting.ts';
+import { keysOf, makes, pressOf, type Pressed, type Waiting } from './waiting.ts';
 
 const TEXTS = 25;
 /** So often the copy is put in order. */
@@ -82,6 +82,12 @@ export async function fill(m: Mail) {
   } catch { /* the next event starts it again */ } finally { m.filling = false; }
 }
 
+/** The same wish once more. The server looks for it first. Deft has no key for a file, so there the person says that they have looked. */
+export function again(m: Mail, one: Waiting): Promise<Became> {
+  const ask = makes(one)!, { thread, card } = one.what as Extract<Pressed, { is: 'ask' }>;
+  m.settled(one);
+  return ask.name === 'keepFile' ? m.make({ ...ask, in: { ...ask.in, key: crypto.randomUUID(), sure: true } }, thread ?? '') : m.make(ask, thread ?? '', card, true);
+}
 /** The pages that were open when somebody looked last. */
 const wereOpen = new WeakMap<Mail, ReadonlySet<string>>();
 /**

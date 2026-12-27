@@ -17,7 +17,7 @@ import type { Tabs } from './tabs.ts';
 import type { Card } from '../deft/drafts.ts';
 import { Uploads, type UploadHost } from './uploads.ts';
 import type { Writing } from './versions.ts';
-import { ELSEWHERE, laneOf, makes, OPEN, pressOf, sends, type Lane, type LaterAsk, type Making, type Pressed, type Saw, type Waiting } from './waiting.ts';
+import { ELSEWHERE, laneOf, OPEN, pressOf, sends, type Lane, type LaterAsk, type Making, type Pressed, type Saw, type Waiting } from './waiting.ts';
 
 /** `asking`: before it is known whose mail may be shown. Nothing of the mail is shown in any phase but `in`. */
 export type Phase = 'starting' | 'asking' | 'signed-out' | 'in';
@@ -911,12 +911,8 @@ export class Mail {
     return new Promise((done) => { this.answers_.set(one.n, (what) => done(what === OPEN ? { is: 'open' } : what === ELSEWHERE ? { is: 'elsewhere' } : what ? { is: 'made', link: what as DeftLink } : { is: 'not' })); });
   }
   unsureFor(thread: string) { return this.unsure.filter((one) => one.what.is === 'ask' && one.what.thread === thread); }
-  /** The same wish once more. The server looks for it first. Deft has no key for a file, so there the person says that they have looked. */
-  tryAgainFor(one: Waiting): Promise<Became> {
-    const ask = makes(one)!, { thread, card } = one.what as Extract<Pressed, { is: 'ask' }>;
-    this.settled(one);
-    return ask.name === 'keepFile' ? this.make({ ...ask, in: { ...ask.in, key: uuid(), sure: true } }, thread ?? '') : this.make(ask, thread ?? '', card, true);
-  }
+  /** The same wish once more. When that part of the page did not come, it stands there as before. */
+  async tryAgainFor(one: Waiting): Promise<Became> { return await this.reading('again', one) ?? { is: 'open' }; }
   /** Found, or the person has seen to it. */
   settled(one: Waiting) { this.unsure = this.unsure.filter((x) => x.n !== one.n); this.unkept.delete(one.n); void this.copy?.dropWaiting(one.n); this.changed(); }
   /** What stands in the editor of this draft: with its files, also those that still go up, the signature that goes along, and the warning over it. */
