@@ -19,8 +19,8 @@ export const seldom = (): Command[] => [
 ];
 
 const PARTS = /[^\p{L}\p{N}]+/u, low = (text: string) => text.toLowerCase().split(PARTS).filter(Boolean);
-/** How well a command answers what was typed, and null when it does not: each word has to begin one of its own. First come those whose name begins like it, then those with the words in the name, and then what others call it. */
+/** How well a command answers what was typed, and null when it does not: each word has to begin one of its own, or be more than one of it. First come those whose name begins like it, then those with the words in the name, and then what others call it. */
 export function fits(typed: string, name: string, more: string, id: string): number | null {
-  const words = low(typed), own = low(name), all = [...own, ...low(more), ...low(ALSO[id] ?? '')], begins = (some: string[]) => words.every((word) => some.some((one) => one.startsWith(word)));
+  const words = low(typed), own = low(name), all = [...own, ...low(more), ...low(ALSO[id] ?? '')], begins = (some: string[]) => words.every((word) => some.some((one) => one.startsWith(word) || `${one}s` === word));
   return !words.length || !begins(all) ? null : name.toLowerCase().startsWith(typed.trim().toLowerCase()) ? 0 : begins(own) ? 1 : 2;
 }
