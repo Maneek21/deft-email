@@ -620,12 +620,10 @@ export class StandIn {
     thread: ({ id }) => this.whole(this.get(id!)),
     threadsById: (_, { ids }) => ({ threads: [...new Set(ids.map((id) => this.joined.get(id) ?? id))].flatMap((id) => { const held = this.threads.get(id); return held && !held.hidden ? [this.whole(held)] : []; }) }),
     act: (_, { id, threads, ...what }) => this.once(`act ${id}`, () => {
-      const held = threads.flatMap((one) => { const here = this.threads.get(this.joined.get(one.id) ?? one.id); return here ? [{ here, seen: one.seen }] : []; });
-      if (what.do === 'own' && what.person !== null) {
-        const { person: who } = what, no = held.find(({ here }) => !this.mayHave(here.mailbox, who));
-        if (no) throw new Refuse(409, 'not-allowed', this.access.get(no.here.mailbox)?.has(who) ? 'This person may not answer in this mailbox.' : 'This person can not open this mailbox.', this.access.get(no.here.mailbox)?.has(who) ? 'Choose somebody else.' : 'Share it with them first.');
-        this.gaveTo = [who, ...this.gaveTo.filter((one) => one !== who)];
-      }
+      const who = what.do === 'own' ? what.person : null, all = threads.flatMap((one) => { const here = this.threads.get(this.joined.get(one.id) ?? one.id); return here ? [{ here, seen: one.seen }] : []; });
+      // Whoever may not answer in the mailbox of a thread is not given it. The others go.
+      const no = who === null ? [] : all.filter(({ here }) => !this.mayHave(here.mailbox, who)), held = all.filter((one) => !no.includes(one));
+      if (who !== null && held.length) this.gaveTo = [who, ...this.gaveTo.filter((one) => one !== who)];
       this.undos.set(id, held.map(({ here }) => { const { version: _, ...back } = structuredClone(here); return { id: here.id, back }; }));
       for (const { here, seen } of held) {
         // Only the mail that was there when the person looked. Our own stays in Sent, but for the bin.
@@ -660,7 +658,8 @@ export class StandIn {
       }
       this.changed(held.map((one) => one.here));
       if (what.do === 'label') this.tellLabels(held[0]?.here.mailbox ?? 'ines');
-      return this.doneWith(id, held.map((one) => one.here), threads.filter((one) => !this.threads.has(one.id)).map((one) => one.id), this.now() + 300_000, what.do === 'move' && what.to === 'archive' ? { place: 'out' } : what.do === 'label' && what.on ? { label: what.label } : null);
+      const done = this.doneWith(id, held.map((one) => one.here), threads.filter((one) => !this.threads.has(one.id)).map((one) => one.id), this.now() + 300_000, what.do === 'move' && what.to === 'archive' ? { place: 'out' } : what.do === 'label' && what.on ? { label: what.label } : null);
+      return { ...done, threads: [...done.threads, ...no.map(({ here }) => ({ id: here.id, ok: false, text: this.access.get(here.mailbox)?.has(who!) ? 'This person may not answer in this mailbox. Choose somebody else.' : 'This person can not open this mailbox. Share it with them first.' }))] };
     }),
     undo: ({ id }) => this.once(`undo ${id}`, () => {
       const backs = this.undos.get(id!);

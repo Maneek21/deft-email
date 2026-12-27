@@ -376,4 +376,4 @@ textarea.input { display: block; padding-block: 7px; resize: none; }
   .chosen-bar .icon-button { flex: 0 1 44px; min-width: 40px; } .chosen-bar p { padding-left: 4px; font-size: .875rem; } .chosen-bar { gap: 0; padding: 0 2px; }
   .page-title { font-size: 1.5625rem; line-height: 1.9375rem; }
 }
-@media (max-width: 23.75em) { .chosen-bar .long-word { display: none; } }
+@media (max-width: 23.75em) { .chosen-bar .long-word { display: none; } .chosen-bar .icon-button { min-width: 32px; } }
