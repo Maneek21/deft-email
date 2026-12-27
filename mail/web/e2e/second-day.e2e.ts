@@ -313,7 +313,7 @@ test('a row of a shared mailbox is dragged onto “Given to me”, and onto “N
   await page.mouse.up();
   await expect(toasts(page)).toContainText('Nobody has it now.');
   await settled(page);
-  expect(await moves(page)).toEqual(['own', 'own']);
+  expect((await heard(page)).filter((one) => one.body?.do === 'own').map((one) => (one.body as { person?: string | null }).person)).toEqual([expect.any(String), null]);
 });
 test('all chosen rows go together, onto a label and into a folder of their mailbox', async ({ page }) => {
   test.skip(isPhone(page), 'It is for the mouse.');
