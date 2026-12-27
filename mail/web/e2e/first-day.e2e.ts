@@ -258,3 +258,24 @@ test('a notice that stands there when the page opens pushes nothing down', async
   expect([...new Set(await page.evaluate(() => (window as unknown as { tops: number[] }).tops))]).toHaveLength(1);
 });
 
+
+test('Escape out of a private note, and folding all messages, leave the keyboard in the thread', async ({ page }) => {
+  test.skip(isPhone(page), 'a keyboard');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page);
+  await openRow(page, 'proof');
+  await expect(page.locator('.message').nth(1)).toBeVisible();
+  const at = () => page.evaluate(() => document.activeElement?.closest('[data-message]')?.getAttribute('data-message') ?? (document.activeElement?.matches('[data-thread-scroll]') ? 'the thread' : document.activeElement?.tagName));
+  await page.keyboard.press('Shift+n');
+  await page.keyboard.type('Ask her again on Friday');
+  await page.keyboard.press('Escape');
+  expect(await at()).toBe('the thread');
+  await expect(page.locator('#team-note')).toHaveValue('Ask her again on Friday');
+  await page.keyboard.press('p');
+  const here = await at();
+  expect(here).toMatch(/^\d+$/);
+  await page.keyboard.press(';');
+  expect(await at()).toBe(here);
+  await page.keyboard.press(':');
+  expect(await at()).toBe(here);
+});

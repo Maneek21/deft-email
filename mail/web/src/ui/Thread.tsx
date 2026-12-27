@@ -1,5 +1,6 @@
 import '../styles/later.css';
 import { Fragment, memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Archive, ArrowLeft, Bell, BookOpen, CalendarDays, ChevronDown, ChevronUp, Clock, CornerUpLeft, EllipsisVertical, Forward, Lock, MapPin, PanelRight, PenLine, Repeat, ReplyAll, ShieldAlert, SquareCheck, Star, Trash2 } from 'lucide-react';
 import type { Address, Attachment, Invite, Message, Thread as ThreadType, ThreadRow } from '../../../shared/types.ts';
 import { archive, archiveWord, goTo, moveTo, step, toggleStar } from '../lib/actions.ts';
@@ -182,7 +183,13 @@ function Messages({ thread }: { thread: ThreadType }) {
   useLayoutEffect(() => {
     const on = (event: Event) => {
       const what = (event as CustomEvent<string>).detail, el = pane();
-      if (what === 'unfold' || what === 'fold') { setUnfolded(true); setOpen(new Set(what === 'unfold' ? messages.map((one) => one.id) : [])); return; }
+      if (what === 'unfold' || what === 'fold') {
+        const at = document.activeElement?.closest<HTMLElement>('.message')?.dataset.message;
+        flushSync(() => { setUnfolded(true); setOpen(new Set(what === 'unfold' ? messages.map((one) => one.id) : [])); });
+        // A message that is drawn anew keeps the keyboard.
+        if (at) el.querySelector<HTMLElement>(`[data-message="${at}"] button`)?.focus({ preventScroll: true });
+        return;
+      }
       const all = [...el.querySelectorAll<HTMLElement>('.message')], here = all.findIndex((one) => one.contains(document.activeElement)), seen = all.findIndex((one) => one.offsetTop + one.offsetHeight > el.scrollTop + 40);
       if (what === 'mark') { const frame = (all[here === -1 ? seen : here] ?? el).querySelector<HTMLIFrameElement>('.mail-frame') ?? el.querySelector<HTMLIFrameElement>('.mail-frame'), page = frame?.contentDocument; if (page) { frame.focus(); page.getSelection()?.selectAllChildren(page.body); } return; }
       const next = all[Math.max(0, Math.min(all.length - 1, here === -1 ? (what === 'next' ? seen : seen - 1) : here + (what === 'next' ? 1 : -1)))];
