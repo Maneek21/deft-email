@@ -6,7 +6,7 @@ import type { Out } from './routes.ts';
 import type { DeftLink, Note, Outgoing } from '../../../shared/types.ts';
 import { load, Trouble, type Ask } from './client.ts';
 import { noteBack } from '../deft/notes.ts';
-import type { Mail } from './mail.ts';
+import type { Became, Mail } from './mail.ts';
 import { named, same } from './versions.ts';
 import { ELSEWHERE, laneOf, makes, many, OPEN, pressOf, sends, type Lane, type Pressed, type Saw, type SendRequest, type Waiting } from './waiting.ts';
 
@@ -229,6 +229,12 @@ function apart(m: Mail, one: Waiting, text: string) {
   lose(m, { ...one, what: { ...what, ask: { ...what.ask, in: { ...what.ask.in, key } }, card: { ...what.card, kept: { ...kept, key, was: kept.key } } } as Pressed }, { text, fix: 'Open it again to save this one as well.', no: true });
 }
 const FROM_ANOTHER = 'One from another window is there already. What you typed here can be missing in it.';
+/** The same wish once more. The server looks for it first. Deft has no key for a file, so there the person says that they have looked. */
+export function sameAgain(m: Mail, one: Waiting): Promise<Became> {
+  const ask = makes(one)!, { thread, card } = one.what as Extract<Pressed, { is: 'ask' }>;
+  m.settled(one);
+  return ask.name === 'keepFile' ? m.make({ ...ask, in: { ...ask.in, key: crypto.randomUUID(), sure: true } }, thread ?? '') : m.make(ask, thread ?? '', card, true);
+}
 /**
  * Deft has the thing of this card now. When it had refused this one, the thing came from another window. When nobody knew what became of this one, only the server can say whether it was made with these words: it is asked once more, and makes nothing twice.
  * Where another window has seen to this one, it took it out of the store, and nothing is left to do.
@@ -240,7 +246,7 @@ export async function elsewhere(m: Mail, one: Waiting) {
   if (!now || life !== m.life || !m.unsure.includes(now)) return;
   // Another window with the same line can have been quicker, and has the words under the same number. That row is not touched.
   m.unsure = m.unsure.filter((x) => x !== now);
-  if (left !== false) { if (now.open?.no) apart(m, now, FROM_ANOTHER); else void m.tryAgainFor(now); }
+  if (left !== false) { if (now.open?.no) apart(m, now, FROM_ANOTHER); else void sameAgain(m, now); }
   m.changed();
 }
 /** The server said no: what was shown goes back, and the person hears why. */

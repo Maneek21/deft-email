@@ -912,7 +912,10 @@ export class Mail {
   }
   unsureFor(thread: string) { return this.unsure.filter((one) => one.what.is === 'ask' && one.what.thread === thread); }
   /** The same wish once more. When that part of the page did not come, it stands there as before. */
-  async tryAgainFor(one: Waiting): Promise<Became> { return await this.reading('again', one) ?? { is: 'open' }; }
+  async tryAgainFor(one: Waiting): Promise<Became> {
+    const { life } = this, out = await load(() => import('./out.ts')).catch(() => null);
+    return out && life === this.life ? out.sameAgain(this, one) : { is: 'open' };
+  }
   /** Found, or the person has seen to it. */
   settled(one: Waiting) { this.unsure = this.unsure.filter((x) => x.n !== one.n); this.unkept.delete(one.n); void this.copy?.dropWaiting(one.n); this.changed(); }
   /** What stands in the editor of this draft: with its files, also those that still go up, the signature that goes along, and the warning over it. */
