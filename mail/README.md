@@ -101,11 +101,12 @@ When there is no newer version, when GitHub does not answer, or when only a part
 
 **If it runs and you want the one before all the same:**
 
-1. Type `x`, then `2`, then `yes`. *The program goes, and your data, key and backups stay. The window says in which folder.* Copy its name out of the window: you may need it in step 3.
-2. Take the address of the download in step 2 at the top, and write the number that you wrote down into it. Unpack that version and start it, as in step 3 there. The folder you began with can hold an older one still. *Mostly everything is there as you left it.*
-3. A newer version may have changed the form of your data. An older one cannot read that. Then the window says *"Your mail was last opened by a newer version of Email"*, and nothing is lost. Type `r`. Open the folder that the window named in step 1. Your computer hides it, so put its name into the address line of the Explorer, or press Shift, Command and G in the Finder of a Mac and put it in there. In it open `before`, then the last of the folders whose names begin with `version-` and go on with the day and the time of an update, then the one with the name of your Deft. Pull the file `workspace.db` into the window, press Enter, and say yes. Then sign in again. *Your mail is as it was right before that update.* What you wrote since then is not in Email any more, but kept aside. Mail that was waiting is on hold, and you decide.
+1. **Fetch the version you had, before anything else goes.** Take the address of the download in step 2 at the top, and write the number that you wrote down into it. Unpack it. The folder you began with can hold an older one still. *When that version is not there any more, stop here: nothing has changed, and Email goes on as it is.*
+2. Type `x`, then `2`, then `yes`. *The program goes, and your data, key and backups stay. The window says in which folder.* Copy its name out of the window: you may need it in step 4.
+3. Start the version from step 1, as in step 3 at the top. *Mostly everything is there as you left it.*
+4. A newer version may have changed the form of your data. An older one cannot read that. Then the window says *"Your mail was last opened by a newer version of Email"*, and nothing is lost. Type `r`. Open the folder that the window named in step 2. Your computer hides it, so put its name into the address line of the Explorer, or press Shift, Command and G in the Finder of a Mac and put it in there. In it open `before`, then the last of the folders whose names begin with `version-` and go on with the day and the time of an update, then the one with the name of your Deft. Pull the file `workspace.db` into the window, press Enter, and say yes. Then sign in again. *Your mail is as it was right before that update.* What you wrote since then is not in Email any more, but kept aside. Mail that was waiting is on hold, and you decide.
 
-`u` would bring the newer version again. So wait with it until there is one after that. If Email was to start with your computer, type `s` once more: step 1 has ended that.
+`u` would bring the newer version again. So wait with it until there is one after that. If Email was to start with your computer, type `s` once more: step 2 has ended that.
 
 ## Take it away again
 
@@ -249,12 +250,14 @@ Each version has a name, and this guide names the newest one. So read it [here](
    ```
 
    *It says `mail-v` and a number.* When it says anything else, you have a copy from before there were versions. Then write down what `git rev-parse HEAD` says.
+
+   **Go on only when the number in step 3 is higher than yours.** Now and then a version is taken back, and then this guide names the one before for a while. Stay on yours until there is a higher one: an older one may not be able to read your data.
 2. **Keep a backup from before.** This makes a new one, and puts it with its files into a folder of its own, where it is not tidied away. It can take some minutes:
 
    ```sh
    NOW=email-$(date -u +%Y-%m-%dT%H-%M-%S)
    docker compose restart email &&
-   docker compose exec -e NOW=$NOW email sh -c 'cd /backups && for i in $(seq 150); do new=$(ls | grep "^email-.*backup$" | tail -1); [ "$new" \> "$NOW" ] && break; sleep 2; done; [ "$new" \> "$NOW" ] && to=before-$(date -u +%Y-%m-%d-%H%M%S) && mkdir $to && cp $new $to && (test ! -d files || cp -r files $to) && ls -d $PWD/$to/*.backup || echo "No new backup was made. Do not update yet."'
+   docker compose exec -e NOW=$NOW email sh -c 'cd /backups && for i in $(seq 150); do new=$(ls | grep "^email-[0-9-]*T[0-9-]*Z[.]backup$" | tail -1); [ "$new" \> "$NOW" ] && break; sleep 2; done; [ "$new" \> "$NOW" ] && to=before-$(date -u +%Y-%m-%d-%H%M%S) && mkdir $to && cp $new $to && (test ! -d files || cp -r files $to) && ls -d $PWD/$to/*.backup || echo "No new backup was made. Do not update yet."'
    ```
 
    *It says where the backup lies: `/backups/before-` and so on.* Write that down too. When it says that none was made, `docker compose logs email` says why. What somebody writes from now on is not in it, so go on with step 3 at once.
@@ -266,7 +269,7 @@ Each version has a name, and this guide names the newest one. So read it [here](
    docker compose up -d --build --wait
    ```
 
-   *It says `Healthy` again, and everybody goes on where they were.* Email brings its data to the new form by itself. When it stops with words of `git`, nothing was changed yet: put that right first. In the settings, under **Backup and server**, an owner or admin sees which version runs.
+   *It says `Healthy` again, and everybody goes on where they were.* Email brings its data to the new form by itself. When it stops with words of `git`, nothing was changed yet: put that right first. Files of Email that you have changed yourself stay as they are, and `git` names them with an `M`: then this version runs with your changes. In the settings, under **Backup and server**, an owner or admin sees which version runs.
 
 **Go back.** Write the version you had in place of `mail-v0.0.0`:
 
