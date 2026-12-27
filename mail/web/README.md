@@ -78,7 +78,9 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 - **The permission comes first.** Without it the panel has one button, which goes to Deft for it, and no field. What is typed there is written down nowhere, so it would be gone on that way. When the permission was taken back after something was typed, Deft gets a tab of its own.
 - As long as Defty is not offered it is looked at again when the person comes back to the window, and once a minute when a thread opens (`lookForDefty` in `deft/allow.ts`).
 - Each press makes a new key. A line that breaks counts as a lost answer, because nobody can say here how far the question got.
-- `editor.put` in `lib/back.ts` puts plain words where the cursor stood last, as when they are pasted.
+- `editor.put` in `lib/back.ts` puts plain words where the cursor stood last, as when they are pasted. It may be called in the same moment in which the editor opens. Squire says nothing of a change then, so `put` itself says that something was written.
+- As long as nothing is offered, `lookForDefty` in `deft/allow.ts` asks again: when the person comes back to the page, when Deft shows the frame again, and at most once a minute while they go from mail to mail. From then on only the panel asks.
+- The panel takes its room from the end of the mail, and what stood there moves up with it. Whoever has scrolled up stays where they are.
 
 ## Keys, and the way back
 
