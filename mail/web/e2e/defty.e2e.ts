@@ -135,9 +135,19 @@ test('one message is called one, and of more than fifty the newest are read', as
 
 test('the end of the mail stays in sight above the panel, also when an answer makes it higher', async ({ page }) => {
   await open(page, 'defty');
-  await page.evaluate(() => { window.standIn.turn('plant', 'home', `<p>${'One more line of the mail.<br>'.repeat(40)}The very last line.</p>`); });
-  await ask(page);
+  await page.evaluate(() => { window.standIn.turn('plant', 'home', `<p>${'One more line of the mail.<br>'.repeat(80)}The very last line.</p>`); });
+  await openRow(page, 'home');
   const mails = page.locator('[data-thread-scroll]'), last = page.locator('.mail-frame').last().contentFrame().getByText('The very last line.'), left = () => mails.evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight));
+  // Whoever has not come to the end yet is left where they read.
+  await expect.poll(left).toBeGreaterThan(300);
+  const from = await mails.evaluate((el) => el.scrollTop), press = () => page.getByRole('button', { name: 'Ask Defty' }).click();
+  await press();
+  await expect(panel(page)).toContainText('text goes to Anthropic');
+  await mails.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); }));
+  expect(await mails.evaluate((el) => el.scrollTop)).toBe(from);
+  await button(page, 'Close Defty').click();
+  await mails.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await press();
   const inSight = async () => { await expect.poll(left).toBeLessThan(8); const [line, box] = [(await last.boundingBox())!, (await panel(page).boundingBox())!]; expect(line.y + line.height).toBeLessThanOrEqual(box.y); };
   await inSight();
   const { height } = (await panel(page).boundingBox())!;

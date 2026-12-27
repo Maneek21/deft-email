@@ -79,7 +79,7 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 - Each press makes a new key. A line that breaks counts as a lost answer, because nobody can say here how far the question got.
 - `editor.put` in `lib/back.ts` puts plain words where the cursor stood last, as when they are pasted. It may be called in the same moment in which the editor opens. Squire says nothing of a change then, so `put` itself says that something was written.
 - As long as nothing is offered, `lookForDefty` in `deft/allow.ts` asks again: when the person comes back to the page, when Deft shows the frame again, and at most once a minute while they go from mail to mail. From then on only the panel asks.
-- The panel takes its room from the end of the mail, and what stood there moves up with it. Whoever has scrolled up stays where they are.
+- The panel takes its room from the end of the mail, and what stood there moves up with it. Whoever reads further up stays where they are, also when it opens.
 
 ## Keys, and the way back
 

@@ -62,12 +62,14 @@ export function Defty({ id }: { id: string }) {
   useEffect(() => { if (!none) setNow((old) => (old?.is === 'no' && NONE.has(old.why ?? '') ? null : old)); }, [none]);
   // On a phone the keyboard would cover what stands here. The field has it as soon as it is pressed. The same when the settings go that lay over it.
   useEffect(() => { if (!under) aim(); }, [under]);
-  // The panel takes its room from the end of the mail, when it opens and again when an answer makes it higher. What stood there moves up with it. Whoever has scrolled up to read stays where they are.
+  // The panel takes its room from the end of the mail, when it opens and again when an answer makes it higher. What stood there moves up with it. Whoever reads further up stays where they are.
   useEffect(() => {
     const mails = box.current!.closest('.thread')!.querySelector<HTMLElement>('[data-thread-scroll]')!;
-    let low = true, top = 0, high = 0, put = 0;
+    // Before the panel came there was as much more room as it takes now.
+    const end = () => mails.scrollHeight - mails.scrollTop - mails.clientHeight;
+    let low = end() < box.current!.offsetHeight + 20, top = mails.scrollTop, high = 0, put = 0;
     // The browser scrolls too, when there is less to scroll than before. That says nothing about where somebody wants to be.
-    const look = () => { if (mails.clientHeight !== high || mails.scrollTop === put) return; top = put = mails.scrollTop; low = mails.scrollHeight - top - high < 8; };
+    const look = () => { if (mails.clientHeight !== high || mails.scrollTop === put) return; top = put = mails.scrollTop; low = end() < 8; };
     const room = new ResizeObserver(() => { high = mails.clientHeight; mails.scrollTop = low ? mails.scrollHeight : top; put = mails.scrollTop; });
     mails.addEventListener('scroll', look); room.observe(mails);
     return () => { mails.removeEventListener('scroll', look); room.disconnect(); };
