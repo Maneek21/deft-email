@@ -53,3 +53,10 @@ test('what is written is as wide as what is read, however large the screen is', 
   await expect(page.locator('.composer.fresh .subject')).toBeVisible();
   expect((await wide('.composer.fresh .split'))[1]).toBeLessThan(to + 30);
 });
+test('a sender that is no person is called by the whole name', async ({ page }) => {
+  await open(page);
+  await openRow(page, 'gutter');
+  await expect(button(page, 'Always from The Gutter')).toBeVisible();
+  await page.getByRole('button', { name: 'Reply', exact: true }).click();
+  await expect(page.locator('.rich')).toHaveAttribute('data-placeholder', 'Write to The Gutter');
+});
