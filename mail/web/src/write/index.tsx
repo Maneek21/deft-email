@@ -29,8 +29,8 @@ export function compose(mode: Mode, more: Partial<Body> = {}): void {
   if (mode === 'new') {
     const box = home();
     if (!box) { if (mail.me?.mailboxes.length) toast('You may not send from this mailbox.', { fix: 'Ask whoever shares it with you for more.' }); else set({ setup: 'connect' }); return; }
-    const draft = fresh(box, more);
-    if (!more.to) begins.ahead = { key: draft, before: '', text: '', now: '', to: true };
+    const draft = fresh(box, more), now = more.html ?? '';
+    begins.ahead = { key: draft, before: now, text: '', now, to: !more.to?.length };
     return openDraft(draft);
   }
   const id = get().current;
@@ -41,7 +41,7 @@ export function compose(mode: Mode, more: Partial<Body> = {}): void {
   void fetched(() => import('../ui/Thread.tsx')).then(go.begin, () => { go.end(); away(); });
 }
 type Answer = Exclude<Mode, 'new'>;
-/** `answer` comes from answer.ts, when the editor is loaded. `soon`: an answer was asked for and has not begun yet, so what is typed belongs to it. `ahead`: a draft that was begun by typing, and what was typed, until its editor is there. `now` is what stands in the draft by that. `to`: it is for the line To, where a new message begins, and ", " stands behind each one that is finished. `over`: whoever went on to another button means that one, and what was typed stays. */
+/** `answer` comes from answer.ts, when the editor is loaded. `soon`: an answer was asked for and has not begun yet, so what is typed belongs to it. `ahead`: a draft that was begun by typing, and what was typed, until its editor is there. `now` is what stands in the draft by that. `to`: it is for the line To, where a new message to nobody begins, and ", " stands behind each one that is finished. `over`: whoever went on to another button means that one, and what was typed stays. */
 export const begins: { answer?: (thread: string, mode: Answer) => void; soon: { id: string; mode: Answer; end: () => void } | null; ahead: { key: string; before: string; text: string; now: string; to?: boolean; over?: boolean } | null } = { soon: null, ahead: null };
 const unsaved = () => get().unsaved && (toast('Save what you changed here first.'), true);
 const first = (id: string) => calledBefore.get(id) ?? id;
@@ -85,7 +85,7 @@ export function typeAhead(sign: string): boolean {
   // Another tab has written in it: that stays, and this goes on below it.
   if (one.body.html !== ahead.now && !ahead.to) { ahead.before = one.body.html ?? ''; ahead.text = ''; }
   ahead.text = letter ? ahead.text + sign : sign === 'Backspace' ? ahead.text.slice(0, -1) : ahead.text + ends;
-  mail.drafts.write(one.id, ahead.to ? { to: ahead.text.split(', ').filter(Boolean).map((email) => ({ name: '', email })) } : { html: ahead.now = ahead.before + asHtml(ahead.text) });
+  mail.drafts.write(one.id, ahead.to ? { to: ahead.text.split(/[,;] */).filter((one) => one.trim()).map((email) => ({ name: '', email })) } : { html: ahead.now = ahead.before + asHtml(ahead.text) });
   // The store of this browser can need a moment longer than the next reload.
   mail.leaveWords();
   return true;

@@ -242,6 +242,22 @@ test('what is typed for a new message before the editor is here stands in To', a
   await page.keyboard.type('@post.example,');
   await expect(page.locator('.to-chip')).toHaveText([/ada@post\.example/]);
 });
+test('what is typed after an address was pressed in another program stands in the text, before the editor is here too', async ({ page }) => {
+  test.skip(isPhone(page));
+  let come!: () => void;
+  const late = new Promise<void>((go) => { come = go; });
+  await page.route('**/Thread-*.js', async (route) => { await late; await route.continue(); });
+  await open(page);
+  await expect(page.locator('.row[data-row]').first()).toBeVisible();
+  const before = (await drafts(page)).length;
+  await page.evaluate(() => { location.hash = '#mailto=mailto:bo@post.example?subject=Vans%26body=Dear%20Bo,'; });
+  await expect.poll(async () => (await drafts(page)).length, { timeout: 5000 }).toBe(before + 1);
+  await page.keyboard.type('two are free');
+  come();
+  await expect(editor(page)).toContainText('two are free');
+  await expect(page.locator('.to-chip')).toHaveText([/bo@post\.example/]);
+  await expect(page.getByText('so this is a message of its own')).toHaveCount(0);
+});
 test('an address that is typed ahead ends with Tab or Enter as in the line itself, and is there after a reload', async ({ page, quiet }) => {
   test.skip(isPhone(page));
   let come!: () => void, away = new Promise<void>((go) => { come = go; });
