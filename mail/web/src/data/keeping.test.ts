@@ -503,8 +503,8 @@ test('a refused card that the store has no room for is in this window alone, so 
   it.server.refuseNext = { text: 'This project is closed.', fix: '', of: 'makeTask' };
   expect(await give(one, 'Ask the mill about the grey', key)).toEqual({ is: 'not' });
   expect(await give(two, 'Ask the mill', key)).toMatchObject({ is: 'made' });
-  await until(() => stands(one, key)[0]?.[3]);
-  expect([stands(one, key)[0]![0], one.mail.atRisk()]).toEqual(['Ask the mill about the grey', 1]);
+  await until(() => stands(one, key)[0]?.[3] && one.mail.atRisk() === 1);
+  expect(stands(one, key)[0]![0]).toBe('Ask the mill about the grey');
   room();
   await until(async () => (await it.waits(one)).length === 1 && one.mail.atRisk() === 0);
 });
