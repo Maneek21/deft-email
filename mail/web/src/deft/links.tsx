@@ -7,6 +7,7 @@ import { makes, type Making, type Waiting } from '../data/waiting.ts';
 import { around, type What } from '../data/frame.ts';
 import { framed, mail, noLine, set, toast, useMail, whenBack, type Overlay } from '../lib/store.ts';
 import { openFromFoot } from '../setup/unsaved.ts';
+import type { Card } from './drafts.ts';
 import './deft.css';
 
 export const GONE = 'Gone from Deft';
@@ -70,7 +71,7 @@ export function Unsure({ id, one }: { id: string; one: Waiting }) {
 }
 
 /** Opens a card again from a message at the foot. That one can be older than what has happened since: what went to Deft once more is not typed in again, for nobody would look at the words. */
-export const reopen = (card: Card, id: string): unknown => ([...mail.beside_(id).map((one) => one.key), ...mail.waitingFor(id).map((one) => makes(one)?.in.key)].includes(card.kept.key) ? toast('That went to Deft already.') : openFromFoot({ ...card, id }));
+export const reopen = (card: Card, id: string): unknown => ([...mail.beside_(id), ...mail.waiting.map((one) => makes(one)?.in)].some((one) => one?.key === card.kept.key) ? toast('That went to Deft already.') : openFromFoot({ ...card, id }));
 /** Says what became of something for Deft. `again` opens the card with everything that was typed, when it is certain that nothing was saved. */
 export async function became(work: Promise<Became>, thread: string, title: string, done: string, open: string, again?: () => void): Promise<Became> {
   if (!mail.line.up) toast(`${noLine()}. This goes to Deft ${whenBack()}.`);

@@ -141,6 +141,42 @@ test('an event that goes along to Deft takes no more words until the page has go
   expect(await page.evaluate(() => sessionStorage.getItem('rests'))).toBe('true');
   await expect(window_.getByLabel('Place')).toHaveValue('Studio 2');
 });
+/** The next page never comes: the line is that slow. The page that is left has to say itself how it stands, for nobody can look into it from outside meanwhile. */
+const never = async (page: Page) => { await page.route(/[?&]code=code-/, () => new Promise(() => {})); };
+test('on that slow way the browser still asks whoever loads the page anew or closes it', async ({ page }) => {
+  await open(page, 'asks'); await openRow(page, 'proof');
+  const window_ = page.getByRole('dialog', { name: 'New event' });
+  await never(page);
+  await more(page, 'Make an event');
+  await window_.getByLabel('Place').fill('Studio 2');
+  await page.evaluate(() => { const asks = () => { const event = new Event('beforeunload', { cancelable: true }); dispatchEvent(event); return event.defaultPrevented; }; (window as unknown as { asks: () => boolean }).asks = asks; });
+  await window_.getByRole('button', { name: 'Allow in Deft' }).click({ noWaitAfter: true });
+  await page.waitForTimeout(1500);
+  const asked = await new Promise<boolean>((done) => { page.once('dialog', (one) => { done(one.type() === 'beforeunload'); void one.dismiss(); }); void page.close({ runBeforeUnload: true }); setTimeout(() => done(false), 5000); });
+  expect(asked).toBe(true);
+});
+test('whoever closes the form on that slow way stays here, with what they type next', async ({ page }) => {
+  await open(page, 'asks'); await openRow(page, 'proof');
+  const window_ = page.getByRole('dialog', { name: 'New event' }), task = page.getByRole('dialog', { name: 'New task' });
+  let go!: () => void;
+  const slow = new Promise<void>((done) => { go = done; });
+  await page.route(/[?&]code=code-/, async (route) => { await slow; await route.fulfill({ status: 200, contentType: 'text/html', body: 'Somewhere else' }).catch(() => {}); });
+  await more(page, 'Make an event');
+  await window_.getByLabel('Place').fill('Studio 2');
+  // Nobody can press anything from outside while the next page comes.
+  await page.evaluate(() => setTimeout(() => {
+    const press = (name: string) => { [...document.querySelectorAll<HTMLElement>('.dialog button')].filter((one) => one.textContent === name).at(-1)!.click(); };
+    press('Cancel'); setTimeout(() => press('Throw it away'), 300);
+  }, 1500));
+  await window_.getByRole('button', { name: 'Allow in Deft' }).click({ noWaitAfter: true });
+  await page.waitForTimeout(2500);
+  await expect(window_).toHaveCount(0);
+  await newTask(page);
+  await task.locator('#task-title').fill('Ask for a cooler grey');
+  go();
+  await page.waitForTimeout(1500);
+  await expect(task.locator('#task-title')).toHaveValue('Ask for a cooler grey');
+});
 test('a page', async ({ page }) => {
   await open(page); await openRow(page, 'proof');
   const window_ = page.getByRole('dialog', { name: 'Save to Knowledge' });
