@@ -18,3 +18,5 @@ export function leaveMailbox(box: Mailbox, told: boolean): void {
   if (told && box.mine) toast(`${box.name} is disconnected.`);
   else if (told) toast(`You do not see ${box.name} any more.`, { fix: 'Somebody who manages it has taken you out.' });
 }
+// From here on without a wait: what the settings say of their own press comes right after this.
+mail.onGone = leaveMailbox;

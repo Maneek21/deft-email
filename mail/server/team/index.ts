@@ -23,6 +23,8 @@ const noteFor = (deps: Pick<Deps, 'store'>, person: Parameters<typeof shownTo>[1
 export const WRITING = { ms: 12_000 };
 type Writer = { thread: string; who: string; person: string; clock: ReturnType<typeof setTimeout> };
 const writers = new WeakMap<object, Map<string, Writer>>();
+/** Those that are ending. Nobody begins to write there any more: a clock would ring after the store is closed. */
+const ending = new WeakSet<object>();
 const writersIn = (deps: Pick<Deps, 'store'>) => { let all = writers.get(deps.store); if (!all) writers.set(deps.store, all = new Map()); return all; };
 /** Whether somebody has an answer to this thread open right now. */
 export const isWriting = (deps: Pick<Deps, 'store'>, thread: string): boolean => [...writersIn(deps).values()].some((one) => one.thread === thread);
@@ -101,7 +103,7 @@ export const routes = (deps: Deps): Routes<'team'> => {
       const mailbox = mailboxOf(params.id), me = auth.person(who.person.id)!.deftPerson, all = writersIn(deps), key = `${me} ${params.id}`, there = all.get(key);
       if (!on) { quiet(deps, key); return { ok: true }; }
       // Nobody else can see a mailbox that is not shared.
-      if (!store.mailbox(mailbox)!.shared) return { ok: true };
+      if (!store.mailbox(mailbox)!.shared || ending.has(store)) return { ok: true };
       if (there) clearTimeout(there.clock); else events.say({ is: 'writing', thread: params.id, who: me, on: true }, { mailbox });
       all.set(key, { thread: params.id, who: me, person: who.person.id, clock: setTimeout(() => quiet(deps, key), WRITING.ms) });
       return { ok: true };
@@ -128,5 +130,6 @@ export function start(deps: Deps): () => void {
   const last = new Map<string, { mailbox: string; event: { is: 'writing'; thread: string; who: string; on: boolean } }>();
   for (const { mailbox, event } of deps.store.db.prepare(`SELECT mailbox, event FROM events WHERE event LIKE '{"is":"writing"%' ORDER BY n`).all() as { mailbox: string; event: string }[]) { const one = JSON.parse(event) as { is: 'writing'; thread: string; who: string; on: boolean }; last.set(`${one.who} ${one.thread}`, { mailbox, event: one }); }
   for (const { mailbox, event } of last.values()) if (event.on) deps.events.say({ ...event, on: false }, { mailbox });
-  return () => { deps.inside.off('listed', left).off('stopped', left); for (const key of [...writersIn(deps).keys()]) quiet(deps, key); };
+  ending.delete(deps.store);
+  return () => { ending.add(deps.store); deps.inside.off('listed', left).off('stopped', left); for (const key of [...writersIn(deps).keys()]) quiet(deps, key); };
 }

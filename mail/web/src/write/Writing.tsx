@@ -43,7 +43,9 @@ const PAUSE = 400, LONGEST = 1000;
 const MOMENT = 2000;
 
 /** It is shown while `writing` in the store is set. */
-export function Writing({ draft: id, thread }: { draft: string; thread: Thread | null }) {
+export function Writing({ draft: id, thread: drawn }: { draft: string; thread: Thread | null }) {
+  // On a slow machine the thread before this one is still drawn for a moment. An answer goes by its own.
+  const thread = useMail((m) => { const its = m.drafts.all.get(id)?.body.thread; return its && drawn && drawn.id !== its ? m.threads.get(its) ?? drawn : drawn; });
   const one = useMail((m) => m.drafts.all.get(id)), was = useRef(false), waits = useMail((m) => m.sending(id)), out = useMail((m) => m.outgoing.get(id) ?? (m.drafts.all.has(id) ? undefined : [...m.outgoing.values()].find((x) => !x.closed && m.drafts.all.every(id).includes(x.draft)))), gone = !one, [both, setBoth] = useState(() => mail.drafts.twins(id).length > 0);
   // It has left while somebody looked at it: a mail without a thread is shown where it is now, and one in a thread stands there. When nothing is left of it, nothing stays open.
   useEffect(() => {
