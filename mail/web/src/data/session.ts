@@ -65,7 +65,7 @@ export class Keeper {
     if (all.length || others.length < were.length) this.write(WORDS, left.length ? Object.fromEntries(left) : null);
   }
   words<T>(who: string): [tab: string, all: T[]][] { return this.words_().flatMap(([tab, one]): [string, T[]][] => (one.who === who ? [[tab, one.all as T[]]] : [])); }
-  /** Notes that somebody was still typing when their sign-in ended, by thread. Each stays here until they say it or throw it away (`noting` in deft/notes.ts). */
+  /** Notes that somebody has begun, by thread. Each stays here until they say it, throw it away or sign out by hand (`noting` in deft/notes.ts). */
   notes(who: string): Record<string, string> { return this.read<Record<string, Record<string, string>>>(NOTES)?.[who] ?? {}; }
   keepNotes(who: string, all: Record<string, string>) { const { [who]: _, ...others } = this.read<Record<string, typeof all>>(NOTES) ?? {}, next = Object.keys(all).length ? { ...others, [who]: all } : others; this.write(NOTES, Object.keys(next).length ? next : null); }
   forgetWords(who: string) { this.keepNotes(who, {}); const all = this.words_(), left = all.filter(([, one]) => one.who !== who); if (left.length < all.length) this.write(WORDS, left.length ? Object.fromEntries(left) : null); }

@@ -5,10 +5,12 @@
 import type { Out } from './routes.ts';
 import type { DeftLink, Note, Outgoing } from '../../../shared/types.ts';
 import { Trouble, type Ask } from './client.ts';
+import { noteBack } from '../deft/notes.ts';
 import type { Mail } from './mail.ts';
 import { named, same } from './versions.ts';
 import { ELSEWHERE, laneOf, makes, many, OPEN, pressOf, sends, type Lane, type Pressed, type Saw, type SendRequest, type Waiting } from './waiting.ts';
 
+export { noteBack };
 /** Pressed this long ago, the world may have moved on, whether the line was gone or only seemed to be there. */
 const OLD_PRESS = 60_000;
 /** For so long an answer proves the line. */
@@ -197,12 +199,6 @@ function answered(m: Mail, { n, what }: Waiting, answer: unknown) {
   }
   m.changed();
   m.tell_(n, answer);
-}
-/** A note that was not taken: all of its words stand in the field of its thread again, before what was begun there since. */
-export function noteBack(m: Mail, { what }: Pick<Waiting, 'what'>) {
-  if (what.is !== 'ask' || what.ask.name !== 'addNote') return;
-  const all = m.begun(), id = what.thread ?? what.ask.at.id, now = all.get(id);
-  all.set(id, now ? `${what.ask.in.text}\n${now}` : what.ask.in.text);
 }
 /** The server said no: what was shown goes back, and the person hears why. */
 function refused(m: Mail, { n, what }: Waiting, trouble: Trouble, tried = false) {

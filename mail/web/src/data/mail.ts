@@ -139,8 +139,8 @@ export class Mail {
   /** What else holds something of the mail, and lets go of it with the rest. */
   private readonly forgets = new Set<() => void>();
   befores = new Map<string, Record<string, Before>>();
-  /** `left`: those that were found in the store and that nobody has touched here since. They lie there still, or another window has said them. */
-  begun_ = { session: '', left: {} as Record<string, string>, texts: new Map<string, string>() };
+  /** The notes that were begun, as this page has them. The store has them with every letter: `noting` in deft/notes.ts. */
+  begun_ = { session: '', texts: new Map<string, string>() };
   private answers = new Map<number, (one: unknown) => void>();
   /** This page, for the other pages of the same person. */
   readonly name = uuid();
@@ -308,6 +308,8 @@ export class Mail {
     this.waiting = waiting.filter((one) => !one.open); this.unsure = waiting.filter((one) => one.open);
     this.shows = new Set(kept.shows);
     this.drafts.recall(kept.writing);
+    // What was begun before this page came. Whatever another window writes from here on is news to it.
+    this.begun();
     const late = this.keeper.words<Writing>(nameOf(copy.who));
     for (const [, all] of late) for (const one of all) void this.drafts.late(one);
     // They lie there as words of this page now, until the store or the server has them.
@@ -462,14 +464,6 @@ export class Mail {
   }
   /** What no other place has yet goes to the one who wrote it, right before nothing of theirs is here any more. */
   private lastWords() {
-    const one = this.session, { session, texts, left: found } = this.begun_;
-    // The notes first: whoever hears of the other words can ask for them, and by then the sign-in is another one's.
-    if (one?.who && session === one.session && texts.size) {
-      const name = nameOf(one.who), left = { ...this.keeper.notes(name) };
-      // Another window can have left its own words for the same thread.
-      for (const [id, text] of texts) if (text !== found[id]) { const was = left[id]; left[id] = was && !text.includes(was) ? `${was}\n${text}` : text; }
-      this.keeper.keepNotes(name, left);
-    }
     this.fields.forEach((take) => take()); this.leaveWords();
   }
   /** Nothing of the mail on the screen while it is not clear who is there. The session stays. */
@@ -717,8 +711,8 @@ export class Mail {
   }
   onRestored: (what: { lost: string; kept: number; not: string[] }) => void = () => {};
 
-  /** Notes that were begun and not said yet, by thread. They go with the session, so the next person never sees them, and come back with the one who wrote them. */
-  begun(): Map<string, string> { const now = this.kept(), session = now?.session ?? ''; if (this.begun_.session !== session) { const left = now?.who ? this.keeper.notes(nameOf(now.who)) : {}; this.begun_ = { session, left, texts: new Map(Object.entries(left)) }; } return this.begun_.texts; }
+  /** Notes that were begun and not said yet, by thread. They are kept for whoever is signed in, so the next person never sees them, and come back with the one who wrote them. */
+  begun(): Map<string, string> { const now = this.kept(), session = now?.session ?? ''; if (this.begun_.session !== session) this.begun_ = { session, texts: new Map(now?.who ? Object.entries(this.keeper.notes(nameOf(now.who))) : []) }; return this.begun_.texts; }
 
   // ── Lists ───────────────────────────────────────────────────────
   private wanted = new Map<string, Query>();

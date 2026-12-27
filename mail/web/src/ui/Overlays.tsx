@@ -28,6 +28,7 @@ import { Menu } from './Floating.tsx';
 import { Dialog, KindIcon } from './Dialog.tsx';
 import { EventCard, SaveCard, TaskCard, useKeepFile } from '../deft/cards.tsx';
 import { lastFrom } from '../deft/guess.ts';
+import { hear } from '../deft/notes.ts';
 import { caps, iconOf } from './icons.ts';
 import { Labels } from './Labels.tsx';
 import { Rail } from './Rail.tsx';
@@ -134,11 +135,11 @@ function SignOut() {
   // Counted in every tab and in what they keep together, again and again while this is open.
   const rev = useMail((m) => m.rev), [all, setAll] = useState<{ drafts: number; presses: number } | null>(null), [busy, setBusy] = useState(false);
   useEffect(() => { let on = true; const look = () => void mail.unsentAll().then((now) => { if (on) setAll(now); }, () => { if (on) setAll({ drafts: mail.drafts.unsent(), presses: mail.waiting.length }); }); look(); const clock = setInterval(look, 1000); return () => { on = false; clearInterval(clock); }; }, [rev]);
-  const drafts = all?.drafts ?? 0, presses = all?.presses ?? 0, unsent = drafts + presses;
-  const what = [drafts && many(drafts, 'draft that is not saved', 'drafts that are not saved'), presses && many(presses, 'change that has not gone out', 'changes that have not gone out')].filter(Boolean).join(' and ');
+  const drafts = all?.drafts ?? 0, presses = all?.presses ?? 0, notes = hear(mail).size, unsent = drafts + presses + notes;
+  const what = [drafts && many(drafts, 'draft that is not saved', 'drafts that are not saved'), presses && many(presses, 'change that has not gone out', 'changes that have not gone out'), notes && many(notes, 'private note that you have begun', 'private notes that you have begun')].filter(Boolean).join(' and ');
   if (!all) return null;
   return <Dialog title="Sign out of Email?" onClose={close} width={440} first={unsent ? '.btn.ghost' : '.btn.primary'}><div className="card-form">
-    {unsent > 0 && <div className="notice unsent" data-tone="blocked" role="alert"><p><strong>There {unsent === 1 ? 'is' : 'are'} {what}.</strong> {mail.line.up ? `Wait a moment, or ${unsent === 1 ? 'it is' : 'they are'} lost.` : `Email cannot be reached. If you sign out now, ${unsent === 1 ? 'it is' : 'they are'} lost.`}</p></div>}
+    {unsent > 0 && <div className="notice unsent" data-tone="blocked" role="alert"><p><strong>There {unsent === 1 ? 'is' : 'are'} {what}.</strong> {mail.line.up && !notes ? `Wait a moment, or ${unsent === 1 ? 'it is' : 'they are'} lost.` : `${mail.line.up ? '' : 'Email cannot be reached. '}If you sign out now, ${unsent === 1 ? 'it is' : 'they are'} lost.`}</p></div>}
     <p>Your mail is deleted from this device. It stays with your mail provider.</p><p className="quiet small-text">{FAR}</p>
     <div className="card-foot"><button type="button" className="btn ghost" onClick={close}>Stay signed in</button><button type="button" className={unsent ? 'btn danger' : 'btn primary'} aria-busy={busy} disabled={busy} onClick={() => { setBusy(true); void mail.signOut().finally(close); }}>{unsent ? `Sign out and lose ${unsent === 1 ? 'it' : 'them'}` : 'Sign out'}</button></div></div></Dialog>;
 }

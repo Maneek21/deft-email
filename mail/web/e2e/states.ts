@@ -84,6 +84,12 @@ export const STATES: State[] = [
   { name: '50-session-ended', go: async (page) => { await page.waitForTimeout(300); await turn(page, 'signOutAll', 'ended'); await expect(page.getByText('Welcome back, Ines')).toBeVisible(); } },
   { name: '51-refused-by-deft', go: async (page) => { await page.waitForTimeout(300); await turn(page, 'signOutAll', 'refused'); await expect(page.getByText('You cannot use Email here any more')).toBeVisible(); } },
   { name: '52-sign-out', on: 'desk', go: async (page) => { await turn(page, 'offline', true); await page.waitForTimeout(150); await press('j', 'e')(page); await page.getByRole('button', { name: /more options/ }).click(); await page.getByRole('menuitem', { name: 'Sign out' }).click(); } },
+  { name: '52b-sign-out-note', go: thread('proof', async (page) => {
+    if (isPhone(page)) await page.getByRole('button', { name: 'Show details' }).click();
+    await page.getByRole('textbox', { name: 'Private note' }).fill('He always pays late.');
+    if (isPhone(page)) { await page.getByRole('button', { name: 'Close', exact: true }).click(); await page.getByRole('button', { name: 'Back to the list' }).click(); await page.getByRole('button', { name: 'Places' }).click(); await page.getByRole('dialog').getByRole('button', { name: 'More options' }).click(); } else await page.getByRole('button', { name: /more options/ }).click();
+    await page.getByRole('menuitem', { name: 'Sign out' }).click(); await expect(page.getByRole('dialog').getByRole('alert')).toContainText('private note');
+  }) },
   { name: '53-one-column', on: 'desk', size: { width: 760, height: 800 }, go: thread('home') },
   { name: '54-small-phone', on: 'phone', size: { width: 320, height: 640 }, go: thread('home') },
   { name: '56-task-quoted', go: thread('home', async (page) => { await task(page); await page.getByLabel('Quote the mail').check(); }) },
