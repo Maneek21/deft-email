@@ -61,8 +61,10 @@ test('a new task', async ({ page }) => {
   await expect(question(page)).toHaveCount(0);
   await expect(toasts(page)).toContainText('The task is in Deft.');
 });
+/** Whether the browser would ask now, before the page is loaded anew or closed. */
+const browserAsks = (page: Page) => page.evaluate(() => { const gone = new Event('beforeunload', { cancelable: true }); dispatchEvent(gone); return gone.defaultPrevented; });
 test('the browser asks before the page goes with something typed in a form, and only then', async ({ page }) => {
-  const asks = () => page.evaluate(() => { const gone = new Event('beforeunload', { cancelable: true }); dispatchEvent(gone); return gone.defaultPrevented; });
+  const asks = () => browserAsks(page);
   await open(page); await openRow(page, 'proof');
   const window_ = page.getByRole('dialog', { name: 'New task' });
   await newTask(page);
@@ -74,6 +76,10 @@ test('the browser asks before the page goes with something typed in a form, and 
   await away(page).click();
   await expect(window_).toHaveCount(0);
   await expect.poll(asks).toBe(false);
+});
+test('the browser asks too while something is typed in the settings', async ({ page }) => {
+  const asks = () => browserAsks(page);
+  await open(page);
   await openSettings(page);
   const box = page.locator('.set-box').first();
   await box.getByRole('button').first().click();
