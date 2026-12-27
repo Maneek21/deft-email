@@ -12,7 +12,7 @@ import type { Status } from './serve.ts';
 import type { Service } from './service.ts';
 import type { Memory } from './settings.ts';
 import { fetchVersion, newestNumber } from './update.ts';
-import { compare, isReady, isWhole, mend, numberOf, prepare, type Version } from './versions.ts';
+import { compare, isReady, isWhole, mend, numberIn, numberOf, prepare, type Version } from './versions.ts';
 import { dayOf, mailFolder, typedPath, type Window } from './window.ts';
 
 /** The folder of this very program. */
@@ -70,7 +70,7 @@ export async function away({ window, leave }: Desk): Promise<void> {
 export async function newest(desk: Desk): Promise<Version | null> {
   const { places, window, memory, service, signal } = desk, say = (line: string) => window.say(line);
   say(`Looking for a new version at ${process.env.DEFT_EMAIL_UPDATE || 'github.com/Maneek21/deft-email'}.`);
-  const { version: now, fell } = memory.now, inUse = now === null ? null : service.version(now), mine = numberOf(inUse?.folder ?? PROGRAM) ?? numberOf(PROGRAM);
+  const { version: now, fell } = memory.now, inUse = now === null ? null : service.version(now), mine = (inUse && numberIn(inUse)) ?? numberOf(PROGRAM);
   const none = () => { say(fell !== null && fell === now ? 'There is no newer version yet. Try again in some days.' : `You have the newest version.${mine ? ` It is ${mine}.` : ''}`); return null; };
   const lower = (number: string) => { say(`You have version ${mine}, and the newest one to be had is ${number}. That is an older one, so Email stays as it is.`); return null; };
   const number = await newestNumber(signal);

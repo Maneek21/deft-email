@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { until } from '../../test/help/server.ts';
 import { placesIn, type Places } from './places.ts';
-import { compare, filesOf, isNumber, isReady, isWhole, mend, numberOf, onlyHashed, prepare, setReady, tidy, versionOf, type Version } from './versions.ts';
+import { compare, filesOf, isNumber, isReady, isWhole, mend, numberIn, numberOf, onlyHashed, prepare, setReady, tidy, versionOf, type Version } from './versions.ts';
 
 const root = join(import.meta.dirname, '..', '..');
 let path: string;
@@ -54,6 +54,17 @@ test('only the versions that are needed stay, and always the one whose window is
   expect(there()).toEqual(['a', 'c', 'd']);
   await tidy(places, join(path, 'the folder of the program'), ['a', undefined]);
   expect(there()).toEqual(['a']);
+});
+test('the number of a version is known also when its package.json is gone', async () => {
+  const version = { stamp: 'n', folder: join(path, 'numbered') }, file = join(version.folder, 'package.json');
+  mkdirSync(version.folder, { recursive: true });
+  writeFileSync(file, '{"version":"0.2.0"}');
+  expect(numberIn(version)).toBe('0.2.0');
+  await setReady(version);
+  rmSync(file);
+  expect([numberOf(version.folder), numberIn(version), isWhole(version)]).toEqual([null, '0.2.0', false]);
+  rmSync(join(version.folder, 'ready'));
+  expect(numberIn(version)).toBeNull();
 });
 test('a file that is gone, shorter or different is noticed', async () => {
   const version = { stamp: 'x', folder: join(path, 'whole') }, put = (name: string, words: string) => { mkdirSync(join(version.folder, name, '..'), { recursive: true }); writeFileSync(join(version.folder, name), words); };

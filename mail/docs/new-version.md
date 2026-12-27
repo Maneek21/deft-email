@@ -20,12 +20,12 @@ It goes up each time and is never used twice. The last part goes up for repairs,
 2. In [README.md](../README.md) write the same number into the download, into both ways to install it for a team, and into the update. `npx vitest run test/version.test.ts` names each place that still says something else.
 3. If the form of the data changed, say so in the pull request, and in the words of the release.
 4. Merge it when all checks are green, also those for Windows, Mac and Linux under "own computer". Then do step 5 at once: until the tag is there, the guide names a version that nobody can fetch.
-5. Look which commit of `main` it is, and that its number is the right one. Then tag exactly that commit:
+5. The page of the pull request names the commit that it was merged as. Write that one in place of `abc1234`: `main` can have gone on meanwhile. Look whether its number is the right one, and tag it:
 
    ```sh
    git fetch origin
-   git show origin/main:mail/package.json | grep '"version"'
-   git tag -a mail-v0.2.0 -m "Email 0.2.0" origin/main
+   git show abc1234:mail/package.json | grep '"version"'
+   git tag -a mail-v0.2.0 -m "Email 0.2.0" abc1234
    git push origin mail-v0.2.0
    ```
 
@@ -53,4 +53,4 @@ From then on `u` finds the version before it. Whoever has 0.2.0 already keeps it
 - with the fault repaired, or
 - with what 0.1.0 had, if that is quicker, but only when 0.2.0 did not change the form of the data. If it did, keep those steps and take out only the fault. Otherwise 0.2.1 cannot read what 0.2.0 has written.
 
-Set README.md back to a version that is there, or on to 0.2.1. Never put the tag on another commit, and never use the number again: some computers have it already and will not fetch it a second time.
+Until 0.2.1 is there, the guide names a version that nobody can fetch. If that takes longer than an hour, set `package.json`, `package-lock.json` and README.md back to 0.1.0 together, as in steps 1 and 2. Nothing is tagged then, and the next number is 0.2.1 all the same. Never put the tag on another commit, and never use the number again: some computers have it already and will not fetch it a second time.
