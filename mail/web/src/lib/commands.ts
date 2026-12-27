@@ -22,11 +22,11 @@ const over = (kind: 'snooze' | 'move' | 'label' | 'more' | 'remind') => () => { 
 export const searchFor = (text: string) => { flushSync(() => set({ opened: false, setup: null, search: text })); document.querySelector<HTMLInputElement>('#mail-search')?.focus(); };
 export const focusSearch = () => searchFor(get().search ?? '');
 export const showDetails = () => { if (railFits()) set((s) => ({ rail: !s.rail })); else set({ overlay: { kind: 'details' } }); };
-export function writeNote() { flushSync(() => set(railFits() ? { rail: true } : { overlay: { kind: 'details' } })); const go = () => document.querySelector<HTMLTextAreaElement>('#team-note')?.focus(); go(); if (document.activeElement?.id !== 'team-note') setTimeout(go, 50); }
+export function writeNote() { into.note = seen(); flushSync(() => set(railFits() ? { rail: true } : { overlay: { kind: 'details' } })); const field = document.querySelector<HTMLElement>('#team-note'); if (field) { into.note = null; field.focus(); } }
 /** The panel closes nothing: whoever is writing a reply goes on with it below. */
 export const askDefty = () => { const id = seen(); if (id && mail.deft?.defty) set({ asking: id }); };
-/** The keyboard goes to the messages of this thread, as soon as they are drawn: Thread.tsx looks here. `named`: the thread that the address of the page asked for. */
-export const into = { thread: null as string | null, named: null as string | null };
+/** The keyboard goes to the messages of this thread, as soon as they are drawn: Thread.tsx looks here. `named`: the thread that the address of the page asked for. `note`: the one whose private note is waited for, in Rail.tsx. */
+export const into = { thread: null as string | null, named: null as string | null, note: null as string | null };
 export const intoThread = (id: string) => { into.thread = id; const here = document.querySelector<HTMLElement>(`[data-thread-scroll="${CSS.escape(id)}"]`); if (here) { into.thread = null; here.focus(); } };
 const inThread = (detail: string) => () => dispatchEvent(new CustomEvent('thread-key', { detail }));
 // Archive is also what one does to a thread, and the two stand in one list.
