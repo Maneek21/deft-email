@@ -169,6 +169,59 @@ test('the end of the mail stays in sight above the panel, also when an answer ma
   expect(await mails.evaluate((el) => el.scrollTop)).toBe(top);
 });
 
+/** A mail that is much longer than the screen. */
+const LONG = `<p>${'One more line of the mail.<br>'.repeat(80)}The very last line.</p>`;
+const drawn = (page: Page) => page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); }));
+test('the panel is there before the mail: nobody has read to the end of what is not there yet', async ({ page }) => {
+  // On the page that somebody comes back to, the mail is on its way until this test lets it go.
+  await page.addInitScript(() => {
+    let it: { fetch: typeof fetch } | undefined;
+    Object.defineProperty(window, 'standIn', { configurable: true, get: () => it, set(one: { fetch: typeof fetch }) {
+      const real = one.fetch; it = one;
+      if (sessionStorage.getItem('holds')) one.fetch = async (url, init) => { if (/\/threads\/home$|\/deft\/places/.test(String(url).split('?')[0]!)) await new Promise((go) => { addEventListener('let-go', go, { once: true }); }); return real(url, init); };
+    } });
+  });
+  await open(page, 'defty&asks');
+  await page.evaluate((html) => { window.standIn.turn('plant', 'home', html); }, LONG);
+  await ask(page);
+  // Nothing of it is kept on this device either.
+  await page.evaluate(async () => { for (const { name } of await indexedDB.databases()) if (name) indexedDB.deleteDatabase(name); sessionStorage.setItem('holds', 'yes'); });
+  await button(page, 'Allow in Deft').click();
+  await expect(panel(page)).toContainText('Asking Deft whose AI would write.');
+  await expect(page.locator('.thread .message')).toHaveCount(0);
+  await page.evaluate(() => { dispatchEvent(new Event('let-go')); });
+  await expect(field(page)).toBeVisible();
+  await expect(page.locator('.mail-frame')).toBeVisible();
+  await drawn(page);
+  const mails = page.locator('[data-thread-scroll]');
+  expect(await mails.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeGreaterThan(300);
+  // And when an answer makes it higher.
+  await say(page, { says: 'One line.\nTwo lines.\nThree lines.\nFour lines.' });
+  await button(page, 'What was agreed?').click();
+  await expect(panel(page)).toContainText('Four lines.');
+  await drawn(page);
+  expect(await mails.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeGreaterThan(300);
+});
+
+test('a reply below makes room for the panel: whoever reads a little before the end stays there', async ({ page }) => {
+  await open(page, 'defty');
+  await page.evaluate((html) => { window.standIn.turn('plant', 'home', html); }, LONG);
+  await openRow(page, 'home');
+  if (isPhone(page)) return test.skip(true, 'On a phone the editor covers the mail.');
+  await reply(page);
+  await editor(page).click();
+  for (let i = 0; i < 24; i++) await page.keyboard.press('Enter');
+  const mails = page.locator('[data-thread-scroll]');
+  await mails.evaluate((el) => { el.scrollTop = el.scrollHeight - el.clientHeight - 70; });
+  await drawn(page);
+  const top = await mails.evaluate((el) => el.scrollTop), { height } = (await composer(page).boundingBox())!;
+  await page.getByRole('button', { name: 'Ask Defty' }).click();
+  await expect(panel(page)).toContainText('text goes to Anthropic');
+  await drawn(page);
+  expect((await composer(page).boundingBox())!.height).toBeLessThan(height - 60);
+  expect(await mails.evaluate((el) => el.scrollTop)).toBe(top);
+});
+
 test('under an answer that says what was not read, all of the buttons stay in sight', async ({ page }) => {
   await open(page, 'defty');
   await say(page, { says: 'She wrote that the paint costs 400, and that she needs it by Friday.', notes: ['Read 12 of 40 messages.', "Some words in Ana's mail may be hidden from you. Defty read them too."] });

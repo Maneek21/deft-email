@@ -46,6 +46,10 @@ function noOf({ code, text, fix, at }: Trouble): { text: string; again: string |
   return { text: `${text} ${at === null ? fix ?? '' : `You can ask again ${whenIn(at)}.`}`.trim(), again: AGAIN[code] ?? null, why: code };
 }
 
+const pane = (id: string) => document.querySelector<HTMLElement>(`[data-thread-scroll="${CSS.escape(id)}"]`);
+/** Whether somebody has read to the end. Nobody has as long as no message stands there. Asked before the panel is on the page: it makes the editor below it smaller too, so afterwards nobody can tell. */
+const atEnd = (mails: HTMLElement | null, near: number) => Boolean(mails?.querySelector('.message')) && mails!.scrollHeight - mails!.scrollTop - mails!.clientHeight < near;
+
 export function Defty({ id }: { id: string }) {
   const offer = useMail((m) => (m.deft ? m.deft.defty : undefined)), messages = useMail((m) => m.threads.get(id)?.messages), up = useMail((m) => m.line.up), away = useMail((m) => m.line.why === 'server'), sends = useMail((m) => maySend(id, m)), gmail = useMail((m) => m.mailbox(m.book.row(id)?.mailbox ?? '')?.kind === 'gmail'), theirs = useMail((m) => m.drafts.ofThread(id) !== undefined), under = useApp((s) => s.setup !== null);
   const [back] = useState(() => (brought.defty?.thread === id ? brought.defty : null)), [text, setText] = useState(''), [now, setNow] = useState<Now>(back?.told ? { is: 'no', want: 'reply', words: '', text: back.told, again: null } : null), [copied, setCopied] = useState(false);
@@ -63,14 +67,13 @@ export function Defty({ id }: { id: string }) {
   // On a phone the keyboard would cover what stands here. The field has it as soon as it is pressed. The same when the settings go that lay over it.
   useEffect(() => { if (!under) aim(); }, [under]);
   // The panel takes its room from the end of the mail, when it opens and again when an answer makes it higher. What stood there moves up with it. Whoever reads further up stays where they are.
+  const [ended] = useState(() => atEnd(pane(id), 20));
   useEffect(() => {
-    const mails = box.current!.closest('.thread')!.querySelector<HTMLElement>('[data-thread-scroll]')!;
-    // Before the panel came there was as much more room as it takes now.
-    const end = () => mails.scrollHeight - mails.scrollTop - mails.clientHeight;
-    let low = end() < box.current!.offsetHeight + 20, top = mails.scrollTop, high = 0, put = 0;
+    const mails = pane(id)!;
+    let low = ended, top = mails.scrollTop, high = 0, put = 0;
     // The browser scrolls too, when there is less to scroll than before. That says nothing about where somebody wants to be.
-    const look = () => { if (mails.clientHeight !== high || mails.scrollTop === put) return; top = put = mails.scrollTop; low = end() < 8; };
-    const room = new ResizeObserver(() => { high = mails.clientHeight; mails.scrollTop = low ? mails.scrollHeight : top; put = mails.scrollTop; });
+    const look = () => { if (mails.clientHeight !== high || mails.scrollTop === put) return; top = put = mails.scrollTop; low = atEnd(mails, 8); };
+    const room = new ResizeObserver(() => { high = mails.clientHeight; mails.scrollTop = low ? mails.scrollHeight : Math.max(top, mails.scrollTop); put = mails.scrollTop; });
     mails.addEventListener('scroll', look); room.observe(mails);
     return () => { mails.removeEventListener('scroll', look); room.disconnect(); };
   }, []);
