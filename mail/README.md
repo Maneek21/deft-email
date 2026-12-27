@@ -252,7 +252,7 @@ Each version has a name, and this guide names the newest one. So read it [here](
    *It says `mail-v` and a number.* When it says anything else, you have a copy from before there were versions. Then write down what `git rev-parse HEAD` says, and go on with step 2: every version is newer than such a copy. After an update that did not get to its end it names the new version already: the one that runs stands in the settings, under **Backup and server**. A copy from before there were versions shows the number of the first version there. So when it was the update from such a copy that did not get to its end, go on with step 2.
 
    **When it says `mail-v`, go on only when the number in step 3 is higher than yours.** Now and then a version is taken back, and then this guide names the one before for a while. Stay on yours until there is a higher one: an older one may not be able to read your data.
-2. **Keep a backup from before.** This makes a new one, and puts it with its files into a folder of its own, where it is not tidied away. It can take some minutes:
+2. **Keep a backup from before.** This makes a new one, and puts it with its files into a folder of its own, where it is not tidied away. It can take some minutes. If you need `sudo` for Docker, put it before each `docker` here, also before the one in the brackets:
 
    ```sh
    NOW=email-$(date -u +%Y-%m-%dT%H-%M-%S) OLD=$(docker compose exec -T email ls /backups) &&
