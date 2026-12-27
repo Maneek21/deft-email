@@ -141,6 +141,8 @@ export class Mail {
   befores = new Map<string, Record<string, Before>>();
   /** The notes that were begun, as this page has them. The store has them with every letter: `noting` in deft/notes.ts. */
   begun_ = { session: '', texts: new Map<string, string>() };
+  /** The hour that was chosen for a draft, by its key, for as long as it is neither sent nor given another one. */
+  hours = new Map<string, number>();
   answers_ = new Map<number, (one: unknown) => void>();
   /** This page, for the other pages of the same person. */
   readonly name = uuid();
@@ -211,7 +213,7 @@ export class Mail {
     this.atRisk_ = { n, free: (n && this.session?.who && this.world.tabs?.hold(`risk ${this.name} ${n} ${nameOf(this.session.who)}`)) || (() => {}) };
   }
   /** What a sign-out would lose: here, in the store that all tabs write into, and in tabs whose words the store did not take. */
-  async unsentAll(): Promise<{ drafts: number; presses: number }> { return (await load(() => import('./signing.ts'))).unsentAll(this); }
+  async unsentAll(): Promise<{ drafts: number; presses: number; open: number; forms: number }> { return (await load(() => import('./signing.ts'))).unsentAll(this); }
   /** Takes what other tabs have written and added since. */
   async catchUp(): Promise<void> {
     const { life } = this, safe = this.uploads.kept(), all = await this.copy?.written();
@@ -424,7 +426,7 @@ export class Mail {
     this.stream?.stop(); this.stream = null;
     clearTimeout(this.retry.mail); clearTimeout(this.retry.deft); clearTimeout(this.recount); clearTimeout(this.pulse); clearInterval(this.clock);
     this.forgetMail(); this.drafts.clear(); this.uploads.clear();
-    for (const one of [this.befores, this.answers_, this.keeping, this.boxes, this.unkept, this.aside, this.fails, this.asked_, this.labelled]) one.clear();
+    for (const one of [this.befores, this.hours, this.answers_, this.keeping, this.boxes, this.unkept, this.aside, this.fails, this.asked_, this.labelled]) one.clear();
     this.loading.clear();
     this.shows = new Set(); this.left = []; this.waiting = []; this.unsure = []; this.me = null; this.event = null; this.current = null; this.running = new Set(); this.tries = { mail: 0, deft: 0 }; this.tooOld = this.drafts.locked = false; this.written = false;
     this.filling = this.restoring = false; this.trimmedAt = 0; this.pulses = this.choosing = 0; this.stale = false;
@@ -434,6 +436,7 @@ export class Mail {
   leave(why: Out_['why'], problem: Out_['problem'] = null) {
     // Signed out by hand in another tab: nothing of this person stays here, and nothing is put here any more.
     if (why === 'ended' && this.keeper.isLeaving()) why = 'by-hand';
+    if (why === 'by-hand' && this.session?.who) this.keeper.forgetWords(nameOf(this.session.who));
     // `new`: somebody else has signed in, in another page. What was written here is still the one's who wrote it.
     if (why === 'ended' || (why === 'new' && this.session)) this.lastWords();
     const { session, copy } = this, who = session?.who ?? null, theirs = this.foreign();
@@ -686,9 +689,7 @@ export class Mail {
   cameIn(one: { link?: DeftLink; note?: Note }) {
     this.came = [...this.came.slice(-200), { at: ++this.beat, ...one }];
     this.put_(one);
-    const key = one.link?.key ?? null, found = key === null ? [] : this.unsure.filter((x) => makes(x)?.in.key === key);
-    // It was made after all.
-    for (const x of found) this.settled(x);
+    if (one.link && this.unsure.length) void this.reading('found', [one.link]);
   }
   put_({ link, note }: { link?: DeftLink; note?: Note }) {
     if (note) { const old = this.notes.get(note.thread); if (old) this.notes.set(note.thread, old.some((one) => one.id === note.id) ? old.map((one) => (one.id === note.id ? note : one)) : [...old, note].sort((a, b) => a.at - b.at)); }

@@ -24,7 +24,7 @@ import { NotNow } from '../agents/asks.tsx';
 import { isAddress, newOnes, readList, withAddress } from './address.ts';
 import { Attached } from './Attached.tsx';
 import { countPeople, MANY_PEOPLE, stops, tooBig, type Stop } from './check.ts';
-import { goes, hours, sendDraft } from './going.ts';
+import { goes, sendDraft } from './going.ts';
 import { forEditor } from './clean.ts';
 import { closeWriting, discard, isBlank } from './away.ts';
 import { answer, turnInto } from './answer.ts';
@@ -98,7 +98,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   const here = useRef(id);
   here.current = id;
   /** What was passed with "Send anyway". Anything that changes is asked about again. */
-  const accepted = useRef(new Set<string>()), /** The hour that was chosen for it, once something stood in the way: it still goes then, also when this closes and opens again. */ [hour, turnHour] = useState(() => hours.get(one.key) ?? null), setHour = (at: number | null) => { if (at === null) hours.delete(one.key); else hours.set(one.key, at); turnHour(at); };
+  const accepted = useRef(new Set<string>()), /** The hour that was chosen for it, once something stood in the way: it still goes then, also when this closes and opens again. */ [hour, turnHour] = useState(() => mail.hours.get(one.key) ?? null), setHour = (at: number | null) => { if (at === null) mail.hours.delete(one.key); else mail.hours.set(one.key, at); turnHour(at); };
   const write = (change: Partial<Body>) => { setStop(null); setBad(null); accepted.current.clear(); if (change.to || change.cc || change.bcc) mail.counted.delete(id); mail.drafts.write(id, change); };
   const keep = useCallback(() => {
     clearTimeout(timer.current);
@@ -123,7 +123,8 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   }, [keep]);
   // An answer was asked for, and no new message (that one says where its letters go, `to`). What it would have been needs the mail, and there is another one already.
   useEffect(() => { if (early && early.to === undefined && mode === 'new') toast('The mail is not here yet, so this is a message of its own.'); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useLayoutEffect(() => { if (!early?.to || !to.length) return; const at = half ? to.findLastIndex((x) => x.email === half.trim()) : -1, now = newOnes(to.filter((_, i) => i !== at).flatMap((x) => (x.name || isAddress(x.email) ? [x] : readList(x.email))), []); if (JSON.stringify(now) !== JSON.stringify(to)) mail.drafts.write(id, { to: now }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // What was typed before there was an editor went in as it was. Nobody stands there twice, also when the page was loaded anew since.
+  useLayoutEffect(() => { if (!to.length || (!early && one.draft?.writtenBy)) return; const at = half ? to.findLastIndex((x) => x.email === half.trim()) : -1, now = newOnes(early?.to ? to.filter((_, i) => i !== at).flatMap((x) => (x.name || isAddress(x.email) ? [x] : readList(x.email))) : to, []); if (JSON.stringify(now) !== JSON.stringify(to)) mail.drafts.write(id, { to: now }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // Mostly it comes at once, and then nothing has to be said.
   useEffect(() => { const clock = setTimeout(() => setLate(true), 700); return () => clearTimeout(clock); }, []);
   // With the text comes the rest. Whoever was added by hand stays.

@@ -1,6 +1,6 @@
 /** Going to Deft for one more permission, and coming back to the same place. It is loaded when somebody goes or comes back. */
 import type { More } from '../data/session.ts';
-import type { Making } from '../data/waiting.ts';
+import { makes, type Making } from '../data/waiting.ts';
 import { goTo, show } from '../lib/actions.ts';
 import { ask } from '../lib/deeds.ts';
 import { framed, get, mail, set, toast } from '../lib/store.ts';
@@ -24,9 +24,9 @@ export async function allow(need: More, over: Over | null, thread: string, wante
   // Only a card is typed in, and it goes along.
   if (framed) window.open(url, '_blank', 'noopener'); else await goFor(url, over?.is === 'event' && over.kept.typed === true);
 }
-/** Deft took the permission back, or never gave it, and said so after the press: the wish goes along as it was. */
+/** Deft took the permission back, or never gave it, and said so after the press: the wish goes along as it was. Where nobody knows whether it was saved, it stands above the mail all the while, and goes on from there. */
 export function allowFor(need: More, { name, in: wish }: Making, thread: string): void {
-  void allow(need, name === 'keepFile' ? { is: 'file', message: wish.message, file: wish.file }
+  void allow(need, mail.unsureFor(thread).some((one) => !one.open?.no && makes(one)?.in.key === wish.key) ? null : name === 'keepFile' ? { is: 'file', message: wish.message, file: wish.file }
     : name === 'makeEvent' ? { is: 'event', kept: { key: wish.key, title: wish.title, start: toField(wish.start), end: toField(wish.end), place: wish.place } } : null, thread);
 }
 

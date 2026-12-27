@@ -17,6 +17,9 @@ const LASTS = 30 * DAY;
 export const placeOf = <T>(give: () => T): T | null => { try { return give() ?? null; } catch { return null; } };
 export const SESSION = 'deft-email:session', LOCKED = 'deft-email:locked', ASKED = 'deft-email:asked', LEAVING = 'deft-email:leaving', PLACES = 'deft-email:places', WORDS = 'deft-email:words', NOTES = 'deft-email:notes';
 
+type Notes = Record<string, string>;
+const some = (all: Notes): Notes => Object.fromEntries(Object.entries(all).filter(([, text]) => text));
+
 export class Keeper {
   private readonly storage: Storage | null; private readonly second: Storage | null;
   /** What no place took. It counts until the page is closed. */
@@ -28,13 +31,13 @@ export class Keeper {
     for (const place of [this.second, this.storage]) try { const text = place?.getItem(key); if (text) return JSON.parse(text) as T | null; } catch { /* the next one */ }
     return null;
   }
+  private put(place: Storage | null, key: string, value: unknown): boolean { try { if (value === null) place?.removeItem(key); else if (place) place.setItem(key, JSON.stringify(value)); return Boolean(place) || value === null; } catch { return false; } }
   private write(key: string, value: unknown) {
-    const text = JSON.stringify(value), put = (place: Storage | null, keep: boolean) => { try { if (!place) return !keep; if (keep) place.setItem(key, text); else place.removeItem(key); return true; } catch { return false; } };
     this.here.delete(key);
-    // What stands there from before is not true any more, also where nothing new goes in. Notes are words of a person: the older ones stay for good, and the new ones for this tab.
-    if (value === null || !put(this.storage, true)) { if ((value === null || key !== NOTES) && !put(this.storage, false)) this.here.set(key, value); }
-    else { put(this.second, false); return; }
-    if (value === null) put(this.second, false); else if (!put(this.second, true)) this.here.set(key, value);
+    if (value !== null && this.put(this.storage, key, value)) { this.put(this.second, key, null); return; }
+    // What stands there from before is not true any more, also where nothing new goes in.
+    if (!this.put(this.storage, key, null)) this.here.set(key, value);
+    if (!this.put(this.second, key, value)) this.here.set(key, value);
   }
   session(now: number): Session | null { const one = this.read<Session>(SESSION); return one && one.until > now ? one : null; }
   /** `state`: the sign-in it came from. Those that other pages are on their way with stay. */
@@ -66,11 +69,18 @@ export class Keeper {
   }
   words<T>(who: string): [tab: string, all: T[]][] { return this.words_().flatMap(([tab, one]): [string, T[]][] => (one.who === who ? [[tab, one.all as T[]]] : [])); }
   /** Notes and questions to Defty that somebody has begun, by thread. Each stays here until they say it, throw it away or sign out by hand (`noting` in deft/notes.ts). */
-  notes(who: string): Record<string, string> { return this.read<Record<string, Record<string, string>>>(NOTES)?.[who] ?? {}; }
-  keepNotes(who: string, all: Record<string, string>) { const { [who]: _, ...others } = this.read<Record<string, typeof all>>(NOTES) ?? {}, next = Object.keys(all).length ? { ...others, [who]: all } : others; this.write(NOTES, Object.keys(next).length ? next : null); }
-  /** Some of them go with this tab. */
-  notesHere(): boolean { try { return this.here.has(NOTES) || Boolean(this.second?.getItem(NOTES)); } catch { return false; } }
-  forgetWords(who: string) { this.keepNotes(who, {}); const all = this.words_(), left = all.filter(([, one]) => one.who !== who); if (left.length < all.length) this.write(WORDS, left.length ? Object.fromEntries(left) : null); }
+  notes(who: string): Notes { return some({ ...this.notesIn(this.storage)[who], ...this.notesHere()[who] }); }
+  private notesIn(place: Storage | null): Record<string, Notes> { try { return JSON.parse(place?.getItem(NOTES) ?? '{}') as Record<string, Notes>; } catch { return {}; } }
+  /** Those that go with this tab: there was no room for them. Only what was typed here is among them, so that nothing old is ever put over what another tab has kept since. An empty one is gone. */
+  notesHere(): Record<string, Notes> { return this.here.get(NOTES) as Record<string, Notes> | undefined ?? this.notesIn(this.second); }
+  /** `these`: what they are from now on. Null: none of this person stays. */
+  keepNotes(who: string, these: Notes | null) {
+    const { [who]: old, ...others } = this.notesIn(this.storage), { [who]: mine, ...theirs } = this.notesHere(), late = these && { ...mine, ...these }, now = some({ ...late && old, ...late }), full = <T extends object>(all: T) => (Object.keys(all).length ? all : null);
+    const fits = this.put(this.storage, NOTES, full({ ...others, ...full(now) && { [who]: now } })), left = full(fits || !late ? theirs : { ...theirs, [who]: late });
+    this.here.delete(NOTES);
+    if (!this.put(this.second, NOTES, left)) this.here.set(NOTES, left);
+  }
+  forgetWords(who: string) { this.keepNotes(who, null); const all = this.words_(), left = all.filter(([, one]) => one.who !== who); if (left.length < all.length) this.write(WORDS, left.length ? Object.fromEntries(left) : null); }
   /** Where somebody was when they went to Deft, by the state they went with. */
   private places(now: number): Record<string, { at: number; place: unknown }> { return Object.fromEntries(Object.entries(this.read<Record<string, { at: number; place: unknown }>>(PLACES) ?? {}).filter(([, one]) => now - one.at < 3_600_000)); }
   leaveAt(state: string, now: number, place: unknown) { this.write(PLACES, { ...this.places(now), [state]: { at: now, place } }); }

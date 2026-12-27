@@ -1,8 +1,12 @@
 /** What was typed in a form and is not saved: that it is there, that it goes only after a question, that nothing is added while it is on its way, and that a late answer closes no other window. */
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { nameOf } from '../data/copy.ts';
 import { asks, get, mail, set, type Overlay } from '../lib/store.ts';
 
-const count = (name: 'unsaved' | 'typed', by: number) => set((s) => ({ [name]: (s[name] ?? 0) + by }));
+const count = (name: 'unsaved' | 'typed', by: number) => { set((s) => ({ [name]: (s[name] ?? 0) + by })); if (name === 'typed') tell(); };
+/** Said to the other tabs, for whoever signs out there. */
+let free = () => {};
+const tell = () => { free(); const { typed } = get(), who = mail.session?.who; free = (typed && who && mail.world.tabs?.hold(`typed ${mail.name} ${typed} ${nameOf(who)}`)) || (() => {}); };
 /** A form is in the middle of something: a notice that is pressed does not take it away. */
 export const useUnsaved = (on: boolean): void => useEffect(() => { if (!on) return; count('unsaved', 1); return () => count('unsaved', -1); }, [on]);
 /** The person has typed or changed something in it, and it is not saved. Whatever leads away from it asks first. */
@@ -10,10 +14,16 @@ export const useTyped = (on: boolean): void => { useUnsaved(on); useEffect(() =>
 /** The one way out of a form without saving it: Escape, Cancel, a press beside it and the way back of a phone all come here. It asks when the person has typed or changed something, and only then. */
 export function useLeave(changed: boolean, go: () => void): () => unknown { useTyped(changed); return () => asks(changed, go) || go(); }
 // The page is loaded anew, or the tab is closed: the browser asks in its own words. For drafts, which it keeps, write/index.tsx sees to that. Notes that the browser did not take for good lie in this tab alone.
-let kept = 0;
-addEventListener('beforeunload', (event) => { if ((get().typed ?? 0) > kept || mail.keeper.notesHere()) event.preventDefault(); });
-/** Goes to another page for a permission. `goes`: what was typed in the form that it is pressed in is kept for the way back, so nothing is asked about that one. It takes until the page has gone. */
-export const goFor = (url: string, goes: boolean): Promise<void> => { kept = Number(goes); location.assign(url); return new Promise((done) => setTimeout(() => { kept = 0; done(); }, 1500)); };
+let kept = 0, asked = false;
+addEventListener('beforeunload', (event) => { if ((get().typed ?? 0) > kept || Object.keys(mail.keeper.notesHere()).length) { asked = true; event.preventDefault(); } });
+/** Goes to another page for a permission. `goes`: what was typed in the form that it is pressed in is kept for the way back, so nothing is asked about that one. It takes until the page has gone, however slow the line is. Whoever was asked by the browser and is still here has stayed. */
+export const goFor = (url: string, goes: boolean): Promise<void> => new Promise((done) => {
+  const end = () => { kept = 0; done(); };
+  kept = Number(goes); asked = false;
+  addEventListener('pageshow', end, { once: true });
+  location.assign(url);
+  setTimeout(() => { if (asked) end(); }, 1500); setTimeout(end, 20_000);
+});
 /** Whether the person has made something else of what stood there first. */
 export const differs = <T extends object>(now: T, first: T): boolean => (Object.keys(now) as (keyof T)[]).some((one) => now[one] !== first[one]);
 
