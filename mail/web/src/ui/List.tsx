@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AlertCircle, Archive, ArrowUp, Bell, ChevronDown, ChevronRight, Clock, Folder, Paperclip, PenLine, RefreshCw, Search, SquareCheck, Star, Tag, WifiOff, X, type LucideIcon } from 'lucide-react';
 import type { Group, Mailbox, ThreadRow } from '../../../shared/types.ts';
-import { archive, archiveWord, checkMail, choose, keepPlace, prune, show, toggleSelect, toInbox, visible } from '../lib/actions.ts';
+import { archive, archiveWord, checkMail, choose, keepPlace, prune, show, targets, toggleSelect, toInbox, visible } from '../lib/actions.ts';
 import { intoThread } from '../lib/commands.ts';
 import { letters, onLetters } from '../lib/letters.ts';
 import { GROUPS, isRead, itemsOf, placeOf, queries, type Item } from '../lib/lists.ts';
@@ -48,9 +48,12 @@ const Row = memo(function Row({ row, found, marks, top, height, current, chosen,
     // Pressed with a key: the keyboard goes along.
     if (!event.detail) intoThread(id);
   };
+  // The right button speaks of the row under it, or of all that are chosen when it is one of them. Pressed with a key it has no place of its own.
+  const menu = (event: React.MouseEvent) => { event.preventDefault(); const { left, bottom } = event.currentTarget.getBoundingClientRect(), { clientX: x, clientY: y } = event; set({ overlay: { kind: 'more', ids: chosen ? targets() : [id], at: x || y ? new DOMRect(x, y, 0, 0) : new DOMRect(left + 24, bottom - 24, 0, 0) } }); };
+  const asked = useApp(({ overlay }) => Boolean(overlay && 'at' in overlay && 'ids' in overlay && overlay.at && overlay.ids.includes(id)));
   const snippet = gist(row.snippet);
   return (
-    <div role="listitem" aria-setsize={count} aria-posinset={index} className="row" data-at={id} data-row={id} data-current={current} data-chosen={chosen} data-choosing={choosing || undefined} data-unread={row.unread} data-tall={tall || undefined} style={{ transform: `translateY(${top}px)`, height }}>
+    <div role="listitem" {...(phone ? {} : { onContextMenu: menu })} aria-setsize={count} aria-posinset={index} className="row" data-at={id} data-row={id} data-current={current} data-chosen={chosen} data-asked={asked || undefined} data-choosing={choosing || undefined} data-unread={row.unread} data-tall={tall || undefined} style={{ transform: `translateY(${top}px)`, height }}>
       {phone && <div className="row-under" aria-hidden="true"><span><Archive size={18} strokeWidth={1.5} /> {toInbox([id]) ? 'To the inbox' : 'Archive'}</span><span>{waits ? <>Remind me <Bell size={18} strokeWidth={1.5} /></> : <>Snooze <Clock size={18} strokeWidth={1.5} /></>}</span></div>}
       <div className="row-slide" ref={swipe.ref} {...swipe.on}>
         <button type="button" data-main className="row-main" tabIndex={tab ? 0 : -1} aria-current={current || undefined} onClick={press}>

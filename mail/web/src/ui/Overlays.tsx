@@ -3,7 +3,7 @@ import { createElement, useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, Ban, Bell, BellOff, BookmarkPlus, BookPlus, CalendarPlus, ChevronLeft, ChevronRight, Clock, CornerUpLeft, Download, FileCode, FolderPlus, Forward, ListFilter, Mail, MailOpen, Mails, MessageSquareText, MoveRight, Pencil, Plus, Printer, ReplyAll, Search, ShieldAlert, SquareCheck, Star, Tag, Trash2 } from 'lucide-react';
 import type { Attachment, Remind, ThreadRow } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
-import { ask, block, download, goTo, moveTo, original, putLabel, regroup, remind, show, snooze, toggleLabel, toggleStar, toggleUnread, waitsFor } from '../lib/actions.ts';
+import { archive, archiveWord, ask, block, download, goTo, moveTo, original, putLabel, regroup, remind, show, snooze, toggleLabel, toggleStar, toggleUnread, waitsFor } from '../lib/actions.ts';
 import { fits, seldom } from '../lib/also.ts';
 import { boxCommands, caps, COMMANDS, labelCommands, searchFor, writingCommands, type Command, type CommandGroup } from '../lib/commands.ts';
 import { GROUPS, placeOf } from '../lib/lists.ts';
@@ -138,13 +138,14 @@ function SignOut() {
 
 // ── Menus for threads ───────────────────────────────────────────
 function MenuFor({ overlay }: { overlay: Extract<Overlay, { ids: string[] }> }) {
-  const { ids, kind } = overlay, rev = useMail((m) => (kind === 'label' ? m.rev : 0)), away = () => set((s) => (s.overlay === overlay ? { overlay: null } : {}));
+  const { ids, kind, at: here } = overlay, rev = useMail((m) => (kind === 'label' ? m.rev : 0)), away = () => set((s) => (s.overlay === overlay ? { overlay: null } : {}));
   const anchor = useMemo(() => {
+    if (here) return here;
     const chip = kind === 'remind' && !get().selected.size ? document.querySelector('.thread .wait-chip') : null;
     if (chip) return chip.getBoundingClientRect();
     const names_ = { snooze: ['Snooze'], label: ['Label', 'More'], move: ['Move to', 'More'], more: ['More'], remind: ['Remind me if nobody answers', 'More'] }[kind], bar = document.querySelector(get().selected.size ? '.chosen-bar' : '.thread-bar');
     return names_.map((name) => bar?.querySelector(`[aria-label="${name}"]`)).find(Boolean)?.getBoundingClientRect() ?? null;
-  }, [kind]);
+  }, [kind, here]);
   const rows = ids.flatMap((id) => mail.book.row(id) ?? []), [first] = rows, boxes = new Set(rows.map((one) => one.mailbox)), labels = (mail.me?.labels ?? []).filter((one) => boxes.size === 1 && boxes.has(one.mailbox));
   void rev;
   if (!first) return null;
@@ -167,14 +168,19 @@ function MenuFor({ overlay }: { overlay: Extract<Overlay, { ids: string[] }> }) 
       ...labels.filter((one) => one.kind === 'folder').map((one): MenuItem => ({ label: one.name, mark: <LabelMark label={one} />, on: rows.every((row) => row.labels.includes(one.id)), run: () => putLabel(ids, one.id) })),
     ]} />;
   }
-  return <Menu label="More" anchor={anchor} onClose={away} items={moreItems(ids, first)} />;
+  return <Menu label="More" anchor={anchor} onClose={away} items={moreItems(ids, first, here)} />;
 }
 /** A rule for mail like this, where all of it is from one sender. */
 const always = (ids: string[]): MenuItem[] => (mayRule(ids) ? [{ label: 'Always do this with such mail', icon: ListFilter, run: () => setTimeout(() => set({ overlay: { kind: 'rule', of: ids } }), 0) }] : []);
-function moreItems(ids: string[], first: ThreadRow): MenuItem[] {
+/** Answers a thread that may not be open yet. */
+const answer = (id: string, mode: 'reply' | 'forward') => { show(id, true); void mail.open(id).then(() => { if (get().current === id) compose(mode); }); };
+/** `at`: it was opened in the list, where the buttons over a thread are not beside it. */
+function moreItems(ids: string[], first: ThreadRow, at?: DOMRect): MenuItem[] {
   const may = ids.some((id) => maySort(id)), box = mail.mailbox(first.mailbox);
-  const phone = isPhone(), one = ids.length === 1 ? mail.threads.get(ids[0]!) : undefined, them = one && lastFrom(one.messages), over = (kind: 'move' | 'label') => () => setTimeout(() => set({ overlay: { kind, ids } }), 0);
+  const phone = isPhone(), one = ids.length === 1 ? mail.threads.get(ids[0]!) : undefined, them = one && lastFrom(one.messages), over = (kind: 'move' | 'label' | 'snooze') => () => setTimeout(() => set({ overlay: { kind, ids, ...(at ? { at } : {}) } }), 0);
   return [
+    ...(at && ids.length === 1 && maySend(first.id) ? [{ label: 'Reply', icon: CornerUpLeft, run: () => answer(first.id, 'reply') }, { label: 'Forward', icon: Forward, run: () => answer(first.id, 'forward') }] as MenuItem[] : []),
+    ...(at && may ? [{ label: archiveWord(ids), icon: Archive, keys: ['E'], run: () => archive(ids) }, { label: 'Snooze', icon: Clock, keys: ['B'], run: over('snooze') }] as MenuItem[] : []),
     ...(phone && one && maySend(first.id) ? [{ label: 'Reply all', icon: ReplyAll, run: () => compose('all') }, { label: 'Forward', icon: Forward, run: () => compose('forward') }] as MenuItem[] : []),
     ...(phone && one ? [{ label: 'Save to Knowledge', icon: BookPlus, run: () => setTimeout(() => set({ overlay: { kind: 'save', id: ids[0]! } }), 0) }] as MenuItem[] : []),
     ...(may ? [{ label: first.unread ? 'Mark read' : 'Mark unread', icon: first.unread ? MailOpen : Mail, keys: caps(first.unread ? 'shift+i' : 'shift+u'), run: () => { toggleUnread(ids); if (phone) set({ opened: false }); } },
@@ -182,7 +188,7 @@ function moreItems(ids: string[], first: ThreadRow): MenuItem[] {
     { label: 'Label', icon: Tag, keys: ['L'], run: over('label') }, { label: 'Move to', icon: MoveRight, keys: ['V'], run: over('move') },
     ...(first.places.includes('inbox') ? [] : [{ label: 'Back to the inbox', icon: CornerUpLeft, run: () => moveTo(ids, 'inbox') }])] as MenuItem[] : []),
     ...always(ids),
-    ...(ids.some(waitsFor) ? [{ label: 'Remind me if nobody answers', icon: Bell, keys: ['W'], run: () => setTimeout(() => set({ overlay: { kind: 'remind', ids: ids.filter(waitsFor) } }), 0) }] : []),
+    ...(ids.some(waitsFor) ? [{ label: 'Remind me if nobody answers', icon: Bell, keys: ['W'], run: () => setTimeout(() => set({ overlay: { kind: 'remind', ids: ids.filter(waitsFor), ...(at ? { at } : {}) } }), 0) }] : []),
     ...(one ? [{ label: 'Make an event', icon: CalendarPlus, run: () => setTimeout(() => set({ overlay: { kind: 'event', id: one.id } }), 0) }] : []),
     ...(one ? [{ label: 'Print', icon: Printer, run: () => void printThread(one) }] : []),
     ...(them ? [{ label: 'Save the original', icon: FileCode, run: () => void original(them.id) }] : []),

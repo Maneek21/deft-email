@@ -133,3 +133,29 @@ test('with Shift the mouse chooses from the open thread on', async ({ page }) =>
   await rows.nth(5).click({ modifiers: ['Shift'] });
   await expect(chosen).toHaveCount(2);
 });
+test('the right button opens the menu of the row under it, and of all that are chosen', async ({ page }) => {
+  test.skip(isPhone(page));
+  await open(page);
+  const menu = page.getByRole('menu', { name: 'More' }), main = (id: string) => row(page, id).locator('[data-main]');
+  await openRow(page, 'proof');
+  await main('po').click({ button: 'right' });
+  await expect(menu).toBeVisible();
+  await expect(row(page, 'po')).toHaveAttribute('data-asked', 'true');
+  // Not the open one, but the one that was pressed. And what comes next opens in the same place.
+  const at = (await menu.boundingBox())!;
+  await menu.getByRole('menuitem', { name: 'Move to' }).click();
+  const next = (await page.getByRole('menu', { name: 'Move to' }).boundingBox())!;
+  expect(next.x).toBe(at.x);
+  await page.getByRole('menuitem', { name: 'Archive' }).click();
+  await expect(row(page, 'po')).toHaveCount(0);
+  await expect(row(page, 'proof')).toBeVisible();
+  await main('lead').click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Reply', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'New website for a law firm' })).toBeVisible();
+  await expect(editor(page)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await main('proof').click({ modifiers: ['Control'] }); await main('home').click({ modifiers: ['Control'] });
+  await main('home').click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Archive' }).click();
+  await expect(page.locator('.toasts')).toContainText('2 threads archived.');
+});

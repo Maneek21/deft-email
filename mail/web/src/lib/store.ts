@@ -11,7 +11,8 @@ import type { EventDraft, PageDraft, TaskDraft } from '../deft/drafts.ts';
 export type Overlay = Shown & { /** What stood there before this was opened over it. It comes back as it was. */ under?: Overlay };
 type Shown =
   | { kind: 'palette' } | { kind: 'help' } | { kind: 'details' } | { kind: 'menu' } | { kind: 'boxes' } | { kind: 'sign-out' }
-  | { kind: 'snooze' | 'move' | 'label' | 'more' | 'remind'; ids: string[] }
+  /** `at`: where the right button was pressed. */
+  | { kind: 'snooze' | 'move' | 'label' | 'more' | 'remind'; ids: string[]; at?: DOMRect }
   /** The labels and folders themselves, of one mailbox or of all. `chosen`: a new one is for these threads. */
   | { kind: 'labels'; box?: string; chosen?: string[] }
   | { kind: 'files'; files: Attachment[]; at: number; message: string; thread: string; /** What Deft had to say, when the person comes back from there. */ told?: string }
