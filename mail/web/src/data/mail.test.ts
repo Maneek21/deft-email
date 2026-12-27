@@ -963,11 +963,12 @@ test('one that went out when the line was gone already is said to be not known, 
   server.turn('offline', true);
   void mail.make(...withCard('Ask the mill'));
   await until(() => mail.waiting[0]?.tried);
-  await settle(mail);
-  server.turn('offline', false);
-  server.fetch = async (url, init) => (/\/task$/.test(String(url)) ? no('not-now', 409) : real(url, init));
-  said = [];
+  // The page goes before the line is back, so the one after it hears the answer.
   mail = await reload(mail);
+  expect(mail.waiting).toMatchObject([{ tried: true }]);
+  said = [];
+  server.fetch = async (url, init) => (/\/task$/.test(String(url)) ? no('not-now', 409) : real(url, init));
+  server.turn('offline', false);
   await until(() => mail.unsure.length);
   expect(said).toEqual([{ text: 'Nobody knows whether “Ask the mill” was saved in Deft.', fix: 'It stands above the mail, with what you can do.' }]);
   expect(mail.unsure[0]!.open).toMatchObject({ anew: true });
