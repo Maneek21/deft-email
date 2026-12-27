@@ -11,7 +11,7 @@ export const ruleWindow = (page: Page, title = ALWAYS) => page.getByRole('dialog
 export const word = (page: Page, what: string) => page.locator('.rule-says').getByRole('button', { name: new RegExp(`^${what}: `) });
 export const fromThread = async (page: Page, id: string) => { await openRow(page, id); await button(page, 'More').last().click(); await page.getByRole('menuitem', { name: ALWAYS }).click(); await expect(ruleWindow(page)).toBeVisible(); };
 export const tried = (page: Page) => expect(page.locator('.rule-fits [role="status"]')).toContainText(/fits?/);
-export const openAway = async (page: Page) => { if (isPhone(page)) { await button(page, 'Places').click(); await button(page, 'More options').click(); } else await button(page, /more options/).click(); await page.getByRole('menuitem', { name: 'Out of office' }).click(); await expect(page.getByRole('dialog', { name: 'Out of office' })).toBeVisible(); };
+export const openAway = async (page: Page) => { if (isPhone(page)) await button(page, 'Places').click(); await button(page, /more options/).click(); await page.getByRole('menuitem', { name: 'Out of office' }).click(); await expect(page.getByRole('dialog', { name: 'Out of office' })).toBeVisible(); };
 export const inRules = async (page: Page) => { await openSettings(page); await page.locator('#set-rules').scrollIntoViewIfNeeded(); };
 const inSettings = async (page: Page) => { await turn(page, 'rulesHere'); await inRules(page); await expect(page.locator('.kept-rule')).toHaveCount(5); };
 const hour = 3_600_000, away = (page: Page, box: string, days = 5) => page.evaluate(([id, till]) => window.standIn.turn('answers', id, { until: Date.now() + till, text: 'I am away until Monday and answer then.' }), [box, days * 24 * hour] as const);

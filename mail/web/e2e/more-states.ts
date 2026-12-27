@@ -22,7 +22,7 @@ const swipe = (by: number): Go => async (page) => {
 const breaks = (what: string, then: Go): Go => async (page) => { await page.route(`**/assets/${what}-*.js*`, (route) => route.abort()); await page.reload(); await expect(page.locator('.row[data-row]').first()).toBeVisible(); await then(page); };
 const people = async (page: Page, many: string) => { const field = page.getByRole('combobox', { name: 'To' }); await field.fill(many); await field.press('Enter'); };
 const chosen: Go = async (page) => { if (isPhone(page)) { await row(page, 'po').locator('[data-main]').click({ delay: 600 }); await row(page, 'lead').locator('[data-main]').click(); } else { for (const id of ['po', 'lead']) await row(page, id).locator('[data-main]').click({ modifiers: ['Control'] }); } await expect(page.locator('.chosen-bar')).toContainText('2'); };
-const menuOf = async (page: Page) => { if (isPhone(page)) { await button(page, 'Places').click(); await button(page, 'More options').click(); } else await button(page, /more options/).click(); await expect(page.getByRole('menuitem', { name: 'Settings' })).toBeVisible(); };
+const menuOf = async (page: Page) => { if (isPhone(page)) await button(page, 'Places').click(); await button(page, /more options/).click(); await expect(page.getByRole('menuitem', { name: 'Settings' })).toBeVisible(); };
 const inDeft = (query: string, then?: (page: Page) => Promise<void>): Pick<State, 'by' | 'go'> => ({
   by: async (page, site, theme) => { await page.clock.install({ time: DAY }); await page.goto(`${site.replace('127.0.0.1', 'localhost')}/e2e/deft.html?email=${encodeURIComponent(site)}&${query}&more=${encodeURIComponent(`theme=${theme}`)}`); },
   ...(then ? { go: then } : {}),
