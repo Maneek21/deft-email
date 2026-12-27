@@ -1131,6 +1131,8 @@ test.each(['before', 'after'])('and the other way round: the page with the old w
   expect([texts(one), texts(two), plans().map((x) => x.html)]).toEqual([[typed], [typed], [`<div>${typed}</div>`]]);
 });
 test('a draft that no server ever had, with other words in two pages, and the server came back from a backup: both are there', async () => {
+  // A page that still waits for this part takes the words of the other one first, and has nothing of its own left.
+  await import('./restored.ts');
   let one = await it.open();
   await it.offline();
   write(one);
