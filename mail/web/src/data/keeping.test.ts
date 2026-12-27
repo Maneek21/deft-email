@@ -434,7 +434,7 @@ test('a refused card that two windows show is refused once more in one and then 
   await settle();
   expect([one.mail.unsure, one.mail.waiting, two.mail.unsure, inDeft()]).toEqual([[], [], [], [text]]);
 });
-test('a refused line that two windows show is saved again in one, which hears no clear answer and is closed: the other one no longer says that it was not saved', async () => {
+test.each(['stays open', 'is closed'])('a refused line that two windows show is saved again in one, which hears no clear answer and %s: the other one no longer says that it was not saved', async (then) => {
   const one = await it.open(), key = crypto.randomUUID(), text = 'Ask the mill';
   await one.mail.open('proof');
   it.server.refuseNext = { text: 'This project is closed.', fix: '', of: 'makeTask' };
@@ -447,24 +447,21 @@ test('a refused line that two windows show is saved again in one, which hears no
   two.mail.settled(line);
   expect(await again).toEqual({ is: 'open' });
   await until(async () => { const [row, ...more] = await it.waits(one); return more.length === 0 && row?.open && !row.open.no; });
-  expect(one.mail.unsure.map((x) => x.open!.no)).toEqual([true]);
-  it.kill(two);
+  if (then === 'is closed') it.kill(two);
   await until(() => one.mail.unsure.length === 1 && !one.mail.unsure[0]!.open!.no);
   await settle();
   expect([one.mail.unsure.length, (await it.waits(one)).length]).toEqual([1, 1]);
 });
-test('the permission is gone when the same card is saved in a second window: it opens again with its own key, so nothing is made twice', async () => {
+test('the permission is gone when the same card is saved in a second window: nobody says that it was not saved, and tried again nothing is made twice', async () => {
   let gone = true;
   const one = await it.open(), key = crypto.randomUUID(), two = await it.open({ fetch: async (url, init) => (gone && /\/task$/.test(String(url)) ? Response.json({ error: { code: 'needs-events', text: 'No.', fix: null } }, { status: 403 }) : it.server.fetch(url, init)) });
   await one.mail.open('proof'); await two.mail.open('proof');
   expect(await give(one, 'Ask the mill', key)).toMatchObject({ is: 'made' });
   await until(() => two.mail.came.some((x) => x.link?.key === key));
-  expect(await give(two, 'Ask the mill', key)).toEqual({ is: 'not' });
-  expect(stands(two, key).map((x) => x[3])).toEqual([false]);
+  expect(await give(two, 'Ask the mill', key)).toEqual({ is: 'open' });
+  expect([two.mail.unsure.map((x) => x.open!.no), two.said]).toMatchObject([[undefined], [{ text: 'No.', needs: { for: 'events' } }]]);
   gone = false;
-  const line = two.mail.unsure[0]!, again = give(two, 'Ask the mill', keyOf(two));
-  two.mail.settled(line);
-  expect(await again).toMatchObject({ is: 'made' });
+  expect(await tryAgainFor(two.mail, two.mail.unsure[0]!)).toMatchObject({ is: 'made' });
   await until(async () => (await it.waits(two)).length === 0);
   expect([two.mail.unsure, inDeft()]).toEqual([[], ['Ask the mill']]);
 });
