@@ -104,7 +104,11 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
     for (let n = 0; n < 3; n++) {
       const { goesBy } = await deft.where(), known = clientNow();
       if (known?.api === goesBy && known.redirect === redirect && SCOPES[kind].every((scope) => (known.scopes ?? ALWAYS).includes(scope))) return known;
-      if (!SCOPES[kind].every((scope) => ALWAYS.includes(scope)) && !await deft.has(SCOPES[kind])) throw new Refusal(409, 'no-defty', 'Your Deft can not do this for Email yet.', 'Whoever runs it can update it.');
+      if (!SCOPES[kind].every((scope) => ALWAYS.includes(scope))) {
+        const has = await deft.has(SCOPES[kind]);
+        if (has === null) throw new Refusal(409, 'no-defty', 'Email can not see whether your Deft has this permission.', 'Tell whoever runs your Deft.');
+        if (!has) throw new Refusal(409, 'no-defty', 'Your Deft can not do this for Email yet.', 'Whoever runs it can update it.');
+      }
       registering ??= deft.register(redirect).then((made) => { const client = { api: goesBy, redirect, ...made }; store.setMeta('deft client', JSON.stringify(client)); return client; }).finally(() => { registering = null; });
       await registering;
     }

@@ -121,6 +121,18 @@ describe('the permission', () => {
     expect((await start()).url).toContain('ask%3Adefty');
   });
 
+  test('where something in between hides the list of its permissions, nobody is told that Deft is too old', async () => {
+    one = await rig();
+    one.deft.defty.knows = true;
+    one.deft.behaviour.hidesScopes = true;
+    const maya = await one.signIn('u_maya'), start = async () => (await maya.ask('signInStart', { in: { way: 'page', browser: maya.browser, alsoFor: 'defty' } })).body;
+    expect((await start()).error).toEqual({ code: 'no-defty', text: 'Email can not see whether your Deft has this permission.', fix: 'Tell whoever runs your Deft.' });
+    // Said again, it counts.
+    one.deft.behaviour.hidesScopes = false;
+    one.clock.ahead += 61_000;
+    expect((await start()).url).toContain('ask%3Adefty');
+  });
+
   test('when Deft gives less than was asked, nothing is kept and the person hears why', async () => {
     const it = await begin(undefined, { may: false });
     one.deft.defty.givesLess = true;
