@@ -49,7 +49,13 @@ export async function setReady(version: Version): Promise<void> {
   const files: Record<string, [number, string]> = {};
   const walk = (path: string) => { for (const one of readdirSync(join(version.folder, path), { withFileTypes: true })) { const next = path ? `${path}/${one.name}` : one.name; if (one.isDirectory()) walk(next); else if (one.isFile() && !['packages', 'built', 'ready'].includes(next)) { const file = join(version.folder, next); files[next] = [statSync(file).size, markOf(file)]; } } };
   walk('');
-  await write(at(version, 'ready'), JSON.stringify({ at: new Date().toISOString(), files }));
+  await write(at(version, 'ready'), JSON.stringify({ at: new Date().toISOString(), number: numberOf(version.folder), files }));
+}
+/** The number of a version that was put together here, also when a virus scanner took its package.json away. */
+export function numberIn(version: Version): string | null {
+  let kept: unknown;
+  try { kept = (JSON.parse(readFileSync(at(version, 'ready'), 'utf8')) as { number?: unknown }).number; } catch { /* It is not known then. */ }
+  return numberOf(version.folder) ?? (isNumber(kept) ? kept : null);
 }
 /** A virus scanner may take a file out of it, or something damages one. `closely`: the content is looked at too, which takes longer. */
 export function isWhole(version: Version, closely = false): boolean {
