@@ -231,9 +231,10 @@ async function leave(place: Place, exit: Exit, at: At, words: string): Promise<b
       const box = page.getByRole('dialog', { name: 'Sign out of Email?' });
       await expect(box).toBeVisible({ timeout: at.patience * 2 });
       await page.waitForTimeout(300);
-      await says(at);
+      // It counts drafts, and presses that have not gone out. Nobody hears of anything else that was typed.
+      if (place.is === 'draft') await says(at);
       if (at.asked.length) return true;
-      await at.press(box.getByRole('button', { name: 'Sign out', exact: true }));
+      await at.press(box.getByRole('button', { name: /^Sign out/ }));
       await expect(page.getByRole('heading', { name: 'You are signed out' })).toBeVisible({ timeout: at.patience * 3 });
       await at.signIn();
       return false;
