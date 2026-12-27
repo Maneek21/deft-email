@@ -6,7 +6,7 @@ import type { Address, Attachment, Invite, Message, Thread as ThreadType, Thread
 import { archive, archiveWord, goTo, moveTo, sortable, step, toggleStar } from '../lib/actions.ts';
 import { hasStep } from '../lib/deeds.ts';
 import { leaveThread } from '../lib/back.ts';
-import { askDefty, caps, command, into, runCommand, showDetails } from '../lib/commands.ts';
+import { askDefty, command, into, runCommand, showDetails } from '../lib/commands.ts';
 import { clean } from '../lib/html.ts';
 import { calledBefore, get, mail, maySend, maySort, set, toast, useApp, useMail, useToday, whenBack } from '../lib/store.ts';
 import { clock, dayDiff, when, whenFull, whenIn } from '../lib/time.ts';
@@ -23,7 +23,7 @@ import { WaitsLine } from '../write/Underway.tsx';
 import { Avatar, IconButton, Kbd, usePhone } from './bits.tsx';
 import { DeftyMark, KindIcon } from './Dialog.tsx';
 import { fetched } from '../data/client.ts';
-import { iconOf } from './icons.ts';
+import { caps, iconOf } from './icons.ts';
 import { fills } from './List.tsx';
 import { MessageFrame, showsFrom } from './MessageFrame.tsx';
 import { Broken, Fence, part } from './Part.tsx';

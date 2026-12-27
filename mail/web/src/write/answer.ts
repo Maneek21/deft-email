@@ -2,7 +2,7 @@
 import type { Address, Attachment, Message, Thread } from '../../../shared/types.ts';
 import type { Body } from '../data/versions.ts';
 import { mail, sends, toast } from '../lib/store.ts';
-import { asHtml, begins, early, openDraft, soon, words, type Mode } from './index.tsx';
+import { begins, named, openDraft, soon, type Mode } from './index.tsx';
 import { whoGets } from './who.ts';
 
 const NOT_HERE = 'The text of this thread is not here yet.';
@@ -23,13 +23,13 @@ function begin(thread: Thread, mode: Exclude<Mode, 'new'>) {
   const people = mode === 'forward' ? { to: [], cc: [] } : whoGets(answered, mode, mine), files: Attachment[] = mode === 'forward' ? [...answered.files.filter((one) => !one.inline), ...(answered.original ? [answered.original] : [])] : [];
   return { mode, mailbox: thread.mailbox, thread: thread.id, answers: answered.id, from, ...people, bcc: [], subject: subjectFor(thread.subject, mode), files };
 }
-/** Starts an answer to this thread, or goes on with the one that is there. `typed`: what the person has written already, before there was a place for it. `late`: the text of the thread was waited for. */
-export function answer(id: string, mode: Exclude<Mode, 'new'>, typed = '', late = false): void {
-  const thread = mail.threads.get(id), at = thread ?? mail.book.row(id), here = () => Boolean(mail.threads.get(id)?.messages.length), waiting = mail.drafts.ofThread(id), turns = waiting && waiting.body.mode !== mode && !mail.sending(waiting.id);
+/** Starts an answer to this thread, or goes on with the one that is there. `late`: the text of the thread was waited for. */
+export function answer(id: string, mode: Exclude<Mode, 'new'>, late = false): void {
+  const thread = mail.threads.get(id), at = thread ?? mail.book.row(id), here = () => Boolean(mail.threads.get(named(id))?.messages.length), waiting = mail.drafts.ofThread(id), turns = waiting && waiting.body.mode !== mode && !mail.sending(waiting.id);
   if (!waiting && at && !sends(mail.mailbox(at.mailbox))) { toast('You may not send from this mailbox.', { fix: 'Ask whoever shares it with you for more.' }); return; }
-  // The key came before the text did. The answer begins as soon as it is here, and until then no key is one for the thread. Nobody waits for that longer than a moment: then it begins without the text when something was typed, and the next letter still goes into it.
+  // The key came before the text did. The answer begins as soon as it is here, and until then no key is one for the thread: the first letter begins it without the text (`typeAhead`). Nobody waits for that longer than a moment.
   if (!here() && (!waiting || turns) && !late && mail.line.up && !mail.missing.has(id)) {
-    const one = soon(id, mode, (all) => answer(id, mode, all, true), typed);
+    const one = soon(id, mode, () => answer(named(id), mode, true));
     const look = (late = mail.missing.has(id)) => {
       if (begins.soon === one && !here() && !late) return;
       stop(); clearTimeout(clock); one.begin();
@@ -42,16 +42,13 @@ export function answer(id: string, mode: Exclude<Mode, 'new'>, typed = '', late 
   if (waiting) {
     // Without the text it stays the kind that it is. Then it is not opened for another one: what is typed next would go to other people than was meant.
     if (turns && here()) turnInto(waiting.id, mode, thread!);
-    else if (turns) { if (typed) words(id, mode, typed); else toast(NOT_HERE, { action: { label: 'Open your draft', run: () => openDraft(waiting.id) } }); return; }
-    if (typed && mail.sending(waiting.id)) words(id, mode, typed);
-    else if (typed) mail.drafts.write(waiting.id, { html: `${waiting.body.html ?? ''}${asHtml(typed)}` });
+    else if (turns) return void toast(NOT_HERE, { action: { label: 'Open your draft', run: () => openDraft(waiting.id) } });
     return openDraft(waiting.id);
   }
   const body = thread && begin(thread, mode);
-  if (!body) { const one = typed && early(id, mode, typed); if (one) openDraft(one); else toast(NOT_HERE, { ms: 3000 }); return; }
-  openDraft(mail.drafts.write(null, { ...body, html: typed && asHtml(typed), signature: true, quote: true }));
+  if (!body) return void toast(NOT_HERE, { ms: 3000 });
+  openDraft(mail.drafts.write(null, { ...body, html: '', signature: true, quote: true }));
 }
-begins.answer = answer;
 /** The words stay, and so do the people the person added, Bcc, and a subject they wrote. The rest follows the new kind. */
 export function turnInto(id: string, mode: Exclude<Mode, 'new'>, thread: Thread): void {
   const one = mail.drafts.all.get(id), body = begin(thread, mode);

@@ -7,6 +7,7 @@ import { ask } from '../lib/deeds.ts';
 import { clean, facesReady, fillIn, forgetCleaned, lend, prepare } from '../lib/html.ts';
 import { mail, useApp, useMail } from '../lib/store.ts';
 import { nameOf } from '../lib/text.ts';
+import { wordsOf } from '../hand/link.ts';
 import { compose } from '../write/index.tsx';
 
 mail.onForget(forgetCleaned);
@@ -52,7 +53,7 @@ export function MessageFrame({ message, html, title }: { message: Message; html:
       if (!said) return;
       event.preventDefault();
       const { subject, text } = said, to = said.to.map((one) => { const [, name = '', email = one] = /^([^<]*)<([^<>]+)>$/.exec(one) ?? []; return { name: name.trim(), email: email.trim() }; });
-      compose('new', { to, subject, text });
+      compose('new', { to, ...wordsOf({ subject, text }) });
     });
     if (part.files.length) void mail.pictures(message, part.files, (file, blob) => { if (!going) return; const url = URL.createObjectURL(blob); urls.push(url); fillIn(doc, 'file', file, url); }).catch(() => { /* the words are there; the pictures come the next time */ });
     return () => { going = false; watch.disconnect(); urls.forEach((url) => URL.revokeObjectURL(url)); page.current = null; };

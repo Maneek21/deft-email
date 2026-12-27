@@ -1,6 +1,6 @@
 /** Every key of the mail screen, in one place. The names, the keyboard map and Ctrl K all come from this list. Their pictures are in ui/icons.ts. */
 import { flushSync } from 'react-dom';
-import { begins, compose } from '../write/index.tsx';
+import { begins, compose, typeAhead } from '../write/index.tsx';
 import { archive, archiveWord, checkMail, chooseBy, goTo, listShown, markRead, moveTo, seen, setTheme, show, step, sortable, targets, toggleSelect, toggleStar, undoLast, visible, waitsFor } from './actions.ts';
 import { closeTop, windowOpen } from './back.ts';
 import { WHERE } from './lists.ts';
@@ -98,9 +98,6 @@ export const command = (id: string) => COMMANDS.find((one) => one.id === id)!;
 export function runCommand(id: string) { const one = command(id); if (!one.ready || one.ready()) one.run(); }
 
 const KEYS = new Map(COMMANDS.flatMap((one) => one.keys.map((key) => [key, one] as const)));
-const NAMES: Record<string, string> = { mod: MOD, shift: 'Shift', ArrowDown: '↓', ArrowUp: '↑', Escape: 'Esc' };
-/** "shift+u" and "g i" as the caps to draw. */
-export const caps = (key: string) => key.split(/[+ ](?=.)/).map((one) => NAMES[one] ?? (one.length === 1 ? one.toUpperCase() : one));
 
 /** A sign that a keyboard has only behind AltGr, or behind the option key of a Mac. Windows says Ctrl and Alt for that key. */
 const bySecondHand = (event: KeyboardEvent) => event.key.length === 1 && !/[\p{L}\p{N}\s]/u.test(event.key) && (event.getModifierState('AltGraph') || (event.altKey && (isMac || event.ctrlKey)));
@@ -123,19 +120,15 @@ const press = 'button, a, input, select, summary, label, [role="option"]', walk 
 /** What a key does is decided by what is on the screen. Escape, "?" and Ctrl K work everywhere, the rest only on the mail itself. */
 export function onKey(event: KeyboardEvent) {
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || mail.phase !== 'in' || SHIFTS.has(event.key)) return;
-  const s = get(), target = event.target as HTMLElement, key = named(event), typing = isTyping(target), begun = first, { soon } = begins, at = (what: string) => Boolean(target.closest?.(what));
+  const s = get(), target = event.target as HTMLElement, key = named(event), typing = isTyping(target), begun = first, at = (what: string) => Boolean(target.closest?.(what));
   first = null;
   const take = (one: Command | undefined) => { if (!one) return; event.preventDefault(); if (!one.ready || one.ready()) one.run(); };
   // In the text of a mail the editor decides: marked words become a link, and otherwise it opens the same list.
   if (key === 'mod+k') { if (at('[data-editor]')) return; event.preventDefault(); if (s.overlay?.kind === 'palette') closeTop(); else openOver('palette'); return; }
-  if (key === 'Escape') { event.preventDefault(); return soon ? soon.end() : back(); }
+  if (key === 'Escape') { event.preventDefault(); return begins.soon ? begins.soon.end() : back(); }
   if (typing || (!bySecondHand(event) && (event.altKey || (isMac ? event.ctrlKey : event.metaKey)))) return;
-  // An answer that has not begun yet: what is typed goes into it.
-  if (soon) {
-    const { key: sign } = event, { typed } = soon;
-    if (sign === 'Backspace') soon.typed = typed.slice(0, -1); else if (sign === 'Enter') soon.typed += '\n'; else if (sign.length < 2 && !key.startsWith('mod+')) soon.typed += sign; else return;
-    return event.preventDefault();
-  }
+  // An answer that has no field yet: what is typed goes into it.
+  if (!key.startsWith('mod+') && typeAhead(event.key)) return event.preventDefault();
   if (key === '?') return take(KEYS.get(key));
   if (!free(s)) return;
   if (/^(shift\+)?(Enter| )$/.test(key) && at(press)) return;

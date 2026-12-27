@@ -1,5 +1,6 @@
-/** The pictures of the commands. They come with the windows and the thread, not with the first list. */
+/** The pictures of the commands, and their keys as they are drawn. They come with the windows and the thread, not with the first list. */
 import { Archive, Bell, BookPlus, BookmarkPlus, CalendarClock, CalendarPlus, CircleHelp, Clock, Command, CornerUpLeft, Forward, Link, ListChecks, ListFilter, Lock, LogOut, Mail, MailOpen, MessageSquareText, Moon, MoveRight, PanelRight, PenLine, RefreshCw, ReplyAll, Search, Send, Settings, ShieldAlert, Sparkles, SquareCheck, Star, Tag, Trash2, Undo2, type LucideIcon } from 'lucide-react';
+import { MOD } from '../lib/commands.ts';
 import { ICON } from './Shell.tsx';
 
 const ICONS: Record<string, LucideIcon> = {
@@ -12,3 +13,7 @@ const ICONS: Record<string, LucideIcon> = {
 };
 /** A place has the picture that it has in the menu. Mailboxes and labels are not in the list. */
 export const iconOf = (id: string): LucideIcon => ICONS[id] ?? (id.startsWith('go-') ? ICON[id.slice(3) as 'inbox'] : undefined) ?? (id.startsWith('set-') ? Settings : id.startsWith('label-') ? Tag : id.startsWith('reply-') ? MessageSquareText : Mail);
+
+const NAMES: Record<string, string> = { mod: MOD, shift: 'Shift', ArrowDown: '↓', ArrowUp: '↑', Escape: 'Esc' };
+/** "shift+u" and "g i" as the caps to draw. */
+export const caps = (key: string) => key.split(/[+ ](?=.)/).map((one) => NAMES[one] ?? (one.length === 1 ? one.toUpperCase() : one));
