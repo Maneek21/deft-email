@@ -7,11 +7,7 @@ import type { State } from './store.ts';
 export type Item =
   | { kind: 'head'; id: string; group: Group; count: number; unread: number } | { kind: 'thread'; id: string; row: ThreadRow; /** The words a search found, marked. */ found?: string } | { kind: 'draft'; id: string; draft: Writing } | { kind: 'out'; id: string; out: Outgoing }
   | { kind: 'none'; id: string; group: Group; /** There is some, and it is not on this device. */ away?: true } | { kind: 'more'; id: string; q: Query; rows: number; /** How more is read, when it is not a list of the server. */ run?: () => void };
-export const GROUPS: { id: Group; name: string; none: string }[] = [
-  { id: 'needs', name: 'Needs you', none: 'Nothing needs you right now.' },
-  { id: 'waiting', name: 'Waiting on others', none: 'You are not waiting for anyone.' },
-  { id: 'rest', name: 'Everything else', none: 'Nothing here.' },
-];
+export const GROUPS: { id: Group; name: string }[] = [{ id: 'needs', name: 'Needs you' }, { id: 'waiting', name: 'Waiting on others' }, { id: 'rest', name: 'Everything else' }];
 /** `none`: said where the place is empty. `empty`: what brings mail here, when that is not plain from its name. */
 export const WHERE: { id: Where; name: string; none: string; empty: string }[] = [
   { id: 'inbox', name: 'Inbox', none: 'Your inbox is empty', empty: 'New mail shows up here by itself.' },
@@ -59,6 +55,8 @@ export function itemsOf(mail: Mail, view: View, collapsed: State['collapsed']): 
     // The numbers of all groups come with the first one that is read. While the mail of this one is still on its way nobody says that there is none, and nothing stands below that would move, and be pressed by mistake, when it comes.
     const waits = group && count && !rows.length && !list.read;
     if (waits && !collapsed[group] && mail.line.up) break;
+    // An empty group is not worth its room, but for the first one: that nothing needs the person is good to know.
+    if (group && group !== 'needs' && !count && !rows.length) continue;
     if (group) { items.push({ kind: 'head', id: `head-${group}`, group, count, unread }); if (collapsed[group]) continue; }
     for (const row of rows) items.push({ kind: 'thread', id: row.id, row });
     if (list.cursor) items.push({ kind: 'more', id: `more-${group ?? ''}`, q, rows: Math.max(1, Math.min(AHEAD, count - rows.length)) });

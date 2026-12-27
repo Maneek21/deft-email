@@ -1,7 +1,7 @@
 /** What somebody expects who comes from another mail program and opens this one for the first time. */
 import { expect, type Page } from '@playwright/test';
 import { command, editor } from './hand.ts';
-import { isPhone, open, openRow, row, test, turn } from './page.ts';
+import { isPhone, open, openRow, row, settled, test, turn } from './page.ts';
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
 const wider = async (page: Page) => { await page.setViewportSize({ width: 1440, height: 900 }); await button(page, 'Wide menu').click(); };
@@ -209,4 +209,14 @@ test('while nothing goes out it is said what is away: Email itself, or the line 
   await expect(page.locator('.waits-line')).toContainText('It goes when Email answers again.');
   await page.evaluate(() => dispatchEvent(new Event('offline')));
   await expect(page.locator('.waits-line')).toContainText('It goes when you are back online.');
+});
+test('a group without any mail takes no room, and that nothing needs the person is said', async ({ page }) => {
+  await open(page);
+  const heads = () => page.locator('.group').allInnerTexts().then((all) => all.map((one) => one.split('\n')[0]!.replace(/\d+/, '').trim())), empty = (group: string) => page.evaluate((group) => { const world = window.standIn as unknown as { threads: Map<string, { group: string }>; changed: (all: unknown[]) => void }, all = [...world.threads.values()].filter((one) => one.group === group); for (const one of all) one.group = 'rest'; world.changed(all); }, group);
+  expect(await heads()).toEqual(['Needs you', 'Waiting on others', 'Everything else']);
+  await empty('waiting');
+  await expect.poll(heads).toEqual(['Needs you', 'Everything else']);
+  await empty('needs');
+  await expect.poll(heads).toEqual(['Needs you', 'Everything else']);
+  await expect(page.getByText('Nothing needs you right now.')).toBeVisible();
 });
