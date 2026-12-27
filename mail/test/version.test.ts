@@ -1,0 +1,35 @@
+/** The number of this version stands in package.json, and the program takes it from there. The guide has to name the same one, or people install another version than the one they read about. */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterAll, beforeAll, expect, test } from 'vitest';
+import { isNumber, numberOf } from '../scripts/own/versions.ts';
+import { rig } from './help/server.ts';
+
+const root = join(import.meta.dirname, '..'), read = (...at: string[]) => readFileSync(join(root, ...at), 'utf8'), NOW = numberOf(root)!, guide = read('README.md');
+let server: Awaited<ReturnType<typeof rig>>;
+beforeAll(async () => { server = await rig(); });
+afterAll(() => server.stop());
+
+test('the lock file and the program say the number of package.json', async () => {
+  expect(isNumber(NOW), 'three plain numbers: mail-v0.1.0 is the tag of 0.1.0').toBe(true);
+  const lock = JSON.parse(read('package-lock.json')) as { version: string; packages: Record<string, { version: string }> };
+  expect([lock.version, lock.packages['']!.version]).toEqual([NOW, NOW]);
+  // What the settings show under "Backup and server".
+  expect((await (await server.signIn('u_hanne')).ask('server')).body.version).toBe(NOW);
+});
+test('the guide names this version at each place where somebody gets one', () => {
+  const part = (heading: string) => { const from = guide.split(`\n${heading}\n`)[1]; expect(from, heading).toBeDefined(); return from!.split(/\n##? /)[0]!; }, [own, team] = guide.split('\n# For whoever runs it for a team\n');
+  const first = (text: string) => text.split('\n## Start it for the first time\n')[1]!.split('\n## ')[0]!;
+  expect(first(own!), 'the download').toContain(`[Download Email, version ${NOW}](https://github.com/Maneek21/deft-email/archive/refs/tags/mail-v${NOW}.zip)`);
+  expect(first(team!), 'the team').toMatch(new RegExp(`git clone .*--branch mail-v${NOW.replaceAll('.', '\\.')} https://github.com/Maneek21/deft-email\n`));
+  expect(part('## Email inside Deft'), 'inside Deft').toContain(`git checkout mail-v${NOW}\``);
+  expect(part('## Update'), 'the update').toContain(`git checkout mail-v${NOW}\n`);
+});
+test('no other version is named anywhere, and nobody is sent to what is not finished', () => {
+  // mail-v0.0.0 stands for the one the reader had before.
+  const named = (text: string) => [...text.matchAll(/mail-v(\d[\w.-]*\d)|version (\d+\.\d+\.\d+)/g)].map((one) => one[1] ?? one[2]!).filter((one) => one !== '0.0.0');
+  expect(named(guide).filter((one) => one !== NOW)).toEqual([]);
+  expect(named(read('..', 'README.md')).filter((one) => one !== NOW)).toEqual([]);
+  for (const block of guide.matchAll(/```sh\n([\s\S]*?)```/g)) expect(block[1]).not.toContain('git pull');
+  expect(guide).not.toMatch(/releases\/latest|v1\.9|heads\/main|Download ZIP/);
+});

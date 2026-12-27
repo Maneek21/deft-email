@@ -12,7 +12,7 @@ import { restore } from './restore.ts';
 import { microsoftOf } from './server.ts';
 import { Locked, Service, Trouble } from './service.ts';
 import { Memory, newId, openSettings } from './settings.ts';
-import { isReady, isWhole, mend, prepare, versionOf, type Version } from './versions.ts';
+import { isReady, isWhole, mend, numberOf, prepare, versionOf, type Version } from './versions.ts';
 import { dayOf, QUIT, type Window } from './window.ts';
 
 export type How = { /** The computer starts it: no page opens. */ login?: boolean; /** What to do first. */ first?: string };
@@ -254,10 +254,10 @@ export class Email {
 
   // ── What the window says ──────────────────────────────────────
   #ready(open: boolean): void {
-    const { url } = this.#service, { backups } = this.#memory.now;
+    const { url, serving } = this.#service, { backups } = this.#memory.now, number = serving && numberOf(serving.version.folder);
     if (!url) return;
     this.#wrong = null; this.#locked = false;
-    this.#say(`\nOpen Email here: ${url}\n`);
+    this.#say(`\nOpen Email here: ${url}\n${number ? `This is version ${number}.\n` : ''}`);
     if (open) openInBrowser(url);
     if (backups && !existsSync(backups)) this.#say(`The disk with your backups is not connected. Connect it, and the next backup lies there again:\n  ${backups}\n`);
     this.#menu();
