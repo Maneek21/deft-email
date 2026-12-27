@@ -74,9 +74,8 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 ## Asking Defty
 
 - `asking` in the store is the thread whose panel is open. It stands above whatever is written there, and on a phone in the same screen as the editor. Opening it closes nothing, and opening a reply does not close it.
-- **The answer lives in the panel and goes with it.** So does the question: when the panel goes, by whatever way, its request ends (`AbortController`), and what comes later is not looked at. It is no `Waiting`, so nothing of it is kept over a reload.
+- **The answer lives in the panel and goes with it.** So does the question: when the panel goes, by whatever way, its request ends (`AbortController`), and what comes later is not looked at. Only the settings end nothing: the mail of the panel stays under them, out of sight (`data-under`), until they are closed. It is no `Waiting`, so nothing of it is kept over a reload.
 - **The permission comes first.** Without it the panel has one button, which goes to Deft for it, and no field. What is typed there is written down nowhere, so it would be gone on that way. When the permission was taken back after something was typed, Deft gets a tab of its own.
-- As long as Defty is not offered it is looked at again when the person comes back to the window, and once a minute when a thread opens (`lookForDefty` in `deft/allow.ts`).
 - Each press makes a new key. A line that breaks counts as a lost answer, because nobody can say here how far the question got.
 - `editor.put` in `lib/back.ts` puts plain words where the cursor stood last, as when they are pasted. It may be called in the same moment in which the editor opens. Squire says nothing of a change then, so `put` itself says that something was written.
 - As long as nothing is offered, `lookForDefty` in `deft/allow.ts` asks again: when the person comes back to the page, when Deft shows the frame again, and at most once a minute while they go from mail to mail. From then on only the panel asks.
