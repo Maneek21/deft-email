@@ -127,7 +127,7 @@ test('a label that is made in the menu of a rule leaves the next name alone that
   await menu();
   await name.fill('Printers');
   await one.go();
-  await expect(page.getByRole('menuitem', { name: 'Travel' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Label or folder' }).getByRole('button', { name: 'Travel' })).toBeVisible();
   await expect(name).toHaveValue('Printers');
   await page.keyboard.press('Escape');
   await expect(name).toHaveCount(0);
