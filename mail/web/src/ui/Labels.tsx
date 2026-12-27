@@ -3,13 +3,14 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
 import type { Label, Mailbox } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
-import { putLabel, toggleLabel } from '../lib/actions.ts';
+import { putLabel, toggleLabel } from '../lib/deeds.ts';
 import { useWindow } from '../lib/back.ts';
 import { closeOverlay, get, mail, set, toast, useMail } from '../lib/store.ts';
 import { many } from '../lib/text.ts';
 import { IconButton } from './bits.tsx';
 import { Dialog } from './Dialog.tsx';
-import { BoxMark, LabelMark } from './Shell.tsx';
+import { BoxMark } from './Places.tsx';
+import { LabelMark } from './Shell.tsx';
 
 const NONE: Label[] = [];
 /** Runs one change at a time, and says why it did not happen. */

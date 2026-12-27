@@ -10,8 +10,8 @@ import { inDocker, onThisMachine, type Config } from '../config.ts';
 import { isPublic } from '../providers/imap/net.ts';
 import { namedBy } from './named.ts';
 
-/** `api`: where it is asked. `goesBy`: the address it has for everybody else. `known`: it said so itself. `scopes`: the permissions that it has for apps, as far as it says them. */
-export type Where = { api: string; goesBy: string; known: boolean; scopes: string[] };
+/** `api`: where it is asked. `goesBy`: the address it has for everybody else. `known`: it said so itself. `scopes`: the permissions that it has for apps, and null when nobody says them: something in between can keep that back. */
+export type Where = { api: string; goesBy: string; known: boolean; scopes: string[] | null };
 /** Why there is no answer that can be used, in words for the owner of the server. `wrong`: a setting is. `busy`: something is there, and it has no answer to this question right now. */
 export class Nowhere extends Error { readonly wrong: boolean; readonly busy: boolean; constructor(words: string, { wrong = false, busy = false } = {}) { super(words); this.wrong = wrong; this.busy = busy; } }
 
@@ -33,7 +33,7 @@ export async function wayTo({ net }: Pick<Config, 'net'>, api: string): Promise<
 const originOf = (address: unknown) => (typeof address === 'string' ? URL.parse(address)?.origin ?? null : null);
 
 /** As it was set, when Deft says nothing about it. */
-export const asSet = ({ deft: { url, api } }: Pick<Config, 'deft'>): Where => ({ api, goesBy: inDocker(api) ? url : api, known: false, scopes: [] });
+export const asSet = ({ deft: { url, api } }: Pick<Config, 'deft'>): Where => ({ api, goesBy: inDocker(api) ? url : api, known: false, scopes: null });
 /** Asks Deft what it goes by. It throws `Nowhere`. */
 export async function findDeft(config: Config): Promise<Where> {
   const { url, api, named } = config.deft;
@@ -50,7 +50,7 @@ export async function findDeft(config: Config): Promise<Where> {
   const says = async (base: string) => {
     const said = await (await get(base, '/.well-known/oauth-authorization-server')).json().catch(() => null) as { issuer?: unknown; authorization_endpoint?: unknown; scopes_supported?: unknown } | null;
     const issuer = originOf(said?.issuer), pages = originOf(said?.authorization_endpoint);
-    return issuer && pages ? { issuer, pages, scopes: Array.isArray(said?.scopes_supported) ? said.scopes_supported.map(String) : [] } : null;
+    return issuer && pages ? { issuer, pages, scopes: Array.isArray(said?.scopes_supported) ? said.scopes_supported.map(String) : null } : null;
   };
   let at = api, its = await says(api);
   // Nobody said where the API is, and the pages are on this computer. They name other things too, and one of those may be away.

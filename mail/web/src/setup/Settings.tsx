@@ -8,7 +8,7 @@ import type { Mailbox } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
 import type { Out } from '../data/routes.ts';
 import { kept } from '../hand/early.ts';
-import { ask } from '../lib/actions.ts';
+import { ask } from '../lib/deeds.ts';
 import { allowed, askToNotify, canNotify } from '../lib/notify.ts';
 import { leaveSetup } from '../lib/back.ts';
 import { framed, mail, set, toast, useMail } from '../lib/store.ts';
@@ -20,7 +20,7 @@ import { Rules } from '../rules/Kept.tsx';
 import { SavedReplies } from '../replies/Kept.tsx';
 import { byHand } from '../team/gone.ts';
 import { Shared } from '../team/People.tsx';
-import { BoxMark } from '../ui/Shell.tsx';
+import { BoxMark } from '../ui/Places.tsx';
 import { isAddress } from '../write/address.ts';
 import { LinkForm, RichText, Tools, type Rich } from '../write/RichText.tsx';
 import '../write/write.css';
@@ -40,9 +40,9 @@ export function Settings({ at }: { at: string | null }) {
   return <section className="settings" aria-label="Settings">
     <div className="settings-top">{phone && <IconButton icon={ArrowLeft} size={20} label="Back to your mail" onClick={leaveSetup} />}<h1 className="page-title" ref={top} tabIndex={-1}>Settings</h1>{!phone && <IconButton icon={X} label="Close the settings" keys="Esc" onClick={leaveSetup} />}</div>
     <div className="settings-body">
-      <section aria-labelledby="set-boxes"><h2 id="set-boxes">Mailboxes</h2><ul className="set-boxes">{mailboxes.map((one) => <Box key={one.id} box={one} open={mailboxes.length === 1} />)}</ul>
+      <section aria-labelledby="set-boxes"><h2 id="set-boxes" tabIndex={-1}>Mailboxes</h2><ul className="set-boxes">{mailboxes.map((one) => <Box key={one.id} box={one} open={mailboxes.length === 1} />)}</ul>
         <button type="button" className="btn secondary" onClick={() => set({ setup: 'connect' })}><Plus size={14} aria-hidden="true" />Connect a mailbox</button></section>
-      <section aria-labelledby="set-ways"><h2 id="set-ways">Preferences</h2>
+      <section aria-labelledby="set-ways"><h2 id="set-ways" tabIndex={-1}>Preferences</h2>
         <Choice legend="Time to undo a send" value={settings.undoSeconds} options={[...new Set([5, 10, 20, 30, settings.undoSeconds])].sort((a, b) => a - b).map((n): [number, string] => [n, `${n} s`])} onChange={(undoSeconds) => put({ undoSeconds })} />
         <Choice legend="Pictures from outside" note="They tell the sender that you opened the mail." value={settings.pictures} options={[['ask', 'Ask me'], ['show', 'Always show']]} onChange={(pictures) => put({ pictures })} />
         <Choice legend="Colours" {...(framed ? { note: 'Inside of Deft Email has the colours of Deft.' } : {})} value={settings.theme} options={[['system', 'Same as the device'], ['light', 'Light'], ['dark', 'Dark']]} onChange={(theme) => put({ theme })} />
@@ -77,7 +77,7 @@ function Box({ box, open: first }: { box: Mailbox; open: boolean }) {
     if (gone) { mail.disconnected(box.id); toast(`${box.name} is disconnected. Your mail is still with your mail provider.`); }
     setAsking(false);
   };
-  return <li className="set-box"><h3><button type="button" className="set-box-head" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}><BoxMark id={box.id} name={box.name} /><span className="grow"><strong className="ellipsis">{box.name}</strong><span className="quiet ellipsis">{box.email}{box.shared ? ', shared' : ''}</span></span><span className={`small-text ${tone ? 'tone-review' : 'quiet'}`}>{text}</span>{open ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}</button></h3>
+  return <li className="set-box"><h3><button type="button" className="set-box-head" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}><BoxMark id={box.id} name={box.name} /><span className="grow"><strong className="ellipsis">{box.name}</strong>{(box.name !== box.email || box.shared) && <span className="quiet ellipsis">{[box.name !== box.email && box.email, box.shared && 'shared'].filter(Boolean).join(', ')}</span>}</span><span className={`small-text ${tone ? 'tone-review' : 'quiet'}`}>{text}</span>{open ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}</button></h3>
     <div id={id} hidden={!open}>{open && <div className="set-box-body">
       {box.may === 'manage' && box.health.state !== 'signed-out' && box.cannotSend && <div className="notice" data-tone="review"><p><strong>Sending does not work.</strong> {box.cannotSend.text}</p><button type="button" className="btn secondary small" onClick={() => set({ setup: { reconnect: box.id, from: 'settings' } })}>Sign in again</button></div>}
       {box.may === 'manage' && box.health.state === 'signed-out' && <div className="notice" data-tone="review"><p>{box.health.text}</p><button type="button" className="btn secondary small" onClick={() => set({ setup: { reconnect: box.id, from: 'settings' } })}>Sign in again</button></div>}

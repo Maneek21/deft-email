@@ -147,7 +147,7 @@ test('pictures from outside come for one mail when asked, and always from a send
   // Only this mail, and only this once.
   await way.open('Picture letter 2');
   await hidden(2);
-  await way.press(way.button('Always from Plain'));
+  await way.press(way.button('Always from Plain Numbers'));
   await shown(2);
   await known(1);
   await way.load();

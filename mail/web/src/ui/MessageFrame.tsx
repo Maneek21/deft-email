@@ -3,10 +3,11 @@ import { ImageOff } from 'lucide-react';
 import { fit as fitted, FRAME_SANDBOX, mailtoOf, takesOurs } from '../../../shared/message-page.ts';
 import type { Message } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
-import { ask } from '../lib/actions.ts';
+import { ask } from '../lib/deeds.ts';
 import { clean, facesReady, fillIn, forgetCleaned, lend, prepare } from '../lib/html.ts';
 import { mail, useApp, useMail } from '../lib/store.ts';
-import { firstName } from '../lib/text.ts';
+import { nameOf } from '../lib/text.ts';
+import { wordsOf } from '../hand/link.ts';
 import { compose } from '../write/index.tsx';
 
 mail.onForget(forgetCleaned);
@@ -52,7 +53,7 @@ export function MessageFrame({ message, html, title }: { message: Message; html:
       if (!said) return;
       event.preventDefault();
       const { subject, text } = said, to = said.to.map((one) => { const [, name = '', email = one] = /^([^<]*)<([^<>]+)>$/.exec(one) ?? []; return { name: name.trim(), email: email.trim() }; });
-      compose('new', { to, subject, text });
+      compose('new', { to, ...wordsOf({ subject, text }) });
     });
     if (part.files.length) void mail.pictures(message, part.files, (file, blob) => { if (!going) return; const url = URL.createObjectURL(blob); urls.push(url); fillIn(doc, 'file', file, url); }).catch(() => { /* the words are there; the pictures come the next time */ });
     return () => { going = false; watch.disconnect(); urls.forEach((url) => URL.revokeObjectURL(url)); page.current = null; };
@@ -67,7 +68,7 @@ export function MessageFrame({ message, html, title }: { message: Message; html:
   }, [show, always, message.id, part, ours, dark]);
 
   return <div className="html-mail" data-paper={!ours || undefined}>
-    {outside && !show && <div className="line-note"><ImageOff size={14} strokeWidth={1.5} aria-hidden="true" /><span className="grow">Pictures are off for your privacy.</span><button type="button" className="btn ghost small" onClick={() => setAsked(true)}>Show pictures</button>{!message.mine && !message.warning && <button type="button" className="btn ghost small" onClick={() => mail.showFrom(message.from.email, true)}>Always from {firstName(message.from)}</button>}</div>}
+    {outside && !show && <div className="line-note"><ImageOff size={14} strokeWidth={1.5} aria-hidden="true" /><span className="grow">Pictures are off for your privacy.</span><button type="button" className="btn ghost small" onClick={() => setAsked(true)}>Show pictures</button>{!message.mine && !message.warning && <button type="button" className="btn ghost small" onClick={() => mail.showFrom(message.from.email, true)}><span className="ellipsis">Always from {nameOf(message.from)}</span></button>}</div>}
     <iframe ref={frame} title={title} className="mail-frame" sandbox={FRAME_SANDBOX} />
   </div>;
 }

@@ -1,9 +1,10 @@
 /** What an agent asks about a draft: at the foot of the thread before the draft is open, and in the draft itself. Only the person sends. */
 import { PenLine } from 'lucide-react';
 import type { Draft } from '../../../shared/types.ts';
-import { ask } from '../lib/actions.ts';
+import { ask } from '../lib/deeds.ts';
 import { get, mail, toast, useMail } from '../lib/store.ts';
-import { closeWriting, openDraft } from '../write/index.tsx';
+import { closeWriting } from '../write/away.ts';
+import { openDraft } from '../write/index.tsx';
 import './agents.css';
 
 /** "Not now": the question goes, and the draft stays. */

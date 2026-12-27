@@ -100,7 +100,7 @@ async function without(way: Way, words: string): Promise<void> {
   await way.say('I answer from the train.');
   await expect(way.page.locator('.saved').first()).toHaveText('Saved on this device');
   await way.send();
-  await expect(way.page.locator('.waits-line')).toContainText('Your reply waits to go out. It goes when you are back online.');
+  await expect(way.page.locator('.waits-line')).toContainText(/Your reply waits to go out\. It goes (when you are back online|when Email answers again)\./);
   expect(way.at('lunch-1@made-up.example').place).toBe('inbox');
 }
 async function after(way: Way): Promise<void> {

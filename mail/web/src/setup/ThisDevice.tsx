@@ -12,7 +12,7 @@ import { clock } from '../lib/time.ts';
 import { Choice } from './Choice.tsx';
 
 export function ThisDevice() {
-  return <section aria-labelledby="set-here"><h2 id="set-here">This device</h2><Installed /><Links /><WhileClosed /></section>;
+  return <section aria-labelledby="set-here"><h2 id="set-here" tabIndex={-1}>This device</h2><Installed /><Links /><WhileClosed /></section>;
 }
 
 function Installed() {
