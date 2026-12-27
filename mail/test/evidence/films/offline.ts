@@ -19,8 +19,11 @@ const stored = (page: Page) => page.evaluate(`(async () => {
   } }
   return all.sort((a, b) => a.path.localeCompare(b.path));
 })()`) as Promise<Kept>;
-/** Every file of the page as it was built, by its mark. */
-const built = () => new Map(readdirSync(PAGE, { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).map((one) => { const path = join(one.parentPath, one.name); return [createHash('sha256').update(readFileSync(path)).digest('hex'), path.slice(PAGE.length)]; }));
+/** Every file of the page as it was built, by its mark. In the page itself the server writes the address of its Deft (`readPage` in server/http.ts), and nothing else. */
+const built = (deft: string) => new Map(readdirSync(PAGE, { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).map((one) => {
+  const path = join(one.parentPath, one.name), name = path.slice(PAGE.length), bytes = readFileSync(path);
+  return [createHash('sha256').update(name === '/index.html' ? bytes.toString().replace('name="deft-address" content=""', `name="deft-address" content="${deft}"`) : bytes).digest('hex'), name];
+}));
 test('without a line', ({ browser }) => make(new Film('13-without-a-line', 'Without a line', browser), async (film) => {
   const it = await world(5913);
   try {
@@ -90,9 +93,9 @@ test('without a line', ({ browser }) => make(new Film('13-without-a-line', 'With
       await see('she has it once', () => it.house.lies(BEA.email).length === 1);
     }, 'answer-at-bea');
     await film.step('What the browser keeps to open the page', async (see) => {
-      const all = await stored(page), known = built(), words = [PAPER, LUNCH, ANSWER, 'Would noon suit you?', BEA.email, MAYA.email];
+      const all = await stored(page), known = built(it.one.config.deft.url), words = [PAPER, LUNCH, ANSWER, 'Would noon suit you?', BEA.email, MAYA.email];
       await showStore(aside, all, all.filter((one) => known.has(one.mark)).length, words.map((one) => ({ words: one, found: all.some((file) => file.text.includes(one)) })));
-      await see('each file is one of the page as it was built, to the last byte', () => { expect(all.length).toBeGreaterThan(30); expect(all.filter((one) => !known.has(one.mark)).map((one) => one.path)).toEqual([]); });
+      await see('each file is one of the page as it was built, to the last byte. Only the address of its Deft was written into index.html', () => { expect(all.length).toBeGreaterThan(30); expect(all.filter((one) => known.get(one.mark) !== one.path).map((one) => one.path)).toEqual([]); });
       await see('none is an answer of the server', () => { expect(all.filter((one) => one.path.startsWith('/api/') || /json/.test(one.type)).map((one) => one.path)).toEqual([]); });
       await see('no word of the mail is in one of them', () => { for (const one of words) expect(all.filter((file) => file.text.includes(one)).map((file) => file.path)).toEqual([]); });
       // Slowly enough to be read, and back to the beginning.

@@ -8,7 +8,7 @@ import { DESK, PAGE } from '../world.ts';
 const addressIn = (one: Rig) => /http\S+$/.exec(one.lines.findLast((line) => line.includes('/#/door/')) ?? '')![0], ours = (one: Rig) => one.store.meta('workspace');
 test('a server for a team', ({ browser }) => make(new Film('21-a-server-for-a-team', 'A server for a team', browser), async (film) => {
   // As it is on a server: others can reach it, so it belongs to nobody before somebody opens it.
-  const begin = (port: number) => rig({ page: PAGE, config: { port, url: `http://localhost:${port}`, host: '0.0.0.0' } }), one = await begin(5923), late = await begin(5924), url = one.config.url;
+  const begin = (port: number) => rig({ page: PAGE, config: { port, url: `http://localhost:${port}`, host: '0.0.0.0' } }), one = await begin(5950), late = await begin(5951), url = one.config.url;
   try {
     /** Another browser, of somebody else. */
     const browserOf = async () => { const page = await (await browser.newContext(DESK)).newPage(); film.hear(page); return page; };

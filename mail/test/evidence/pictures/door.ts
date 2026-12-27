@@ -6,7 +6,7 @@ import { LOOKS, PAGE } from '../world.ts';
 
 const addressIn = (one: Rig) => /http\S+$/.exec(one.lines.findLast((line) => line.includes('/#/door/')) ?? '')![0], ours = (one: Rig) => one.store.meta('workspace');
 test('the door of a team, in every state', ({ browser }) => make(new Part('24-the-door-of-a-team', 'The door of a new server, in every state', browser), async (part) => {
-  const begin = (port: number) => rig({ page: PAGE, config: { port, url: `http://localhost:${port}`, host: '0.0.0.0' } }), one = await begin(5925), late = await begin(5926);
+  const begin = (port: number) => rig({ page: PAGE, config: { port, url: `http://localhost:${port}`, host: '0.0.0.0' } }), one = await begin(5952), late = await begin(5953);
   late.clock.ahead += 61 * 60_000;
   try {
     for (const { on, name, size, theme, options } of LOOKS) {

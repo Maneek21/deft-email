@@ -84,7 +84,7 @@ export async function showServer(page: Page, url: string, answers: boolean): Pro
 /** What lies in the store that a worker keeps for the files of a page, and whether these words are in one of them. */
 export async function showStore(page: Page, files: { path: string; bytes: number }[], built: number, words: { words: string; found: boolean }[]): Promise<void> {
   const row = (name: string, about: string) => `<div style="display:flex;justify-content:space-between;gap:16px"><span style="overflow-wrap:anywhere">${safe(name)}</span><span style="color:#5b6675;white-space:nowrap">${safe(about)}</span></div>`;
-  await page.setContent(`${LOOKS}<style>body{font-size:15px}</style><main><header><b>The store for the files of the page</b>${files.length} files, read from the browser. ${built} of them are files of the page as it was built, to the last byte.</header>
+  await page.setContent(`${LOOKS}<style>body{font-size:15px}</style><main><header><b>The store for the files of the page</b>${files.length} files, read from the browser. ${built} of them are files of the page as it was built, to the last byte. Into index.html the server has written the address of its Deft, and nothing else.</header>
     <section><b>Words of her mail in these files</b>${words.map((one) => row(one.words, one.found ? 'found' : 'not there')).join('')}</section><section><b>All of them</b>${files.map((one) => row(one.path, `${one.bytes.toLocaleString('en-US')} bytes`)).join('')}</section></main>`);
 }
 /** Words in which some stand out. Nothing is left out or put in between. */
