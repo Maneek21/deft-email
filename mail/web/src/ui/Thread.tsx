@@ -118,17 +118,13 @@ export function Thread() {
 function OneThread({ row, thread }: { row: ThreadRow; thread: ThreadType | undefined }) {
   const may = useMail((m) => maySort(row.id, m)), answers = useMail((m) => maySend(row.id, m));
   const phone = usePhone(), Title = phone ? 'h1' : 'h2', scroll = useRef<HTMLDivElement>(null), bar = useRef<HTMLElement>(null), { id } = row;
-  const writing = useApp((s) => s.writing), waiting = useMail((m) => m.drafts.ofThread(id)?.id), sent = useMail((m) => Boolean(waiting && m.sending(waiting))), asking = useApp((s) => s.asking === id), asks = useMail((m) => Boolean(row.asks && m.drafts.ofThread(id)?.draft?.askedToSend)), rail = useApp((s) => s.rail), canAsk = useMail((m) => Boolean(m.deft?.defty));
+  // Under the settings only the panel of Defty goes on. The editor puts itself away there, as it does without the panel.
+  const writing = useApp((s) => (s.setup ? null : s.writing)), waiting = useMail((m) => m.drafts.ofThread(id)?.id), sent = useMail((m) => Boolean(waiting && m.sending(waiting))), asking = useApp((s) => s.asking === id), asks = useMail((m) => Boolean(row.asks && m.drafts.ofThread(id)?.draft?.askedToSend)), rail = useApp((s) => s.rail), canAsk = useMail((m) => Boolean(m.deft?.defty));
   // On a phone the list is not beside it, so the way to the next one stands here.
   const before = useMail(() => phone && hasStep(-1)), after = useMail(() => phone && hasStep(1));
   const last = thread?.messages.at(-1), everyone = last ? new Set([...last.to, ...last.cc, last.from].map((one) => one.email)).size > 2 : false;
   // As long as there is no button it is looked whether there can be one by now. Once it is there, its panel looks for whatever else has changed.
-  useEffect(() => {
-    if (canAsk) return;
-    const look = (back: boolean) => void fetched(() => import('../deft/allow.ts')).then(({ lookForDefty }) => lookForDefty(back), () => {}), back = () => look(true);
-    look(false); addEventListener('focus', back);
-    return () => removeEventListener('focus', back);
-  }, [canAsk]);
+  useEffect(() => { if (!canAsk) void fetched(() => import('../deft/allow.ts')).then(({ lookForDefty }) => lookForDefty(false), () => {}); }, [canAsk]);
   useLayoutEffect(() => { if (into.thread === id) { into.thread = null; scroll.current!.focus({ preventScroll: true }); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <article className="thread" ref={bar} aria-label={row.subject}>

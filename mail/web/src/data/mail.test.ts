@@ -1028,6 +1028,20 @@ test('a mailbox that is taken away leaves nothing on the page or on the device, 
   expect([kept.rows.some((row) => row.mailbox === box), kept.me!.mailboxes.some((one) => one.id === box)]).toEqual([false, false]);
 });
 
+test('the lines break before the browser says that it has no network: then it is the device, and not the server', async () => {
+  const mail = await start();
+  await read(mail);
+  server.turn('offline', true);
+  await until(() => !mail.line.up);
+  const { since } = mail.line;
+  expect(mail.line.why).toBe('server');
+  mail.network(false);
+  expect(mail.line).toEqual({ up: false, since, why: 'device' });
+  server.turn('offline', false);
+  mail.network(true);
+  await until(() => mail.line.up);
+});
+
 test('an answer that was on its way when a mailbox was taken away does not bring it back', async () => {
   const mail = await start(), { fetch } = server, box = 'ines';
   await read(mail);

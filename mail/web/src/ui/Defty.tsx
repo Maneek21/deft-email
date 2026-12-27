@@ -14,7 +14,7 @@ import { allow, askPlaces, brought, WHY } from '../deft/allow.ts';
 import { usePlaces } from '../deft/look.ts';
 import { editor, windowOpen } from '../lib/back.ts';
 import { isTyping } from '../lib/commands.ts';
-import { get, isPhone, mail, maySend, set, toast, useMail } from '../lib/store.ts';
+import { get, isPhone, mail, maySend, set, toast, useApp, useMail } from '../lib/store.ts';
 import { firstName, many } from '../lib/text.ts';
 import { whenIn } from '../lib/time.ts';
 import { answeredOf, filed } from '../write/answer.ts';
@@ -47,19 +47,21 @@ function noOf({ code, text, fix, at }: Trouble): { text: string; again: string |
 }
 
 export function Defty({ id }: { id: string }) {
-  const offer = useMail((m) => (m.deft ? m.deft.defty : undefined)), messages = useMail((m) => m.threads.get(id)?.messages), up = useMail((m) => m.line.up), away = useMail((m) => m.line.why === 'server'), sends = useMail((m) => maySend(id, m)), gmail = useMail((m) => m.mailbox(m.book.row(id)?.mailbox ?? '')?.kind === 'gmail'), theirs = useMail((m) => m.drafts.ofThread(id) !== undefined);
+  const offer = useMail((m) => (m.deft ? m.deft.defty : undefined)), messages = useMail((m) => m.threads.get(id)?.messages), up = useMail((m) => m.line.up), away = useMail((m) => m.line.why === 'server'), sends = useMail((m) => maySend(id, m)), gmail = useMail((m) => m.mailbox(m.book.row(id)?.mailbox ?? '')?.kind === 'gmail'), theirs = useMail((m) => m.drafts.ofThread(id) !== undefined), under = useApp((s) => s.setup !== null);
   const [back] = useState(() => (brought.defty?.thread === id ? brought.defty : null)), [text, setText] = useState(''), [now, setNow] = useState<Now>(back?.told ? { is: 'no', want: 'reply', words: '', text: back.told, again: null } : null), [copied, setCopied] = useState(false);
-  const box = useRef<HTMLElement>(null), field = useRef<HTMLTextAreaElement>(null), says = useRef<HTMLParagraphElement>(null), running = useRef<AbortController>(null), name = useId();
+  const box = useRef<HTMLElement>(null), field = useRef<HTMLTextAreaElement>(null), says = useRef<HTMLParagraphElement>(null), running = useRef<AbortController>(null), allowed = useRef(false), name = useId();
   usePlaces();
   // Without the permission nothing can be typed or asked here: on the way to Deft it would be lost, or have to be written down.
-  const locked = offer?.ask === true, aim = () => ((isPhone() ? null : field.current) ?? box.current!).focus();
+  // Before it is known whether it is there, there is no field either, and when nothing is offered any more, what was known last counts.
+  if (offer) allowed.current = !offer.ask;
+  const locked = offer?.ask === true, may = allowed.current, aim = () => ((isPhone() ? null : field.current) ?? box.current!).focus();
   // It goes with the panel: nobody would see the answer. So does the question, here and at Deft.
   useEffect(() => { brought.defty = null; return () => running.current?.abort(); }, []);
   // What was said when nothing was offered is not true any more as soon as something is.
   const none = offer === null;
   useEffect(() => { if (!none) setNow((old) => (old?.is === 'no' && NONE.has(old.why ?? '') ? null : old)); }, [none]);
-  // On a phone the keyboard would cover what stands here. The field has it as soon as it is pressed.
-  useEffect(aim, []);
+  // On a phone the keyboard would cover what stands here. The field has it as soon as it is pressed. The same when the settings go that lay over it.
+  useEffect(() => { if (!under) aim(); }, [under]);
   // The panel takes its room from the end of the mail, when it opens and again when an answer makes it higher. What stood there moves up with it. Whoever has scrolled up to read stays where they are.
   useEffect(() => {
     const mails = box.current!.closest('.thread')!.querySelector<HTMLElement>('[data-thread-scroll]')!;
@@ -71,14 +73,14 @@ export function Defty({ id }: { id: string }) {
     return () => { mails.removeEventListener('scroll', look); room.disconnect(); };
   }, []);
   // A button that goes with its own press leaves the keyboard on what has come in its place. Whoever writes a reply below stays there.
-  const is = now?.is ?? null, before = useRef({ is, locked });
+  const is = now?.is ?? null, before = useRef({ is, may });
   useEffect(() => {
     const was = before.current;
-    if (is === was.is && locked === was.locked) return;
-    before.current = { is, locked };
+    if (is === was.is && may === was.may) return;
+    before.current = { is, may };
     if (document.activeElement !== document.body && !box.current!.contains(document.activeElement)) return;
     if (is === was.is) aim(); else if (is === null) (field.current ?? box.current!).focus(); else (is === 'asks' ? box.current!.querySelector<HTMLElement>('[data-stop]') : says.current)?.focus();
-  }, [is, locked]);
+  }, [is, may]);
 
   const { here, answered, last, read } = given(messages ?? []), busy = is === 'asks', words = text.trim(), one = read.length === 1 && here.length === 1;
   const ask = async (want: Want, what: string) => {
@@ -137,7 +139,7 @@ export function Defty({ id }: { id: string }) {
         {!now.below && <p className="quiet">Written by Defty. {now.want === 'reply' ? `Read it before you send it.${theirs ? ' You have a reply here already, and it stays as it is.' : ''}` : 'Check it in the mail.'}</p>}
         {!now.below && sends && <div className="defty-asks"><button type="button" className={`btn ${now.want === 'reply' ? 'primary' : 'secondary'} small`} onClick={() => put(now.text)}><CornerDownLeft size={14} aria-hidden="true" />Put it into my reply</button><button type="button" className="btn secondary small" onClick={() => void copy(now.text)}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}{copied ? 'Copied' : 'Copy'}</button></div>}
       </div>}
-      {locked && !busy ? <><p>{WHY.defty}</p><div className="defty-asks"><button type="button" className="btn primary small" disabled={!up} onClick={() => void allow('defty', { is: 'defty' }, id, words !== '')}>Allow in Deft</button></div></> : <>
+      {locked && !busy ? <><p>{WHY.defty}</p><div className="defty-asks"><button type="button" className="btn primary small" disabled={!up} onClick={() => void allow('defty', { is: 'defty' }, id, words !== '')}>Allow in Deft</button></div></> : (may || busy) && <>
       <label className="defty-field" htmlFor={`${name}-field`}>What should Defty do?</label>
       <textarea ref={field} id={`${name}-field`} className="input" rows={2} maxLength={OWN_WORDS} placeholder="Say yes, and propose Friday" value={text} readOnly={busy} onChange={(event) => setText(event.target.value)} />
       {busy ? <div className="defty-asks"><p className="grow defty-busy" role="status"><span className="ring" aria-hidden="true" />Defty is reading and writing. This can take a minute.</p><button type="button" data-stop className="btn secondary small" onClick={stop}><Square size={12} aria-hidden="true" />Stop</button></div>

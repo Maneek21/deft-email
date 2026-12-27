@@ -57,6 +57,14 @@ test('turned on in Deft while the mail is open: whoever comes back finds the but
   expect(await places()).toBe(then);
 });
 
+test('turned on in Deft while no mail is open: whoever comes back finds the button at the next one', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => { (window.standIn as unknown as { options: { defty: boolean } }).options.defty = true; });
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await openRow(page, 'home');
+  await expect(page.getByRole('button', { name: 'Ask Defty' })).toBeVisible();
+});
+
 test('turned off and on again while the panel is open: what it said is gone when it is offered again', async ({ page }) => {
   const turn = (on: boolean) => page.evaluate((on) => { (window.standIn as unknown as { options: { defty: boolean } }).options.defty = on; }, on), look = () => page.evaluate(() => dispatchEvent(new Event('focus')));
   await open(page, 'defty');
@@ -149,6 +157,16 @@ test('the end of the mail stays in sight above the panel, also when an answer ma
   await say(page, { hold: false });
   await expect(panel(page)).toContainText('Line 9.');
   expect(await mails.evaluate((el) => el.scrollTop)).toBe(top);
+});
+
+test('under an answer that says what was not read, all of the buttons stay in sight', async ({ page }) => {
+  await open(page, 'defty');
+  await say(page, { says: 'She wrote that the paint costs 400, and that she needs it by Friday.', notes: ['Read 12 of 40 messages.', "Some words in Ana's mail may be hidden from you. Defty read them too."] });
+  await ask(page);
+  await field(page).fill('What does it cost?');
+  await button(page, 'Ask').click();
+  await expect(panel(page)).toContainText('Read 12 of 40 messages.');
+  for (const name of ['Put it into my reply', 'Copy', 'Draft a reply', 'What was agreed?', 'Ask']) await expect(button(page, name)).toBeInViewport({ ratio: 1 });
 });
 
 test('a draft stands in the editor and says who wrote it, and nothing is sent', async ({ page }) => {
@@ -270,6 +288,37 @@ test('an answer that comes while the person has a card open closes nothing', asy
   await page.keyboard.press('Escape');
   await expect(panel(page)).toContainText('Your draft is below. Nothing was sent.');
   await expect(composer(page)).toHaveCount(0);
+  await page.getByRole('button', { name: isPhone(page) ? 'Go on' : 'Go on with your reply' }).click();
+  await expect(editor(page)).toHaveText('Yes, that works for us. Shall we say Thursday at 10?');
+});
+
+test('an answer that comes while the settings are open closes nothing, and the panel says where the draft is', async ({ page }) => {
+  await open(page, 'defty');
+  // A line in the mail that leads to the settings, on a phone too.
+  await turn(page, 'rulesHere');
+  await page.evaluate(() => {
+    const here = window.standIn as unknown as { threads: Map<string, { version: number; ruled: object }>; changed(all: unknown[]): void }, held = here.threads.get('home')!;
+    held.ruled = { rules: ['rule-1', 'rule-2'], did: { place: 'out' }, was: {} }; held.version++; here.changed([held]);
+  });
+  await ask(page);
+  await field(page).fill('say yes');
+  await say(page, { hold: true });
+  await button(page, 'Draft a reply').click();
+  await expect(button(page, 'Stop')).toBeVisible();
+  await page.getByRole('button', { name: 'Change the rules' }).click();
+  const settings = page.getByRole('region', { name: 'Settings' });
+  await expect(settings).toBeVisible();
+  await expect(panel(page)).toHaveCount(0);
+  await say(page, { hold: false });
+  await expect.poll(() => of(page)).toHaveLength(1);
+  await expect(settings).toBeVisible();
+  await expect(composer(page)).toHaveCount(0);
+  await page.getByRole('button', { name: isPhone(page) ? 'Back to your mail' : 'Close the settings' }).click();
+  await expect(panel(page)).toContainText('Your draft is below. Nothing was sent.');
+  await expect(field(page)).toHaveValue('say yes');
+  await expect(isPhone(page) ? panel(page) : field(page)).toBeFocused();
+  await expect(composer(page)).toHaveCount(0);
+  expect([await asked(page), await page.evaluate(() => window.standIn.defty.cut)]).toEqual([1, 0]);
   await page.getByRole('button', { name: isPhone(page) ? 'Go on' : 'Go on with your reply' }).click();
   await expect(editor(page)).toHaveText('Yes, that works for us. Shall we say Thursday at 10?');
 });
@@ -455,6 +504,32 @@ test('taken back in Deft while the panel stands open: it is asked for once more,
   expect(await of(page)).toEqual([]);
   await button(page, 'Draft a reply').click();
   await expect(composer(page)).toContainText('Written by Defty.');
+});
+
+test('as long as nobody knows that the permission is there, nothing can be typed', async ({ page }) => {
+  // On the page that somebody comes back to, what Deft offers is on its way until this test lets it go.
+  await page.addInitScript(() => {
+    let it: { fetch: typeof fetch } | undefined;
+    Object.defineProperty(window, 'standIn', { configurable: true, get: () => it, set(one: { fetch: typeof fetch }) {
+      const real = one.fetch; it = one;
+      if (sessionStorage.getItem('holds')) one.fetch = async (url, init) => { if (/\/deft\/places/.test(String(url))) await new Promise((go) => { addEventListener('let-go', go, { once: true }); }); return real(url, init); };
+    } });
+  });
+  await open(page, 'defty&asks');
+  await ask(page);
+  // Switched off in Deft before it was given, and on again.
+  const turnTo = (on: boolean) => page.evaluate((on) => { (window.standIn as unknown as { options: { defty: boolean } }).options.defty = on; dispatchEvent(new Event('focus')); }, on);
+  await turnTo(false);
+  await expect(panel(page)).toContainText('Defty can not be asked right now.');
+  await expect(field(page)).toHaveCount(0);
+  await turnTo(true);
+  await page.evaluate(() => { sessionStorage.setItem('holds', 'yes'); });
+  await button(page, 'Allow in Deft').click();
+  await expect(panel(page)).toContainText('Asking Deft whose AI would write.');
+  await expect(field(page)).toHaveCount(0);
+  await page.evaluate(() => { dispatchEvent(new Event('let-go')); });
+  await expect(field(page)).toBeVisible();
+  if (!isPhone(page)) await expect(field(page)).toBeFocused();
 });
 
 test('newer mail of our own below the one that is answered is named', async ({ page }) => {
