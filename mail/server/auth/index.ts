@@ -554,8 +554,10 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
       if (!kind) throw new Error('this tool is not on the list');
       await check(person, 'work');
       const had = grantGet.get(person, kind)?.id;
+      // Whether this very question is out without an answer. What is asked around it, as for a new token after a 401, says nothing about that.
+      let left = false;
       try {
-        const answer = await withToken(person, kind, (access) => deft.call(access, tool, args, last, signal));
+        const answer = await withToken(person, kind, (access) => deft.call(access, tool, args, () => { last?.(); left = true; }, signal).catch((error: unknown) => { left &&= error instanceof DeftAway && error.sent; throw error; }));
         // Deft lists at most 200 people. Somebody found by their name is known from then on.
         if (tool === 'member_list') { const { workspace, workspaceName } = byId.get(person)!; for (const one of answer as Told[]) save({ id: workspace, name: workspaceName }, one, now()); }
         return answer;
@@ -567,7 +569,7 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
         if (kind === 'defty' && (no || gone) && byId.get(person)!.role === 'guest') throw noGuests();
         // They are in, so it is only this grant that is dead. It is forgotten, and asked for again.
         if (no && kind !== 'basic') { lose(person, kind, had ?? ''); throw needs(kind); }
-        throw error;
+        throw error instanceof DeftAway && error.sent && !left ? new DeftAway(false) : error;
       }
     },
     has: (person, kind) => grantGet.get(person, kind) !== undefined,

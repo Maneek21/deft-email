@@ -492,6 +492,17 @@ describe('one question, once', () => {
     await one.deft.reachable();
     expect(questions().length).toBe(2);
   });
+  test('a question that Deft turned away and that could not leave again has cost nothing, and nobody is told that it may have', async () => {
+    const it = await begin();
+    // The token has ended, and while Email gets a new one Deft goes silent.
+    one.deft.behaviour.door = { tool: 'defty_write', status: 401 };
+    one.deft.behaviour.meanwhile = (what) => { if (what === 'defty_write') one.deft.behaviour.status = 503; };
+    expect([(await it.ask()).body.error, questions()]).toMatchObject([{ code: 'deft-away', text: 'Deft can not be reached right now.' }, []]);
+    Object.assign(one.deft.behaviour, { status: null, meanwhile: null });
+    // One that left the second time and got no answer may have.
+    Object.assign(one.deft.behaviour, { door: { tool: 'defty_write', status: 401 }, loseToolAnswer: 'defty_write' });
+    expect([(await it.ask()).body.error.code, questions().length]).toEqual(['defty-lost', 1]);
+  });
   test('the end of the request ends the question at Deft, and nothing becomes of an answer that comes after it', async () => {
     const it = await begin(), stop = new AbortController();
     hold();
