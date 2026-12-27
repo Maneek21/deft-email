@@ -53,7 +53,7 @@ export function Places({ onGo }: { onGo?: () => void }) {
 function PersonRow() {
   const me = useMail((m) => m.me);
   if (!me) return null;
-  return <MenuButton label="More options" className="person-row" aria-label={`${me.person.name}, more options`} items="person"><Avatar who={me.person} size={32} /><span className="grow"><span className="ellipsis">{me.person.name}</span><span className="quiet small-text ellipsis">{me.workspace.name}</span></span><MoreHorizontal size={16} strokeWidth={1.5} aria-hidden="true" /></MenuButton>;
+  return <MenuButton label="More options" className="person-row" items="person"><Avatar who={me.person} size={32} /><span className="grow"><span className="ellipsis">{me.person.name}</span><span className="quiet small-text ellipsis">{me.workspace.name}</span><span className="sr-only">, more options</span></span><MoreHorizontal size={16} strokeWidth={1.5} aria-hidden="true" /></MenuButton>;
 }
 /** The menu of the page at its own address. In Deft there is none: Deft has its own beside the frame. */
 export function Sidebar() {
