@@ -860,7 +860,8 @@ export class Mail {
   }
   /** Another tab had this number in the same moment. The one that was there first keeps it. */
   private renumber(one: Waiting, n: number) {
-    this.waiting = this.waiting.map((x) => (x.n === one.n && pressOf(x.what) === pressOf(one.what) ? { ...x, n } : x));
+    const now = (all: Waiting[]) => all.map((x) => (x.n === one.n && pressOf(x.what) === pressOf(one.what) ? { ...x, n } : x));
+    this.waiting = now(this.waiting); this.unsure = now(this.unsure);
     for (const all of [this.answers_, this.keeping, this.aside, this.fails, this.asked_] as Map<number, unknown>[]) if (all.has(one.n)) { all.set(n, all.get(one.n)); all.delete(one.n); }
     this.changed();
   }

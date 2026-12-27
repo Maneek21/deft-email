@@ -311,6 +311,23 @@ test('a refused card that the store has no room for is in this window alone, so 
   room();
   await until(async () => (await it.waits(one)).length === 1 && one.mail.atRisk() === 0);
 });
+test('a line above the mail that gets into the store later than another one with its number has the number that it has there', async () => {
+  const one = await it.open(), two = await it.open(), text = 'Ask the mill about the grey';
+  await one.mail.open('proof');
+  const room = full('waiting');
+  it.server.refuseNext = { text: 'This project is closed.', fix: '', of: 'makeTask' };
+  expect(await give(one, text, crypto.randomUUID())).toEqual({ is: 'not' });
+  await until(() => one.mail.atRisk() === 1);
+  const line = one.mail.unsure[0]!, { n, what } = line;
+  if (what.is !== 'ask' || what.ask.name !== 'makeTask') throw new Error('A task was given.');
+  room();
+  expect(await inside(two.mail).copy!.keepWaiting({ ...line, what: { ...what, ask: { ...what.ask, in: { ...what.ask.in, key: crypto.randomUUID(), title: 'Of another window' } } } })).toBe(n);
+  await until(() => one.mail.unsure[0]!.n !== n);
+  // So what is seen to is this one, and not the one of the other window.
+  one.mail.settled(one.mail.unsure[0]!);
+  await until(async () => (await it.waits(one)).length === 1);
+  expect((await it.waits(one)).map((x) => x.n)).toEqual([n]);
+});
 test('the same card was refused in two windows with other words in each: both stand above the mail, and when one of them is saved the other one stays', async () => {
   const one = await it.open(), two = await it.open(), key = crypto.randomUUID(), no = { text: 'This project is closed.', fix: '', of: 'makeTask' } as const;
   await one.mail.open('proof'); await two.mail.open('proof');
