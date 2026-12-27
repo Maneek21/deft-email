@@ -956,6 +956,27 @@ test('one that was made anew and is refused says that nobody knows of the first 
   expect(mail.unsureFor('proof').map((one) => one.open)).toEqual([{ text: 'Email can not ask Deft for the first one any more.', fix: 'Look there. If it is missing, make it anew.', anew: true, again: 'No.' }]);
 });
 
+test('when the first one turns up, only that the new one was refused is left to say, also after a reload', async () => {
+  let mail = await start();
+  const real = server.fetch, first = wish('Ask the mill'), tell = (link: object) => (server as unknown as { tell: (event: object) => void }).tell({ is: 'link', link });
+  await read(mail);
+  expect(await mail.make(wish('Another one'), 'proof')).toMatchObject({ is: 'made' });
+  const another = mail.links.get('proof')![0]!;
+  server.fetch = async (url, init) => (/\/task$/.test(String(url)) ? no('deft-said-no', 409) : real(url, init));
+  const refused = () => mail.make(...withCard('Ask the paper mill', { instead: first.in.key, first: first.in.title }));
+  expect(await refused()).toEqual({ is: 'open' });
+  tell({ ...another, id: 'task-first', key: first.in.key, title: first.in.title });
+  await until(() => mail.unsureFor('proof')[0]!.open!.no);
+  await settle(mail);
+  mail = await reload(mail);
+  expect(mail.unsureFor('proof').map((one) => one.open)).toEqual([{ text: 'No.', fix: null, no: true }]);
+  // It is there by now, so the next one is only refused.
+  mail.settled(mail.unsureFor('proof')[0]!);
+  await read(mail); await mail.beside('proof');
+  expect(await refused()).toEqual({ is: 'not' });
+  expect(mail.unsureFor('proof').map((one) => one.open)).toEqual([{ text: 'No.', fix: null, no: true }]);
+});
+
 test('one that went out when the line was gone already is said to be not known, also when nobody waits for its answer any more', async () => {
   let mail = await start();
   const real = server.fetch;
