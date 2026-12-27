@@ -6,6 +6,7 @@ import { Mail, type Say } from './mail.ts';
 import type { Query } from './rows.ts';
 import { StandIn, type Options } from './stand-in/server.ts';
 import { start as begin } from './start.ts';
+import { stop as stopWaiting } from './stopping.ts';
 import { tryAgainFor, type Card } from '../deft/drafts.ts';
 import { notesOf, waitingNotes } from '../deft/notes.ts';
 
@@ -784,7 +785,7 @@ test('what is stopped in one page never leaves from another', async () => {
   const two = page();
   void two.enter();
   await until(() => two.waiting.length === 2);
-  expect(await one.stop(one.waitingFor('walk', 'answerInvite')[0])).toBe(true);
+  expect(await stopWaiting(one, one.waitingFor('walk', 'answerInvite')[0])).toBe(true);
   away.undo();
   expect(await answered).toBeNull();
   await settle(one);
@@ -831,7 +832,7 @@ test('what another page has just sent can not be stopped here any more, and an a
   const { copy } = two as unknown as { copy: Copy };
   expect(await copy.claim(answer!.n, 'two', clock, true)).toMatchObject({ left: true });
   await copy.claim(move!.n, 'two', clock);
-  expect(await one.stop(answer)).toBe(false);
+  expect(await stopWaiting(one, answer)).toBe(false);
   act.undo();
   await until(() => one.waiting.some((it) => it.what.is === 'undo'));
   // It is left alone as long as the other page can be at it, and taken over when that one was closed in the middle.
