@@ -348,7 +348,8 @@ test('whoever may only read is told so when something is chosen, and is offered 
   for (const id of await page.evaluate(() => (window.standIn as unknown as { boxes: { id: string }[] }).boxes.map((one) => one.id))) await turn(page, 'may', id, 'read');
   await row(page, 'ravi').locator('[data-main]').click({ modifiers: ['Control'] });
   await expect(page.locator('.chosen-bar')).toContainText('You can only read this mail.');
-  await expect(page.locator('.chosen-bar').getByRole('button')).toHaveCount(1);
+  // On a phone there is a button that ends it. Beside the mouse there is the box over the rows for that.
+  await expect(page.locator('.chosen-bar').getByRole('button')).toHaveCount(isPhone(page) ? 1 : 0);
   await row(page, 'lead').locator('[data-main]').click({ modifiers: ['Control'] });
   await expect(page.getByText('2 threads chosen')).toBeVisible();
   await expect(page.locator('main .hints')).toHaveCount(0);
