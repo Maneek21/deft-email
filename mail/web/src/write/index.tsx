@@ -41,7 +41,7 @@ export function compose(mode: Mode, more: Partial<Body> = {}): void {
   void fetched(() => import('../ui/Thread.tsx')).then(go.begin, () => { go.end(); away(); });
 }
 type Answer = Exclude<Mode, 'new'>;
-/** `answer` comes from answer.ts, when the editor is loaded. `soon`: an answer was asked for and has not begun yet, so what is typed belongs to it. `ahead`: a draft that was begun by typing, and what was typed, until its editor is there. `now` is what stands in the draft by that. `to`: it is for the line To, where a new message to nobody begins, and ", " stands behind each one that is finished. `over`: whoever went on to another button means that one, and what was typed stays. */
+/** `answer` comes from answer.ts, when the editor is loaded. `soon`: an answer was asked for and has not begun yet, so what is typed belongs to it. `ahead`: a draft that was begun by typing, and what was typed, until its editor is there. `now` is what stands in the draft by that. `to`: it is for the line To, where a new message to nobody begins, and `text` is only the address that is not finished. `over`: whoever went on to another button means that one, and what was typed stays. */
 export const begins: { answer?: (thread: string, mode: Answer) => void; soon: { id: string; mode: Answer; row?: ReturnType<typeof mail.book.row>; end: () => void } | null; ahead: { key: string; before: string; text: string; now: string; to?: boolean; over?: boolean } | null } = { soon: null, ahead: null };
 const unsaved = () => get().unsaved && (toast('Save what you changed here first.'), true);
 const first = (id: string) => calledBefore.get(id) ?? id;
@@ -78,14 +78,22 @@ export function typeAhead(sign: string): boolean {
   }
   const { ahead } = begins, one = mail.drafts.all.get(get().writing ?? '');
   if (!ahead || one?.key !== ahead.key) return false;
+  const to = ahead.to && [...one.body.to ?? []], half = ahead.text.trim(), back = sign === 'Backspace';
   // As in the line itself: Tab and Enter finish an address. Where there is none, Tab goes on.
-  const ends = !ahead.to ? '\n' : /[^ ]$/.test(ahead.text) ? ', ' : '';
-  if (sign === 'Tab' && !(ahead.to && ends)) ahead.over = true;
-  if (ahead.over || !(letter || /^(Enter|Tab|Backspace)$/.test(sign))) return false;
+  if (sign === 'Tab' && !(to && half)) ahead.over = true;
+  if (ahead.over || !(letter || back || sign === 'Enter' || sign === 'Tab')) return false;
   // Another tab has written in it: that stays, and this goes on below it.
-  if (one.body.html !== ahead.now && !ahead.to) { ahead.before = one.body.html ?? ''; ahead.text = ''; }
-  ahead.text = letter ? ahead.text + sign : sign === 'Backspace' ? ahead.text.slice(0, -1) : ahead.text + ends;
-  mail.drafts.write(one.id, ahead.to ? { to: ahead.text.split(/[,;] */).filter((one) => one.trim()).map((email) => ({ name: '', email })) } : { html: ahead.now = ahead.before + asHtml(ahead.text) });
+  if (!to && one.body.html !== ahead.now) { ahead.before = one.body.html ?? ''; ahead.text = ''; }
+  // The one that is not finished stands there too, and goes on. Without letters, Backspace takes out the last one. Whom another tab has put in stays.
+  const at = !to ? -1 : half ? to.findLastIndex((x) => x.email === half) : back && !ahead.text ? to.length - 1 : -1;
+  if (to && at >= 0) to.splice(at, 1);
+  ahead.text = back ? ahead.text.slice(0, -1) : ahead.text + (letter ? sign : '\n');
+  if (to) {
+    const [now] = ahead.text.split(/[,;\n]/), email = now!.trim();
+    if (email) to.push({ name: '', email });
+    if (now !== ahead.text) ahead.text = '';
+  }
+  mail.drafts.write(one.id, to ? { to } : { html: ahead.now = ahead.before + asHtml(ahead.text) });
   // The store of this browser can need a moment longer than the next reload.
   mail.leaveWords();
   return true;

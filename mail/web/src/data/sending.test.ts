@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import type { Outgoing } from '../../../shared/types.ts';
 import { Browser, FELIX, file, inside, settle, texts, until, write, type Tab } from './stand-in/browser.ts';
+import { addFiles } from './upload.ts';
 import type { Waiting } from './waiting.ts';
 
 let it: Browser;
@@ -24,14 +25,14 @@ test('a send that waits goes only as it was seen: other words, people, a subject
     ['subject', ({ mail }, id) => mail.drafts.write(id, { subject: 'Plan', html: '<div>Here it is. </div>' }), /was changed after/],
     ['sender', ({ mail }, id) => mail.drafts.write(id, { from: 'hello@saltmarsh.example' }), /was changed after/],
     ['no signature', ({ mail }, id) => mail.drafts.write(id, { signature: false }), /was changed after/],
-    ['one more file', ({ mail }, id) => mail.uploads.add(id, [file('more.pdf')]), /was changed after/],
+    ['one more file', ({ mail }, id) => addFiles(mail.uploads, id, [file('more.pdf')]), /was changed after/],
     ['a file less', ({ mail }, id) => mail.drafts.write(id, { files: [] }), /plan\.pdf is not in it any more/],
     ['another signature', ({ mail }) => mail.connected({ ...mail.mailbox(box.id)!, signature: '<p>Somebody else</p>' }), /signature of this mailbox was changed/],
   ];
   for (const [name, change, words] of changes) {
     it.close(); it = new Browser();
     const { one, id } = await written();
-    one.mail.uploads.add(id, [file('plan.pdf')]);
+    addFiles(one.mail.uploads, id, [file('plan.pdf')]);
     await until(() => one.mail.drafts.all.get(id)!.body.files!.length === 1);
     await saved(one, id);
     // Something slow stands before it in the line.
@@ -51,9 +52,9 @@ test('a send that waits goes only as it was seen: other words, people, a subject
 test('the page’s own work after the press is no difference: ids of files, a picture that is not in the text any more, revisions, the first save', async () => {
   const one = await it.open();
   it.server.slow = 15;
-  const id = write(one), [up] = one.mail.uploads.add(id, [file('look.png', 90, 'image/png'), file('gone.png', 91, 'image/png')], true);
+  const id = write(one), [up] = addFiles(one.mail.uploads, id, [file('look.png', 90, 'image/png'), file('gone.png', 91, 'image/png')], true);
   one.mail.drafts.write(id, { html: `<div>Look<img src="mail-file:${up}"></div>` });
-  one.mail.uploads.add(id, [file('plan.pdf')]);
+  addFiles(one.mail.uploads, id, [file('plan.pdf')]);
   expect(((await one.mail.send(id)) as Outgoing).state).toBe('held');
   expect(sent()).toHaveLength(1);
   const mail = it.server.messageOf(out(one)[0]!.id)!;
@@ -63,7 +64,7 @@ test('the page’s own work after the press is no difference: ids of files, a pi
 test('the same over a reload: the file goes up in the next page, and the mail goes as it was seen', async () => {
   const { one, id } = await written();
   await it.offline();
-  const [up] = one.mail.uploads.add(id, [file('look.png', 90, 'image/png')], true);
+  const [up] = addFiles(one.mail.uploads, id, [file('look.png', 90, 'image/png')], true);
   one.mail.drafts.write(id, { html: `<div>Look<img src="mail-file:${up}"></div>` });
   void one.mail.send(id);
   await settle();
@@ -290,7 +291,7 @@ test('a send never goes without a file it should have: one that this browser did
   await it.offline();
   // The store has room for words and not for a file.
   copy!.keepFile = async () => false;
-  one.mail.uploads.add(id, [file('large.pdf')]);
+  addFiles(one.mail.uploads, id, [file('large.pdf')]);
   await settle();
   void one.mail.send(id);
   await settle();
@@ -382,7 +383,7 @@ test('the same when the answer to the very first save was lost', async () => {
 test('the same when only a file was added, and the file is in what the person sends then', async () => {
   const { one, id } = await written();
   await it.offline();
-  one.mail.uploads.add(id, [file('plan.pdf')]);
+  addFiles(one.mail.uploads, id, [file('plan.pdf')]);
   const done = one.mail.send(id);
   await settle();
   it.server.offline = false;

@@ -2,13 +2,15 @@
 import type { Item } from '../lib/lists.ts';
 import { mail } from '../lib/store.ts';
 
+/** So long a finger rests on a row until that chooses it. */
+const LONG = 480;
 /** Right archives, left snoozes, a long press starts choosing. The row follows the finger and springs back under a third. */
 export function follow(down: PointerEvent, el: HTMLElement, moved: { current: boolean }, { right, left, long }: { right: () => void; left: () => void; long: () => void }): void {
   const row = el.parentElement!, over = new AbortController(), wide = el.offsetWidth;
   let live = false;
   const place = (x: number, ease = false) => { el.style.transition = ease ? 'transform var(--motion-base) var(--ease-enter)' : 'none'; el.style.transform = x ? `translateX(${x}px)` : ''; row.dataset.swipe = x > 0 ? 'right' : x < 0 ? 'left' : ''; row.dataset.far = String(Math.abs(x) > wide * 0.3); };
   const leave = () => { clearTimeout(timer); over.abort(); };
-  const timer = setTimeout(() => { if (live) return; moved.current = true; long(); }, 480 - (performance.now() - down.timeStamp));
+  const choose = () => { if (live) return; moved.current = true; long(); }, timer = setTimeout(choose, LONG - (performance.now() - down.timeStamp));
   const move = (event: PointerEvent) => {
     if (event.pointerId !== down.pointerId || (moved.current && !live)) return;
     const x = event.clientX - down.clientX, y = event.clientY - down.clientY;
@@ -18,6 +20,8 @@ export function follow(down: PointerEvent, el: HTMLElement, moved: { current: bo
   const end = (event: PointerEvent) => {
     if (event.pointerId !== down.pointerId) return;
     leave();
+    // A browser that is busy hears of the finger before it hears of the clock.
+    if (event.type === 'pointerup' && !moved.current && event.timeStamp - down.timeStamp >= LONG) choose();
     // The press that ends a long one is no press of its own, however long the finger stayed.
     if (moved.current) setTimeout(() => { moved.current = false; }, 50);
     if (!live) return;
