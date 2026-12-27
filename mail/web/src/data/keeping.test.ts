@@ -452,6 +452,20 @@ test.each(['stays open', 'is closed'])('a refused line that two windows show is 
   await settle();
   expect([one.mail.unsure.length, (await it.waits(one)).length]).toEqual([1, 1]);
 });
+test('nobody knows what became of a card, and the same card is refused in another window for want of the permission: that no makes nothing certain', async () => {
+  const answers = (code: string, status: number) => ({ fetch: async (url: string | URL | Request, init?: RequestInit) => (/\/task$/.test(String(url)) ? Response.json({ error: { code, text: 'No.', fix: null } }, { status }) : it.server.fetch(url, init)) });
+  const one = await it.open(answers('not-known', 409)), two = await it.open(answers('needs-events', 403)), key = crypto.randomUUID();
+  await one.mail.open('proof'); await two.mail.open('proof');
+  expect(await give(one, 'Ask the mill', key)).toEqual({ is: 'open' });
+  it.clock += 1000;
+  expect(await give(two, 'Ask the mill', key)).toEqual({ is: 'not' });
+  await until(async () => (await it.waits(one)).length === 2);
+  await settle(100);
+  expect(one.mail.unsure.map((x) => x.open!.no)).toEqual([undefined]);
+  it.kill(two);
+  await settle(100);
+  expect(one.mail.unsure.map((x) => x.open!.no)).toEqual([undefined]);
+});
 test('the permission is gone when the same card is saved in a second window: nobody says that it was not saved, and tried again nothing is made twice', async () => {
   let gone = true;
   const one = await it.open(), key = crypto.randomUUID(), two = await it.open({ fetch: async (url, init) => (gone && /\/task$/.test(String(url)) ? Response.json({ error: { code: 'needs-events', text: 'No.', fix: null } }, { status: 403 }) : it.server.fetch(url, init)) });
