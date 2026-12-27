@@ -1,7 +1,7 @@
 /** Taking Email away from this computer again: everything, or only the program. */
 import { existsSync, readdirSync, rmdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { deftsIn } from './data.ts';
+import { deftsIn, WORKSPACE } from './data.ts';
 import { askRunning } from './email.ts';
 import { startAtLogin, startsAtLogin } from './login.ts';
 import { isInside, remove, Stop, takeLock, waitForLock, type Places } from './places.ts';
@@ -29,6 +29,9 @@ export async function removeAll(places: Places, from: string, window: Window, ke
     if (existsSync(places.change)) { free(); throw new Stop('Email was cut off in the middle of a change. Start it once, so that it can finish that. Then take it away. Nothing was removed.'); }
     // Whoever ran until now may have changed something. The next start puts the program together anew.
     const now: Settings = readSettings(places);
+    // Said while it is still written down: by its name nobody can tell which copy is the newest, for the clock may have been put back.
+    const copy = now.before?.copy && join(places.before, now.before.copy), copies = copy ? deftsIn(copy).map((name) => join(copy, name, WORKSPACE)) : [];
+    if (copies.length) window.say(`\nYour data as it was right before the last update:\n${copies.map((file) => `  ${file}`).join('\n')}`);
     await saveSettings(places, { ...now, version: null, replaced: [], before: null, fell: null });
   }
   startAtLogin(places, false);

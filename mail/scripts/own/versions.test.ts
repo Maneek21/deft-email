@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { until } from '../../test/help/server.ts';
 import { placesIn, type Places } from './places.ts';
-import { filesOf, isReady, isWhole, mend, onlyHashed, prepare, setReady, tidy, versionOf, type Version } from './versions.ts';
+import { compare, filesOf, isNumber, isReady, isWhole, mend, numberIn, numberOf, onlyHashed, prepare, setReady, tidy, versionOf, type Version } from './versions.ts';
 
 const root = join(import.meta.dirname, '..', '..');
 let path: string;
@@ -28,6 +28,13 @@ test('the same files have the same name, wherever they lie. Another word in them
   writeFileSync(join(copy, 'server', 'main.ts'), `${readFileSync(join(copy, 'server', 'main.ts'), 'utf8')}\n`);
   expect(versionOf(copy, places).stamp).not.toBe(mine);
 });
+test('numbers are compared part by part', () => {
+  expect(['0.10.0', '1.0.0', '0.9.1', '0.9.0', '0.0.12'].sort(compare)).toEqual(['0.0.12', '0.9.0', '0.9.1', '0.10.0', '1.0.0']);
+  expect(compare('1.2.3', '1.2.3')).toBe(0);
+  expect(['0.1.0', '10.20.30'].every(isNumber)).toBe(true);
+  expect([undefined, null, 1, '', '1', '1.2', '1.2.3.4', '01.2.3', '1.2.3-a', 'v1.2.3', ' 1.2.3', '1.2.3\n', '1.9.0-preview.35'].filter(isNumber)).toEqual([]);
+  expect([isNumber(numberOf(root)), numberOf(path)]).toEqual([true, null]);
+});
 test('everything in the lock file comes from the one public place and has a hash', () => {
   expect(onlyHashed(JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8')))).toEqual([]);
   const good = { resolved: 'https://registry.npmjs.org/a/-/a-1.0.0.tgz', integrity: 'sha512-abc' };
@@ -47,6 +54,17 @@ test('only the versions that are needed stay, and always the one whose window is
   expect(there()).toEqual(['a', 'c', 'd']);
   await tidy(places, join(path, 'the folder of the program'), ['a', undefined]);
   expect(there()).toEqual(['a']);
+});
+test('the number of a version is known also when its package.json is gone', async () => {
+  const version = { stamp: 'n', folder: join(path, 'numbered') }, file = join(version.folder, 'package.json');
+  mkdirSync(version.folder, { recursive: true });
+  writeFileSync(file, '{"version":"0.2.0"}');
+  expect(numberIn(version)).toBe('0.2.0');
+  await setReady(version);
+  rmSync(file);
+  expect([numberOf(version.folder), numberIn(version), isWhole(version)]).toEqual([null, '0.2.0', false]);
+  rmSync(join(version.folder, 'ready'));
+  expect(numberIn(version)).toBeNull();
 });
 test('a file that is gone, shorter or different is noticed', async () => {
   const version = { stamp: 'x', folder: join(path, 'whole') }, put = (name: string, words: string) => { mkdirSync(join(version.folder, name, '..'), { recursive: true }); writeFileSync(join(version.folder, name), words); };
