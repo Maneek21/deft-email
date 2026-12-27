@@ -255,9 +255,9 @@ Each version has a name, and this guide names the newest one. So read it [here](
 2. **Keep a backup from before.** This makes a new one, and puts it with its files into a folder of its own, where it is not tidied away. It can take some minutes:
 
    ```sh
-   NOW=email-$(date -u +%Y-%m-%dT%H-%M-%S)
+   NOW=email-$(date -u +%Y-%m-%dT%H-%M-%S) OLD=$(docker compose exec -T email ls /backups) &&
    docker compose restart email &&
-   docker compose exec -e NOW=$NOW email sh -c 'cd /backups && for i in $(seq 150); do new=$(ls | grep -E "^email-[0-9]{4}(-[0-9]{2}){2}T([0-9]{2}-){3}[0-9]{3}Z[.]backup$" | tail -1); [ "$new" \> "$NOW" ] && break; sleep 2; done; [ "$new" \> "$NOW" ] && to=before-$(date -u +%Y-%m-%d-%H%M%S) && mkdir $to && cp $new $to && (test ! -d files || cp -r files $to) && ls -d $PWD/$to/*.backup || echo "No new backup was put aside. Do not update yet."'
+   docker compose exec -e NOW="$NOW" -e OLD="$OLD" email sh -c 'cd /backups && for i in $(seq 150); do new=$(ls | grep -E "^email-[0-9]{4}(-[0-9]{2}){2}T([0-9]{2}-){3}[0-9]{3}Z[.]backup$" | grep -vxF "$OLD" | tail -1); [ "$new" \> "$NOW" ] && break; sleep 2; done; [ "$new" \> "$NOW" ] && to=before-$(date -u +%Y-%m-%d-%H%M%S) && mkdir $to && cp $new $to && (test ! -d files || cp -r files $to) && ls -d $PWD/$to/*.backup || echo "No new backup was put aside. Do not update yet."'
    ```
 
    *It says where the backup lies: `/backups/before-` and so on.* Write that down too. When it says that none was put aside, look at `docker compose logs email` and at whether the disk is full, and do this step again. What somebody writes from now on is not in it, so go on with step 3 at once.
