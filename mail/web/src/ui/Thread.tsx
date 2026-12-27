@@ -3,7 +3,7 @@ import { Fragment, memo, useCallback, useDeferredValue, useEffect, useLayoutEffe
 import { flushSync } from 'react-dom';
 import { Archive, ArrowLeft, Bell, BookOpen, CalendarDays, ChevronDown, ChevronUp, Clock, CornerUpLeft, EllipsisVertical, Forward, Lock, MapPin, PanelRight, PenLine, Repeat, ReplyAll, ShieldAlert, SquareCheck, Star, Trash2 } from 'lucide-react';
 import type { Address, Attachment, Invite, Message, Thread as ThreadType, ThreadRow } from '../../../shared/types.ts';
-import { archive, archiveWord, goTo, moveTo, step, toggleStar } from '../lib/actions.ts';
+import { archive, archiveWord, goTo, moveTo, sortable, step, toggleStar } from '../lib/actions.ts';
 import { hasStep } from '../lib/deeds.ts';
 import { leaveThread } from '../lib/back.ts';
 import { askDefty, caps, command, into, runCommand, showDetails } from '../lib/commands.ts';
@@ -122,7 +122,7 @@ function OneThread({ row, thread }: { row: ThreadRow; thread: ThreadType | undef
   const may = useMail((m) => maySort(row.id, m)), answers = useMail((m) => maySend(row.id, m));
   const phone = usePhone(), Title = phone ? 'h1' : 'h2', scroll = useRef<HTMLDivElement>(null), bar = useRef<HTMLElement>(null), { id } = row;
   // Under the settings only the panel of Defty goes on. The editor puts itself away there, as it does without the panel.
-  const writing = useApp((s) => (s.setup ? null : s.writing)), waiting = useMail((m) => m.drafts.ofThread(id)?.id), sent = useMail((m) => Boolean(waiting && m.sending(waiting))), asking = useApp((s) => s.asking === id), asks = useMail((m) => Boolean(row.asks && m.drafts.ofThread(id)?.draft?.askedToSend)), rail = useApp((s) => s.rail), canAsk = useMail((m) => Boolean(m.deft?.defty));
+  const writing = useApp((s) => (s.setup ? null : s.writing)), waiting = useMail((m) => m.drafts.ofThread(id)?.id), sent = useMail((m) => Boolean(waiting && m.sending(waiting))), typed = useApp((s) => s.typed[id]), asking = useApp((s) => s.asking === id), asks = useMail((m) => Boolean(row.asks && m.drafts.ofThread(id)?.draft?.askedToSend)), rail = useApp((s) => s.rail), canAsk = useMail((m) => Boolean(m.deft?.defty));
   // On a phone the list is not beside it, so the way to the next one stands here.
   const before = useMail(() => phone && hasStep(-1)), after = useMail(() => phone && hasStep(1));
   const last = thread?.messages.at(-1), everyone = last ? new Set([...last.to, ...last.cc, last.from].map((one) => one.email)).size > 2 : false;
@@ -155,6 +155,7 @@ function OneThread({ row, thread }: { row: ThreadRow; thread: ThreadType | undef
         {writing ? <Writing draft={writing} thread={thread ?? null} /> : sent && waiting ? <WaitsLine id={waiting} /> : asks ? <Asks id={id} />
           : !answers ? <p className="delivery only-read">{may ? 'You can read and sort the mail of this mailbox. To answer it, ask the person who looks after it.' : 'You can read this mailbox. To answer or sort its mail, ask the person who looks after it.'}</p>
           : !phone && <div className="reply-row">{waiting ? <button type="button" className="btn primary" onClick={() => openDraft(waiting)}><PenLine size={14} aria-hidden="true" />Go on with your reply</button> : <>
+            {typed && <button type="button" className="btn primary" onClick={() => compose(typed.mode)}><PenLine size={14} aria-hidden="true" />Go on with “{typed.text.length > 24 ? `${typed.text.slice(0, 23)}…` : typed.text}”</button>}
             <button type="button" className="btn secondary" data-tip="Reply" data-keys="R" onClick={() => compose('reply')}><CornerUpLeft size={14} aria-hidden="true" />Reply</button>
             {everyone && <button type="button" className="btn secondary" data-tip="Reply all" data-keys="A" onClick={() => compose('all')}><ReplyAll size={14} aria-hidden="true" />Reply all</button>}
             <button type="button" className="btn secondary" data-tip="Forward" data-keys="F" onClick={() => compose('forward')}><Forward size={14} aria-hidden="true" />Forward</button></>}</div>}
@@ -254,5 +255,6 @@ function Missing({ id }: { id: string }) {
   return <div className="thread"><div className="thread-bar">{phone && <IconButton icon={ArrowLeft} size={20} label="Back to the list" onClick={leaveThread} />}</div><div className="thread-scroll"><Title className="sr-only">A thread</Title><Waiting id={id} alone /></div></div>;
 }
 function Chosen({ n }: { n: number }) {
-  return <div className="nothing"><div><h2 className="place-title">{many(n, 'thread')} chosen</h2><ul className="hints">{['archive', 'snooze', 'read', 'unread', 'star', 'label', 'move', 'delete'].map((id) => <Hint key={id} id={id} {...(id === 'star' ? { name: 'Star' } : {})} />)}</ul></div></div>;
+  const may = useMail(() => sortable().length > 0);
+  return <div className="nothing"><div><h2 className="place-title">{many(n, 'thread')} chosen</h2>{may && <ul className="hints">{['archive', 'snooze', 'read', 'unread', 'star', 'label', 'move', 'delete'].map((id) => <Hint key={id} id={id} {...(id === 'star' ? { name: 'Star' } : {})} />)}</ul>}</div></div>;
 }

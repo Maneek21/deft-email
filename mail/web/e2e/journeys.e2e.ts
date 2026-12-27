@@ -3,12 +3,16 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { agree, current, heard, isPhone, open, openRow, put, row, settled, shown, sideways, small, standInOnly, test, turn } from './page.ts';
 
 const status = (page: Page) => page.locator('.toasts');
-/** Moves a row with a finger. What makes a row follow it is loaded right after the first list. */
-async function swipe(page: Page, id: string, by: number) {
-  await page.waitForFunction(() => performance.getEntriesByType('resource').some((one) => /\/motion[-.]/.test(one.name)));
+/** Moves a row with a finger. What makes a row follow it is loaded right after the first list, and follows a finger that is there by then. `first`: done with the finger on the row. */
+async function swipe(page: Page, id: string, by: number, first?: () => Promise<void>) {
   const box = (await row(page, id).boundingBox())!, client = await page.context().newCDPSession(page), y = box.y + box.height / 2, from = by > 0 ? box.x + 40 : box.x + box.width - 40;
   await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from, y }] });
-  for (let i = 1; i <= 8; i++) await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from + (by * i) / 8, y }] });
+  const move = (x: number) => client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from + x, y }] });
+  await move(by / 8);
+  await first?.();
+  let i = 0;
+  await expect.poll(async () => { await move(by / 8 + (i++ % 2)); return row(page, id).evaluate((one) => Boolean((one as HTMLElement).dataset.swipe)); }, { timeout: 5000 }).toBe(true);
+  for (let i = 2; i <= 8; i++) await move((by * i) / 8);
   await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 }
 const archive = async (page: Page, id: string) => { if (isPhone(page)) await swipe(page, id, 220); else { await row(page, id).locator('[data-main]').click(); await page.keyboard.press('e'); } await expect(row(page, id)).toHaveCount(0); };
@@ -58,6 +62,16 @@ test('many at once', async ({ page }) => {
   await expect(row(page, 'po')).toBeVisible();
 });
 
+test('a row follows a finger that was on it before the page could move rows', async ({ page }) => {
+  test.skip(!isPhone(page));
+  let come = () => {};
+  const late = new Promise<void>((done) => { come = done; });
+  await page.route('**/motion-*.js', async (route) => { await late; await route.continue(); });
+  await open(page);
+  await swipe(page, 'po', 220, async () => { await expect(row(page, 'po')).not.toHaveAttribute('data-swipe', /./); come(); });
+  await expect(status(page)).toContainText('archived');
+  await expect(row(page, 'po')).toHaveCount(0);
+});
 test('snooze until tomorrow', async ({ page }) => {
   await open(page);
   if (isPhone(page)) await swipe(page, 'lead', -220); else { await openRow(page, 'lead'); await page.keyboard.press('b'); }

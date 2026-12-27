@@ -5,6 +5,7 @@ import { mail, sends, toast } from '../lib/store.ts';
 import { asHtml, begins, openDraft, soon, words, type Mode } from './index.tsx';
 import { whoGets } from './who.ts';
 
+const NOT_HERE = 'The text of this thread is not here yet.';
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const bare = (subject: string) => subject.replace(/^((re|fwd?|aw|wg|sv|vs|tr|rv|antw)\s*:\s*)+/i, '');
 const subjectFor = (subject: string, mode: Mode) => (mode === 'forward' ? `Fwd: ${bare(subject)}` : /^\s*re\s*:/i.test(subject) ? subject : `Re: ${bare(subject)}`);
@@ -40,17 +41,17 @@ export function answer(id: string, mode: Exclude<Mode, 'new'>, typed = '', late 
   }
   // One draft for each thread: going back to it opens what is there, and another kind of answer turns it into that.
   if (waiting) {
-    // Without the text it stays the kind that it is, and words that were meant for another one do not go into it.
+    // Without the text it stays the kind that it is. Then it is not opened for another one: what is typed next would go to other people than was meant.
     if (turns && here()) turnInto(waiting.id, mode, thread!);
-    else if (turns) { openDraft(waiting.id); if (typed) words(id, mode, typed); else notHere(); return; }
-    if (typed && !mail.sending(waiting.id)) mail.drafts.write(waiting.id, { html: `${waiting.body.html ?? ''}${asHtml(typed)}` });
+    else if (turns) { if (typed) words(id, mode, typed); else toast(NOT_HERE, { action: { label: 'Open your draft', run: () => openDraft(waiting.id) } }); return; }
+    if (typed && mail.sending(waiting.id)) words(id, mode, typed);
+    else if (typed) mail.drafts.write(waiting.id, { html: `${waiting.body.html ?? ''}${asHtml(typed)}` });
     return openDraft(waiting.id);
   }
   const body = thread && begin(thread, mode);
-  if (!body) { if (typed) words(id, mode, typed); else notHere(); return; }
+  if (!body) { if (typed) words(id, mode, typed); else toast(NOT_HERE, { ms: 3000 }); return; }
   openDraft(mail.drafts.write(null, { ...body, html: typed && asHtml(typed), signature: true, quote: true }));
 }
-const notHere = () => { toast('The text of this thread is not here yet.', { ms: 3000 }); };
 begins.answer = answer;
 /** The words stay, and so do the people the person added, Bcc, and a subject they wrote. The rest follows the new kind. */
 export function turnInto(id: string, mode: Exclude<Mode, 'new'>, thread: Thread): void {
