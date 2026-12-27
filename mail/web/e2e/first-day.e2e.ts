@@ -238,7 +238,8 @@ test('what was typed for a reply that has not begun is a draft, and whom it goes
   await expect(composer).not.toContainText('is not here yet');
   await slow(0);
   await page.keyboard.press('Control+Enter');
-  await expect(toasts).toContainText('Sending in');
+  // What was being saved while the server was slow comes to its end first.
+  await expect(toasts).toContainText('Sending in', { timeout: 10_000 });
   await expect(toasts).not.toContainText('archived');
 });
 test('a draft that is offered at the foot does not close settings that are not saved', async ({ page }) => {
@@ -433,7 +434,8 @@ test('while nothing goes out it is said what is away: Email itself, or the line 
   await turn(page, 'offline', true);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.locator('.waits-line')).toContainText('It goes when Email answers again.');
-  await page.evaluate(() => dispatchEvent(new Event('offline')));
+  // A device without a line says so at every look, not only once.
+  await page.evaluate(() => { Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false }); dispatchEvent(new Event('offline')); });
   await expect(page.locator('.waits-line')).toContainText('It goes when you are back online.');
 });
 test('a group without any mail takes no room, and that nothing needs the person is said', async ({ page }) => {
