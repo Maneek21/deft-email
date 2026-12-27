@@ -2,7 +2,7 @@
 
 Head of the app: `899f6d9d321f26a024ac5f97a797faef522ae091` (email/16-first-day, not moved since the order). Date: 2026-12-28. Chromium 1243 of Playwright 1.63.0, only the test server of the repo.
 
-How it was run: each run in a network of its own (so the port 5800 clashes with nothing), a new database for each cell, up to nine cells side by side. 35 cells were run alone, six and nine side by side first: the same answer in all 35. What was not kept on the wide screen at normal speed was run three more times with nothing else beside it.
+How it was run: each run in a network of its own (so the port 5800 clashes with nothing), a new database for each cell, up to nine cells side by side. 35 cells were run alone, six and nine side by side first: the same answer in all 35. What was not kept was run three more times with nothing else beside it; "1 of 1" in a line means that this has not been done yet.
 
 ## Totals
 
@@ -11,6 +11,11 @@ First run of each cell. "Nothing missed" are the words of a search. "Test stoppe
 | Screen | Speed | Cells | Kept | Asked | Lost | Wrong place | Twice | Nothing missed | Test stopped |
 |---|---|---|---|---|---|---|---|---|---|
 | wide | normal | 496 | 307 | 5 | 176 | 0 | 1 | 7 | 0 |
+| wide | slow server | 496 | 303 | 10 | 175 | 1 | 0 | 7 | 0 |
+| wide | slow network | 496 | 305 | 9 | 175 | 0 | 0 | 7 | 0 |
+| phone | normal | 126 | 123 | 3 | 0 | 0 | 0 | 0 | 0 |
+| phone | slow server | 126 | 116 | 10 | 0 | 0 | 0 | 0 | 0 |
+| phone | slow network | 126 | 116 | 10 | 0 | 0 | 0 | 0 | 0 |
 
 Real losses, one line each below: 80. Heavy 1, middle 32, light 47. One line is one place and one cause; its cells stand in it.
 
@@ -27,99 +32,99 @@ Ways out: close = its button, escape, other = another thread or a press beside t
 
 Comes from: mail/web/src/lib/store.ts:133 (windows), mail/web/src/lib/back.ts:13 (settings), mail/web/src/lib/actions.ts:20 and :71 (another thread, another folder). The file in each line is where the words are held.
 
-- **middle**, what Defty is asked. wide, normal: close, escape, other, folder, again (4 of 4). mail/web/src/ui/Defty.tsx:55. On email-typed-words: yes, it asks "Throw it away?".
-- **middle**, the answer of Defty (not typed, only this panel has it). wide, normal: close, escape, other, folder, again (4 of 4). mail/web/src/ui/Defty.tsx:55. On email-typed-words: no.
-- **middle**, the signature. wide, normal: close, escape, other, folder (4 of 4). mail/web/src/setup/Settings.tsx:104. On email-typed-words: yes, it asks "Throw it away?".
-- **light**, the name of a mailbox. wide, normal: close, escape, other, folder (4 of 4). mail/web/src/setup/Settings.tsx:91. On email-typed-words: yes, it asks "Throw it away?".
-- **light**, one more address to send from. wide, normal: close, escape, other, folder (4 of 4). mail/web/src/setup/Settings.tsx:114. On email-typed-words: yes, it asks "Throw it away?".
-- **light**, the name of a new saved reply. wide, normal: close, other, folder (4 of 4). mail/web/src/replies/Kept.tsx:98. On email-typed-words: yes, it asks "Throw it away?".
-- **middle**, the text of a new saved reply. wide, normal: close, other, folder (4 of 4). mail/web/src/replies/Kept.tsx:98. On email-typed-words: yes, it asks "Throw it away?".
-- **middle**, a saved reply that is changed. wide, normal: close, other, folder (4 of 4). mail/web/src/replies/Kept.tsx:98. On email-typed-words: yes, it asks "Throw it away?".
-- **light**, the name of a new agent. wide, normal: close, escape, other (4 of 4). mail/web/src/agents/Add.tsx:15. On email-typed-words: no.
-- **light**, the address of a mailbox to connect. wide, normal: escape, other, folder (4 of 4). mail/web/src/setup/Connect.tsx:26. On email-typed-words: no.
-- **middle**, the words of the automatic reply. wide, normal: close, escape, other (4 of 4). mail/web/src/rules/Away.tsx:50. On email-typed-words: yes, it asks "Throw it away?".
-- **light**, the days of the automatic reply. wide, normal: close, escape, other (4 of 4). mail/web/src/rules/Away.tsx:50. On email-typed-words: yes, it asks "Throw it away?".
-- **light**, the words of a rule, not yet pressed "Use them". wide, normal: escape, other (4 of 4). mail/web/src/rules/Window.tsx:136. On email-typed-words: no.
-- **middle**, a rule put together and not saved. wide, normal: close, escape, other (4 of 4). mail/web/src/rules/Window.tsx:34. On email-typed-words: yes, it asks "Throw it away?".
-- **light**, the name when a mail is saved as a reply. wide, normal: close, escape, other (4 of 4). mail/web/src/replies/Kept.tsx:39. On email-typed-words: yes, it asks "Throw it away?".
-- **light**, an hour to snooze until. wide, normal: escape, other, again (4 of 4). mail/web/src/ui/Overlays.tsx:42. On email-typed-words: no.
-- **light**, an hour to send at. wide, normal: escape, other (4 of 4). mail/web/src/ui/Overlays.tsx:42. On email-typed-words: no.
-- **light**, the name of a new label. wide, normal: close, escape, other (4 of 4). mail/web/src/ui/Labels.tsx:34. On email-typed-words: no.
-- **light**, the title of a task. wide, normal: close, escape, other, again (4 of 4). mail/web/src/deft/cards.tsx:54. On email-typed-words: yes, it asks "Throw it away?".
-- **middle**, the text for Knowledge. wide, normal: close, escape, other, again (4 of 4). mail/web/src/deft/cards.tsx:91. On email-typed-words: yes, it asks "Throw it away?".
-- **light**, the place of an event. wide, normal: close, escape, other (4 of 4). mail/web/src/deft/cards.tsx:116. On email-typed-words: yes, it asks "Throw it away?".
-- **light**, the address of a link in a mail. wide, normal: escape, other, folder (4 of 4). mail/web/src/write/RichText.tsx:255. On email-typed-words: no.
+- **middle**, what Defty is asked. wide, normal: close, escape, other, folder, again (4 of 4); wide, slow server: close, escape, other, folder, again (1 of 1); wide, slow network: close, escape, other, folder, again (1 of 1). mail/web/src/ui/Defty.tsx:55. On email-typed-words: yes, it asks "Throw it away?".
+- **middle**, the answer of Defty (not typed, only this panel has it). wide, normal: close, escape, other, folder, again (4 of 4); wide, slow server: close, escape, other, folder, again (1 of 1); wide, slow network: close, escape, other, folder, again (1 of 1). mail/web/src/ui/Defty.tsx:55. On email-typed-words: no.
+- **middle**, the signature. wide, normal: close, escape, other, folder (4 of 4); wide, slow server: close, escape, other, folder (1 of 1); wide, slow network: close, escape, other, folder (1 of 1). mail/web/src/setup/Settings.tsx:104. On email-typed-words: yes, it asks "Throw it away?".
+- **light**, the name of a mailbox. wide, normal: close, escape, other, folder (4 of 4); wide, slow server: close, escape, other, folder (1 of 1); wide, slow network: close, escape, other, folder (1 of 1). mail/web/src/setup/Settings.tsx:91. On email-typed-words: yes, it asks "Throw it away?".
+- **light**, one more address to send from. wide, normal: close, escape, other, folder (4 of 4); wide, slow server: close, escape, other, folder (1 of 1); wide, slow network: close, escape, other, folder (1 of 1). mail/web/src/setup/Settings.tsx:114. On email-typed-words: yes, it asks "Throw it away?".
+- **light**, the name of a new saved reply. wide, normal: close, other, folder (4 of 4); wide, slow server: close, other, folder (1 of 1); wide, slow network: close, other, folder (1 of 1). mail/web/src/replies/Kept.tsx:98. On email-typed-words: yes, it asks "Throw it away?".
+- **middle**, the text of a new saved reply. wide, normal: close, other, folder (4 of 4); wide, slow server: close, other, folder (1 of 1); wide, slow network: close, other, folder (1 of 1). mail/web/src/replies/Kept.tsx:98. On email-typed-words: yes, it asks "Throw it away?".
+- **middle**, a saved reply that is changed. wide, normal: close, other, folder (4 of 4); wide, slow server: close, other, folder (1 of 1); wide, slow network: close, other, folder (1 of 1). mail/web/src/replies/Kept.tsx:98. On email-typed-words: yes, it asks "Throw it away?".
+- **light**, the name of a new agent. wide, normal: close, escape, other (4 of 4); wide, slow server: close, escape, other (1 of 1); wide, slow network: close, escape, other (1 of 1). mail/web/src/agents/Add.tsx:15. On email-typed-words: no.
+- **light**, the address of a mailbox to connect. wide, normal: escape, other, folder (4 of 4); wide, slow server: escape, other, folder (1 of 1); wide, slow network: escape, other, folder (1 of 1). mail/web/src/setup/Connect.tsx:26. On email-typed-words: no.
+- **middle**, the words of the automatic reply. wide, normal: close, escape, other (4 of 4); wide, slow server: close, escape, other (1 of 1); wide, slow network: close, escape, other (1 of 1). mail/web/src/rules/Away.tsx:50. On email-typed-words: yes, it asks "Throw it away?".
+- **light**, the days of the automatic reply. wide, normal: close, escape, other (4 of 4); wide, slow server: close, escape, other (1 of 1); wide, slow network: close, escape, other (1 of 1). mail/web/src/rules/Away.tsx:50. On email-typed-words: yes, it asks "Throw it away?".
+- **light**, the words of a rule, not yet pressed "Use them". wide, normal: escape, other (4 of 4); wide, slow server: escape, other (1 of 1); wide, slow network: escape, other (1 of 1). mail/web/src/rules/Window.tsx:136. On email-typed-words: no.
+- **middle**, a rule put together and not saved. wide, normal: close, escape, other (4 of 4); wide, slow server: close, escape, other (1 of 1); wide, slow network: close, escape, other (1 of 1). mail/web/src/rules/Window.tsx:34. On email-typed-words: yes, it asks "Throw it away?".
+- **light**, the name when a mail is saved as a reply. wide, normal: close, escape, other (4 of 4); wide, slow server: close, escape, other (1 of 1); wide, slow network: close, escape, other (1 of 1). mail/web/src/replies/Kept.tsx:39. On email-typed-words: yes, it asks "Throw it away?".
+- **light**, an hour to snooze until. wide, normal: escape, other, again (4 of 4); wide, slow server: escape, other, again (1 of 1); wide, slow network: escape, other, again (1 of 1). mail/web/src/ui/Overlays.tsx:42. On email-typed-words: no.
+- **light**, an hour to send at. wide, normal: escape, other (4 of 4); wide, slow server: escape, other (1 of 1); wide, slow network: escape, other (1 of 1). mail/web/src/ui/Overlays.tsx:42. On email-typed-words: no.
+- **light**, the name of a new label. wide, normal: close, escape, other (4 of 4); wide, slow server: close, escape, other (1 of 1); wide, slow network: close, escape, other (1 of 1). mail/web/src/ui/Labels.tsx:34. On email-typed-words: no.
+- **light**, the title of a task. wide, normal: close, escape, other, again (4 of 4); wide, slow server: close, escape, other, again (1 of 1); wide, slow network: close, escape, other, again (1 of 1). mail/web/src/deft/cards.tsx:54. On email-typed-words: yes, it asks "Throw it away?".
+- **middle**, the text for Knowledge. wide, normal: close, escape, other, again (4 of 4); wide, slow server: close, escape, other, again (1 of 1); wide, slow network: close, escape, other, again (1 of 1). mail/web/src/deft/cards.tsx:91. On email-typed-words: yes, it asks "Throw it away?".
+- **light**, the place of an event. wide, normal: close, escape, other (4 of 4); wide, slow server: close, escape, other (1 of 1); wide, slow network: close, escape, other (1 of 1). mail/web/src/deft/cards.tsx:116. On email-typed-words: yes, it asks "Throw it away?".
+- **light**, the address of a link in a mail. wide, normal: escape, other, folder (4 of 4); wide, slow server: escape, other, folder (1 of 1); wide, slow network: escape, other, folder (1 of 1). mail/web/src/write/RichText.tsx:255. On email-typed-words: no.
 
 ### The page goes (loaded anew, tab closed, back in the browser) and the form was only in the page. The question of the browser looks at drafts, files and presses, not at forms
 
 Comes from: mail/web/src/write/index.tsx:18 and mail/web/src/data/mail.ts:206. The file in each line is where the words are held.
 
-- **middle**, a private note. wide, normal: back, reload, tab (4 of 4). mail/web/src/deft/notes.ts:12. On email-typed-words: yes, the note is kept.
-- **middle**, what Defty is asked. wide, normal: back, reload, tab (4 of 4). mail/web/src/ui/Defty.tsx:55. On email-typed-words: no.
-- **middle**, the answer of Defty (not typed, only this panel has it). wide, normal: back, reload, tab (4 of 4). mail/web/src/ui/Defty.tsx:55. On email-typed-words: no.
-- **middle**, the signature. wide, normal: back, reload, tab (4 of 4). mail/web/src/setup/Settings.tsx:104. On email-typed-words: no.
-- **light**, the name of a mailbox. wide, normal: back, reload, tab (4 of 4). mail/web/src/setup/Settings.tsx:91. On email-typed-words: no.
-- **light**, one more address to send from. wide, normal: back, reload, tab (4 of 4). mail/web/src/setup/Settings.tsx:114. On email-typed-words: no.
-- **light**, the name of a new saved reply. wide, normal: back, reload, tab (4 of 4). mail/web/src/replies/Kept.tsx:98. On email-typed-words: no.
-- **middle**, the text of a new saved reply. wide, normal: back, reload, tab (4 of 4). mail/web/src/replies/Kept.tsx:98. On email-typed-words: no.
-- **middle**, a saved reply that is changed. wide, normal: back, reload, tab (4 of 4). mail/web/src/replies/Kept.tsx:98. On email-typed-words: no.
-- **light**, the name of a new agent. wide, normal: back, reload, tab (4 of 4). mail/web/src/agents/Add.tsx:15. On email-typed-words: no.
-- **light**, the address of a mailbox to connect. wide, normal: back, reload, tab (4 of 4). mail/web/src/setup/Connect.tsx:26. On email-typed-words: no.
-- **middle**, the words of the automatic reply. wide, normal: back, reload, tab (4 of 4). mail/web/src/rules/Away.tsx:50. On email-typed-words: no.
-- **light**, the days of the automatic reply. wide, normal: back, reload, tab (4 of 4). mail/web/src/rules/Away.tsx:50. On email-typed-words: no.
-- **light**, the words of a rule, not yet pressed "Use them". wide, normal: back, reload, tab (4 of 4). mail/web/src/rules/Window.tsx:136. On email-typed-words: no.
-- **middle**, a rule put together and not saved. wide, normal: back, reload, tab (4 of 4). mail/web/src/rules/Window.tsx:34. On email-typed-words: no.
-- **light**, the name when a mail is saved as a reply. wide, normal: back, reload, tab (4 of 4). mail/web/src/replies/Kept.tsx:39. On email-typed-words: no.
-- **light**, an hour to snooze until. wide, normal: back, reload, tab (4 of 4). mail/web/src/ui/Overlays.tsx:42. On email-typed-words: no.
-- **light**, an hour to send at. wide, normal: back, reload, tab (4 of 4). mail/web/src/ui/Overlays.tsx:42. On email-typed-words: no.
-- **light**, the name of a new label. wide, normal: back, reload, tab (4 of 4). mail/web/src/ui/Labels.tsx:34. On email-typed-words: no.
-- **light**, the title of a task. wide, normal: back, reload, tab (4 of 4). mail/web/src/deft/cards.tsx:54. On email-typed-words: no.
-- **middle**, the text for Knowledge. wide, normal: back, reload, tab (4 of 4). mail/web/src/deft/cards.tsx:91. On email-typed-words: no.
-- **light**, the place of an event. wide, normal: back, reload, tab (4 of 4). mail/web/src/deft/cards.tsx:116. On email-typed-words: no.
-- **light**, the address of a link in a mail. wide, normal: back, reload, tab (4 of 4). mail/web/src/write/RichText.tsx:255. On email-typed-words: no.
+- **middle**, a private note. wide, normal: back, reload, tab (4 of 4); wide, slow server: back, reload, tab (1 of 1); wide, slow network: back, reload, tab (1 of 1). mail/web/src/deft/notes.ts:12. On email-typed-words: yes, the note is kept.
+- **middle**, what Defty is asked. wide, normal: back, reload, tab (4 of 4); wide, slow server: back, reload, tab (1 of 1); wide, slow network: back, reload, tab (1 of 1). mail/web/src/ui/Defty.tsx:55. On email-typed-words: no.
+- **middle**, the answer of Defty (not typed, only this panel has it). wide, normal: back, reload, tab (4 of 4); wide, slow server: back, reload, tab (1 of 1); wide, slow network: back, reload, tab (1 of 1). mail/web/src/ui/Defty.tsx:55. On email-typed-words: no.
+- **middle**, the signature. wide, normal: back, reload, tab (4 of 4); wide, slow server: back, reload, tab (1 of 1); wide, slow network: back, reload, tab (1 of 1). mail/web/src/setup/Settings.tsx:104. On email-typed-words: no.
+- **light**, the name of a mailbox. wide, normal: back, reload, tab (4 of 4); wide, slow server: back, reload, tab (1 of 1); wide, slow network: back, reload, tab (1 of 1). mail/web/src/setup/Settings.tsx:91. On email-typed-words: no.
+- **light**, one more address to send from. wide, normal: back, reload, tab (4 of 4); wide, slow server: back, reload, tab (1 of 1); wide, slow network: back, reload, tab (1 of 1). mail/web/src/setup/Settings.tsx:114. On email-typed-words: no.
+- **light**, the name of a new saved reply. wide, normal: back, reload, tab (4 of 4); wide, slow server: back, reload, tab (1 of 1); wide, slow network: back, reload, tab (1 of 1). mail/web/src/replies/Kept.tsx:98. On email-typed-words: no.
+- **middle**, the text of a new saved reply. wide, normal: back, reload, tab (4 of 4); wide, slow server: back, reload, tab (1 of 1); wide, slow network: back, reload, tab (1 of 1). mail/web/src/replies/Kept.tsx:98. On email-typed-words: no.
+- **middle**, a saved reply that is changed. wide, normal: back, reload, tab (4 of 4); wide, slow server: back, reload, tab (1 of 1); wide, slow network: back, reload, tab (1 of 1). mail/web/src/replies/Kept.tsx:98. On email-typed-words: no.
+- **light**, the name of a new agent. wide, normal: back, reload, tab (4 of 4); wide, slow server: back, reload, tab (1 of 1); wide, slow network: back, reload, tab (1 of 1). mail/web/src/agents/Add.tsx:15. On email-typed-words: no.
+- **light**, the address of a mailbox to connect. wide, normal: back, reload, tab (4 of 4); wide, slow server: back, reload, tab (1 of 1); wide, slow network: back, reload, tab (1 of 1). mail/web/src/setup/Connect.tsx:26. On email-typed-words: no.
+- **middle**, the words of the automatic reply. wide, normal: back, reload, tab (4 of 4); wide, slow server: back, reload, tab (1 of 1); wide, slow network: back, reload, tab (1 of 1). mail/web/src/rules/Away.tsx:50. On email-typed-words: no.
+- **light**, the days of the automatic reply. wide, normal: back, reload, tab (4 of 4); wide, slow server: back, reload, tab (1 of 1); wide, slow network: back, reload, tab (1 of 1). mail/web/src/rules/Away.tsx:50. On email-typed-words: no.
+- **light**, the words of a rule, not yet pressed "Use them". wide, normal: back, reload, tab (4 of 4); wide, slow server: back, reload, tab (1 of 1); wide, slow network: back, reload, tab (1 of 1). mail/web/src/rules/Window.tsx:136. On email-typed-words: no.
+- **middle**, a rule put together and not saved. wide, normal: back, reload, tab (4 of 4); wide, slow server: back, reload, tab (1 of 1); wide, slow network: back, reload, tab (1 of 1). mail/web/src/rules/Window.tsx:34. On email-typed-words: no.
+- **light**, the name when a mail is saved as a reply. wide, normal: back, reload, tab (4 of 4); wide, slow server: back, reload, tab (1 of 1); wide, slow network: back, reload, tab (1 of 1). mail/web/src/replies/Kept.tsx:39. On email-typed-words: no.
+- **light**, an hour to snooze until. wide, normal: back, reload, tab (4 of 4); wide, slow server: back, reload, tab (1 of 1); wide, slow network: back, reload, tab (1 of 1). mail/web/src/ui/Overlays.tsx:42. On email-typed-words: no.
+- **light**, an hour to send at. wide, normal: back, reload, tab (4 of 4); wide, slow server: back, reload, tab (1 of 1); wide, slow network: back, reload, tab (1 of 1). mail/web/src/ui/Overlays.tsx:42. On email-typed-words: no.
+- **light**, the name of a new label. wide, normal: back, reload, tab (4 of 4); wide, slow server: back, reload, tab (1 of 1); wide, slow network: back, reload, tab (1 of 1). mail/web/src/ui/Labels.tsx:34. On email-typed-words: no.
+- **light**, the title of a task. wide, normal: back, reload, tab (4 of 4); wide, slow server: back, reload, tab (1 of 1); wide, slow network: back, reload, tab (1 of 1). mail/web/src/deft/cards.tsx:54. On email-typed-words: no.
+- **middle**, the text for Knowledge. wide, normal: back, reload, tab (4 of 4); wide, slow server: back, reload, tab (1 of 1); wide, slow network: back, reload, tab (1 of 1). mail/web/src/deft/cards.tsx:91. On email-typed-words: no.
+- **light**, the place of an event. wide, normal: back, reload, tab (4 of 4); wide, slow server: back, reload, tab (1 of 1); wide, slow network: back, reload, tab (1 of 1). mail/web/src/deft/cards.tsx:116. On email-typed-words: no.
+- **light**, the address of a link in a mail. wide, normal: back, reload, tab (4 of 4); wide, slow server: back, reload, tab (1 of 1); wide, slow network: back, reload, tab (1 of 1). mail/web/src/write/RichText.tsx:255. On email-typed-words: no.
 
 ### The sign-in runs out: the page puts everything away. Drafts and begun notes come back after signing in, forms do not
 
 Comes from: mail/web/src/ui/App.tsx:62. The file in each line is where the words are held.
 
-- **middle**, what Defty is asked. wide, normal: expired (4 of 4). mail/web/src/ui/Defty.tsx:55. On email-typed-words: no.
-- **middle**, the answer of Defty (not typed, only this panel has it). wide, normal: expired (4 of 4). mail/web/src/ui/Defty.tsx:55. On email-typed-words: no.
-- **middle**, the signature. wide, normal: expired (4 of 4). mail/web/src/setup/Settings.tsx:104. On email-typed-words: no.
-- **light**, the name of a mailbox. wide, normal: expired (4 of 4). mail/web/src/setup/Settings.tsx:91. On email-typed-words: no.
-- **light**, one more address to send from. wide, normal: expired (4 of 4). mail/web/src/setup/Settings.tsx:114. On email-typed-words: no.
-- **light**, the name of a new saved reply. wide, normal: expired (4 of 4). mail/web/src/replies/Kept.tsx:98. On email-typed-words: no.
-- **middle**, the text of a new saved reply. wide, normal: expired (4 of 4). mail/web/src/replies/Kept.tsx:98. On email-typed-words: no.
-- **middle**, a saved reply that is changed. wide, normal: expired (4 of 4). mail/web/src/replies/Kept.tsx:98. On email-typed-words: no.
-- **light**, the name of a new agent. wide, normal: expired (4 of 4). mail/web/src/agents/Add.tsx:15. On email-typed-words: no.
-- **light**, the address of a mailbox to connect. wide, normal: expired (4 of 4). mail/web/src/setup/Connect.tsx:26. On email-typed-words: no.
-- **middle**, the words of the automatic reply. wide, normal: expired (4 of 4). mail/web/src/rules/Away.tsx:50. On email-typed-words: no.
-- **light**, the days of the automatic reply. wide, normal: expired (4 of 4). mail/web/src/rules/Away.tsx:50. On email-typed-words: no.
-- **light**, the words of a rule, not yet pressed "Use them". wide, normal: expired (4 of 4). mail/web/src/rules/Window.tsx:136. On email-typed-words: no.
-- **middle**, a rule put together and not saved. wide, normal: expired (4 of 4). mail/web/src/rules/Window.tsx:34. On email-typed-words: no.
-- **light**, the name when a mail is saved as a reply. wide, normal: expired (4 of 4). mail/web/src/replies/Kept.tsx:39. On email-typed-words: no.
-- **light**, an hour to snooze until. wide, normal: expired (4 of 4). mail/web/src/ui/Overlays.tsx:42. On email-typed-words: no.
-- **light**, an hour to send at. wide, normal: expired (4 of 4). mail/web/src/ui/Overlays.tsx:42. On email-typed-words: no.
-- **light**, the name of a new label. wide, normal: expired (4 of 4). mail/web/src/ui/Labels.tsx:34. On email-typed-words: no.
-- **light**, the title of a task. wide, normal: expired (4 of 4). mail/web/src/deft/cards.tsx:54. On email-typed-words: no.
-- **middle**, the text for Knowledge. wide, normal: expired (4 of 4). mail/web/src/deft/cards.tsx:91. On email-typed-words: no.
-- **light**, the place of an event. wide, normal: expired (4 of 4). mail/web/src/deft/cards.tsx:116. On email-typed-words: no.
-- **light**, the address of a link in a mail. wide, normal: expired (4 of 4). mail/web/src/write/RichText.tsx:255. On email-typed-words: no.
+- **middle**, what Defty is asked. wide, normal: expired (4 of 4); wide, slow server: expired (1 of 1); wide, slow network: expired (1 of 1). mail/web/src/ui/Defty.tsx:55. On email-typed-words: no.
+- **middle**, the answer of Defty (not typed, only this panel has it). wide, normal: expired (4 of 4); wide, slow server: expired (1 of 1); wide, slow network: expired (1 of 1). mail/web/src/ui/Defty.tsx:55. On email-typed-words: no.
+- **middle**, the signature. wide, normal: expired (4 of 4); wide, slow server: expired (1 of 1); wide, slow network: expired (1 of 1). mail/web/src/setup/Settings.tsx:104. On email-typed-words: no.
+- **light**, the name of a mailbox. wide, normal: expired (4 of 4); wide, slow server: expired (1 of 1); wide, slow network: expired (1 of 1). mail/web/src/setup/Settings.tsx:91. On email-typed-words: no.
+- **light**, one more address to send from. wide, normal: expired (4 of 4); wide, slow server: expired (1 of 1); wide, slow network: expired (1 of 1). mail/web/src/setup/Settings.tsx:114. On email-typed-words: no.
+- **light**, the name of a new saved reply. wide, normal: expired (4 of 4); wide, slow server: expired (1 of 1); wide, slow network: expired (1 of 1). mail/web/src/replies/Kept.tsx:98. On email-typed-words: no.
+- **middle**, the text of a new saved reply. wide, normal: expired (4 of 4); wide, slow server: expired (1 of 1); wide, slow network: expired (1 of 1). mail/web/src/replies/Kept.tsx:98. On email-typed-words: no.
+- **middle**, a saved reply that is changed. wide, normal: expired (4 of 4); wide, slow server: expired (1 of 1); wide, slow network: expired (1 of 1). mail/web/src/replies/Kept.tsx:98. On email-typed-words: no.
+- **light**, the name of a new agent. wide, normal: expired (4 of 4); wide, slow server: expired (1 of 1); wide, slow network: expired (1 of 1). mail/web/src/agents/Add.tsx:15. On email-typed-words: no.
+- **light**, the address of a mailbox to connect. wide, normal: expired (4 of 4); wide, slow server: expired (1 of 1); wide, slow network: expired (1 of 1). mail/web/src/setup/Connect.tsx:26. On email-typed-words: no.
+- **middle**, the words of the automatic reply. wide, normal: expired (4 of 4); wide, slow server: expired (1 of 1); wide, slow network: expired (1 of 1). mail/web/src/rules/Away.tsx:50. On email-typed-words: no.
+- **light**, the days of the automatic reply. wide, normal: expired (4 of 4); wide, slow server: expired (1 of 1); wide, slow network: expired (1 of 1). mail/web/src/rules/Away.tsx:50. On email-typed-words: no.
+- **light**, the words of a rule, not yet pressed "Use them". wide, normal: expired (4 of 4); wide, slow server: expired (1 of 1); wide, slow network: expired (1 of 1). mail/web/src/rules/Window.tsx:136. On email-typed-words: no.
+- **middle**, a rule put together and not saved. wide, normal: expired (4 of 4); wide, slow server: expired (1 of 1); wide, slow network: expired (1 of 1). mail/web/src/rules/Window.tsx:34. On email-typed-words: no.
+- **light**, the name when a mail is saved as a reply. wide, normal: expired (4 of 4); wide, slow server: expired (1 of 1); wide, slow network: expired (1 of 1). mail/web/src/replies/Kept.tsx:39. On email-typed-words: no.
+- **light**, an hour to snooze until. wide, normal: expired (4 of 4); wide, slow server: expired (1 of 1); wide, slow network: expired (1 of 1). mail/web/src/ui/Overlays.tsx:42. On email-typed-words: no.
+- **light**, an hour to send at. wide, normal: expired (4 of 4); wide, slow server: expired (1 of 1); wide, slow network: expired (1 of 1). mail/web/src/ui/Overlays.tsx:42. On email-typed-words: no.
+- **light**, the name of a new label. wide, normal: expired (4 of 4); wide, slow server: expired (1 of 1); wide, slow network: expired (1 of 1). mail/web/src/ui/Labels.tsx:34. On email-typed-words: no.
+- **light**, the title of a task. wide, normal: expired (4 of 4); wide, slow server: expired (1 of 1); wide, slow network: expired (1 of 1). mail/web/src/deft/cards.tsx:54. On email-typed-words: no.
+- **middle**, the text for Knowledge. wide, normal: expired (4 of 4); wide, slow server: expired (1 of 1); wide, slow network: expired (1 of 1). mail/web/src/deft/cards.tsx:91. On email-typed-words: no.
+- **light**, the place of an event. wide, normal: expired (4 of 4); wide, slow server: expired (1 of 1); wide, slow network: expired (1 of 1). mail/web/src/deft/cards.tsx:116. On email-typed-words: no.
+- **light**, the address of a link in a mail. wide, normal: expired (4 of 4); wide, slow server: expired (1 of 1); wide, slow network: expired (1 of 1). mail/web/src/write/RichText.tsx:255. On email-typed-words: no.
 
 ### Signing out counts drafts and presses that have not gone out. Nothing else that was typed is named
 
 Comes from: mail/web/src/ui/Overlays.tsx:137. The file in each line is where the words are held.
 
-- **middle**, a private note. wide, normal: signout (4 of 4). mail/web/src/deft/notes.ts:12. On email-typed-words: yes, the question at signing out names begun notes.
-- **middle**, what Defty is asked. wide, normal: signout (4 of 4). mail/web/src/ui/Defty.tsx:55. On email-typed-words: no.
-- **middle**, the answer of Defty (not typed, only this panel has it). wide, normal: signout (4 of 4). mail/web/src/ui/Defty.tsx:55. On email-typed-words: no.
-- **middle**, the signature. wide, normal: signout (4 of 4). mail/web/src/setup/Settings.tsx:104. On email-typed-words: no.
-- **light**, the name of a mailbox. wide, normal: signout (4 of 4). mail/web/src/setup/Settings.tsx:91. On email-typed-words: no.
-- **light**, one more address to send from. wide, normal: signout (4 of 4). mail/web/src/setup/Settings.tsx:114. On email-typed-words: no.
-- **light**, the name of a new saved reply. wide, normal: signout (4 of 4). mail/web/src/replies/Kept.tsx:98. On email-typed-words: no.
-- **middle**, the text of a new saved reply. wide, normal: signout (4 of 4). mail/web/src/replies/Kept.tsx:98. On email-typed-words: no.
-- **middle**, a saved reply that is changed. wide, normal: signout (4 of 4). mail/web/src/replies/Kept.tsx:98. On email-typed-words: no.
-- **light**, the address of a mailbox to connect. wide, normal: signout (4 of 4). mail/web/src/setup/Connect.tsx:26. On email-typed-words: no.
-- **light**, the address of a link in a mail. wide, normal: signout (4 of 4). mail/web/src/write/RichText.tsx:255. On email-typed-words: no.
+- **middle**, a private note. wide, normal: signout (4 of 4); wide, slow server: signout (1 of 1); wide, slow network: signout (1 of 1). mail/web/src/deft/notes.ts:12. On email-typed-words: yes, the question at signing out names begun notes.
+- **middle**, what Defty is asked. wide, normal: signout (4 of 4); wide, slow server: signout (1 of 1); wide, slow network: signout (1 of 1). mail/web/src/ui/Defty.tsx:55. On email-typed-words: no.
+- **middle**, the answer of Defty (not typed, only this panel has it). wide, normal: signout (4 of 4); wide, slow server: signout (1 of 1); wide, slow network: signout (1 of 1). mail/web/src/ui/Defty.tsx:55. On email-typed-words: no.
+- **middle**, the signature. wide, normal: signout (4 of 4); wide, slow server: signout (1 of 1); wide, slow network: signout (1 of 1). mail/web/src/setup/Settings.tsx:104. On email-typed-words: no.
+- **light**, the name of a mailbox. wide, normal: signout (4 of 4); wide, slow server: signout (1 of 1); wide, slow network: signout (1 of 1). mail/web/src/setup/Settings.tsx:91. On email-typed-words: no.
+- **light**, one more address to send from. wide, normal: signout (4 of 4); wide, slow server: signout (1 of 1); wide, slow network: signout (1 of 1). mail/web/src/setup/Settings.tsx:114. On email-typed-words: no.
+- **light**, the name of a new saved reply. wide, normal: signout (4 of 4); wide, slow server: signout (1 of 1); wide, slow network: signout (1 of 1). mail/web/src/replies/Kept.tsx:98. On email-typed-words: no.
+- **middle**, the text of a new saved reply. wide, normal: signout (4 of 4); wide, slow server: signout (1 of 1); wide, slow network: signout (1 of 1). mail/web/src/replies/Kept.tsx:98. On email-typed-words: no.
+- **middle**, a saved reply that is changed. wide, normal: signout (4 of 4); wide, slow server: signout (1 of 1); wide, slow network: signout (1 of 1). mail/web/src/replies/Kept.tsx:98. On email-typed-words: no.
+- **light**, the address of a mailbox to connect. wide, normal: signout (4 of 4); wide, slow server: signout (1 of 1); wide, slow network: signout (1 of 1). mail/web/src/setup/Connect.tsx:26. On email-typed-words: no.
+- **light**, the address of a link in a mail. wide, normal: signout (4 of 4); wide, slow server: signout (1 of 1); wide, slow network: signout (1 of 1). mail/web/src/write/RichText.tsx:255. On email-typed-words: no.
 
 ## Also seen, nothing lost
 
@@ -150,4 +155,3 @@ Extra probes for addresses typed before the editor is there (its file was held b
 ## Not run
 
 - Firefox and WebKit: Playwright could not download them here, the network of this machine does not allow its hosts.
-- Not yet in this version of the file: wide slow server, wide slow network, phone normal, phone slow server, phone slow network. They follow.
