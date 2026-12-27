@@ -12,7 +12,7 @@ Read and answer your own mail next to your work in Deft. Email runs on your own 
 ## Start it for the first time
 
 1. **Get Node.js.** Open [nodejs.org/en/download](https://nodejs.org/en/download), choose the version marked LTS and the installer for your computer, and press Next until it is done. *Nothing new opens. That is right.* If you have Node.js 22, 24 or 26 already, the newest of its kind is good.
-2. **Get Email.** On the [page of Email](https://github.com/Maneek21/deft-email) press the green button **Code**, then **Download ZIP**. Unpack the file: on Windows right-click it and choose **Extract All**, on a Mac double-click it. *You see a folder whose name begins with `deft-email`.* Put it where it can stay, for example into Documents.
+2. **Get Email.** [Download Email, version 0.1.0](https://github.com/Maneek21/deft-email/archive/refs/tags/mail-v0.1.0.zip). It is a first version, to try Email out. The green button **Code** on the page of Email gives you what is being worked on, so leave that one. Unpack the file: on Windows right-click it and choose **Extract All**, on a Mac double-click it. *You see a folder whose name begins with `deft-email`.* Put it where it can stay, for example into Documents.
 3. **Start it.** Open the folder, then the folder `mail` in it. On Windows there is often a second folder with the same name inside the first: open that one too, and `mail` is there.
    - Windows: double-click **Start Email**. If Windows warns about a file from the internet, press **More info**, then **Run anyway**.
    - Mac: open the program **Terminal**, type `sh` and a space, pull the file `start.sh` into that window, and press Enter.
@@ -58,7 +58,7 @@ The window you started stays open while you use Email. It takes one letter at a 
 | `o` | The page opens again. When Email did not start, it is tried again. |
 | `q` | Email stops. Closing the window does the same. A mail that is just leaving is finished first, everything else waits for the next start. |
 | `s` | You choose whether Email starts with your computer. On a Mac and on Linux it has no window then. Start it as in step 3 when you want one. |
-| `u` | Email fetches the new version and starts it. Your data is copied before. If the new version does not start, the one before goes on. If it ends again and again, the window asks what to do. |
+| `u` | Email looks for a newer version, fetches it and starts it. Your data is copied before. If the new version does not start, the one before goes on. If it ends again and again, the window asks what to do. [More](#a-newer-version-and-the-way-back) |
 | `d` | You go to another Deft. Email first says what happens to what you have here, and asks. |
 
 New mail comes only while Email runs, and a mail you planned for later goes out only then. After your computer has slept, new mail is there within a minute.
@@ -86,6 +86,25 @@ Email makes a backup every five minutes. Fetched mail is not in it, because it i
 - **Bring it back on a new computer.** Do steps 1 to 3 from above. When the browser asks for your Deft, go to the window instead and type `r`. Connect the disk, pull its folder into the window, press Enter, and say yes. Do the same with the copy of your key. *Email says that your mail is back, and its page opens.* Sign in again. Mail that was waiting is not sent by itself, because it may have gone out already: you decide.
 
 What you had on a computer before you bring a backup back is kept there. The window says in which folder.
+
+## A newer version, and the way back
+
+Email never changes by itself. The window says which version you have when it opens the page.
+
+1. **Make a backup.** Type `b`. *Email says where it lies and when it was made.* Press Enter to leave it there.
+2. **Get the newer version.** Type `u`. *At the end the window says "The new version is in use", and which one it is.* You stay signed in, and your drafts are where they were.
+
+When there is no newer version, when GitHub does not answer, or when only a part came in, the window says so and Email stays as it is. An older version than yours is never taken.
+
+**If the new one does not start,** Email goes back to the one before by itself. If it ends again and again, the window asks whether to go back.
+
+**If it runs and you want the one before all the same:**
+
+1. Type `x`, then `2`, then `yes`. *The program goes, and your data, key and backups stay. The window says in which folder.*
+2. Start Email from the folder of the older version, as in step 3 at the top. If you do not have it any more, take the address of the download in step 2 and write the older number into it. *Mostly everything is there as you left it.*
+3. A newer version may have changed the form of your data. An older one cannot read that. Then the window says *"Your mail was last opened by a newer version of Email"*, and nothing is lost. Type `r`. In the folder that the window named in step 1, open `before`, then the folder there whose name begins with `version-` and the day of the update, then the one with the name of your Deft, and pull the file `workspace.db` into the window. *Your mail is as it was right before the update.* What you wrote since then is not in Email any more, but kept aside. Mail that was waiting is on hold, and you decide.
+
+`u` would bring the newer version again. So wait with it until there is one after that. If Email was to start with your computer, type `s` once more: step 1 has ended that.
 
 ## Take it away again
 
@@ -125,11 +144,11 @@ You need the server of your Deft or another one, with Docker, 1 GB of free memor
 2. **Get Email.** On the server type:
 
    ```sh
-   git clone https://github.com/Maneek21/deft-email
+   git clone -c advice.detachedHead=false --branch mail-v0.1.0 https://github.com/Maneek21/deft-email
    cd deft-email/mail
    ```
 
-   *There is a folder `deft-email` now, and you are in `mail` in it. All commands below are for this folder.*
+   *There is a folder `deft-email` now with exactly this version, and you are in `mail` in it. All commands below are for this folder.*
 3. **Say where your Deft is, and where Email will be.** This writes both into a file `.env`:
 
    ```sh
@@ -202,6 +221,8 @@ Email can stand inside of Deft, with Deft's menu beside it. Your Deft has a part
    docker compose up -d --wait
    ```
 
+   After the second line type `git checkout mail-v0.1.0`. With it you get exactly this version, and not what is being worked on.
+
    Before the last line let people come in, as in step 4 above: your proxy passes the new name on to Email, and has a certificate for it. Inside of Deft Email works with `https://` only. The lines only add to `.env`: what stands there already stays, and of two lines for one setting the last one counts.
 
    With the third setting Email belongs to your workspace from its first start, so you need no address out of the log. When the API of your Deft has an address of its own, there is a line with `DEFT_API_URL` too.
@@ -220,12 +241,49 @@ The first time each person presses **Sign in**. A new tab opens, Deft shows what
 
 ## Update
 
+Each version has a name, and this guide names the newest one. So read it [here](https://github.com/Maneek21/deft-email/blob/main/mail/README.md#update), and not in the folder on your server. Stay away from `git pull`: it brings what is being worked on.
+
+1. **See which version you have,** and write it down for the way back:
+
+   ```sh
+   git describe --tags
+   ```
+
+   *It says `mail-v` and a number.* When it says anything else, you have a copy from before there were versions. Then write down what `git rev-parse HEAD` says.
+2. **Keep a backup from before.** This puts the newest one, with its files, into a folder of its own, where it is not tidied away:
+
+   ```sh
+   docker compose restart email && sleep 20
+   docker compose exec email sh -c 'cd /backups && to=before-$(date +%Y-%m-%d-%H%M%S) && mkdir $to && cp $(ls | grep "^email-.*backup$" | tail -1) $to && (test ! -d files || cp -r files $to) && ls -d $PWD/$to/*.backup'
+   ```
+
+   *It says where the backup lies: `/backups/before-` and so on.* Write that down too.
+3. **Take the new version:**
+
+   ```sh
+   git fetch --tags
+   git checkout mail-v0.1.0
+   docker compose up -d --build --wait
+   ```
+
+   *It says `Healthy` again, and everybody goes on where they were.* Email brings its data to the new form by itself. In the settings, under **Backup and server**, an owner or admin sees which version runs.
+
+**Go back.** Write the version you had in place of `mail-v0.0.0`:
+
 ```sh
-git pull
+git checkout mail-v0.0.0
 docker compose up -d --build --wait
 ```
 
-*It says `Healthy` again, and everybody goes on where they were.* Email brings its data to the new form by itself. An older version cannot read that form, so going back means bringing back a backup from before.
+*When it says `Healthy`, you are done, and nothing is lost.* A newer version may have changed the form of the data, and an older one cannot read that. Then it does not start, changes nothing, and `docker compose logs email` says `was written by a newer version of this server`. In that case bring the backup from step 2 back, with the name that you wrote down:
+
+```sh
+docker compose stop &&
+docker compose run --rm email node dist/server/store/restore.js /backups/before-2026-01-31-100000/email-2026-01-31T10-00-00-000Z.backup &&
+docker compose up -d --wait
+```
+
+What was written after the update is not in Email any more then. The file with it is kept beside the data, and the second command says under which name. Everything else is as after [any other backup](#backup-1).
 
 ## Backup
 
@@ -286,8 +344,8 @@ That file has `DEFT_URL` and `DEFT_EMAIL_URL` as above, and:
 | `DEFT_EMAIL_PORT`, `DEFT_EMAIL_HOST` | Where it listens: `8790` and `127.0.0.1`. |
 | `DEFT_EMAIL_WORKSPACE` | The id of your workspace, in place of the address in the log. The window in [Deft](#email-inside-deft) shows it. |
 
-The proxy, the address in the log and the other settings are the same. Let your system start it and keep it running. To update, stop it, take the new version, run the first line again, and start it. To bring back a backup, stop it, put the key into its place, run `node --env-file=/etc/deft-email.env dist/server/store/restore.js`, and start it.
+The proxy, the address in the log and the other settings are the same. Let your system start it and keep it running. To update, make a copy of the folder with the backups, stop it, take the new version with `git fetch --tags` and `git checkout` as [above](#update), run the first line again, and start it. The way back is the same. To bring back a backup, stop it, put the key into its place, run `node --env-file=/etc/deft-email.env dist/server/store/restore.js`, and start it.
 
 **On people's devices.** Everybody can install Email from their browser, also on a phone, and choose in the settings whether a device tells them about new mail, and about mail that comes back, while Email is closed. For that the server must be able to open https addresses on the internet: it sends each notice, closed for that one browser, to the push service of the browser's maker. Nobody needs an account for it.
 
-More: [how the server works](docs/design.md), [how its parts fit together](docs/contract.md), [the page](web/README.md).
+More: [how a new version is made](docs/new-version.md), [how the server works](docs/design.md), [how its parts fit together](docs/contract.md), [the page](web/README.md).
