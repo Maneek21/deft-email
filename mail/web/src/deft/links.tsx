@@ -54,12 +54,14 @@ export const goneTip = 'It was deleted in Deft, or you may not see it there any 
 
 const THERE = { makeTask: ['/tasks', 'task'], makePage: ['/knowledge', 'page'], keepFile: ['/drive', 'drive'], makeEvent: ['/calendar', 'event'] } as const;
 const KIND = { makeTask: 'task', makePage: 'save', makeEvent: 'event' } as const;
+/** What the line above the mail is about. Where the one that was made anew was refused, that is the first one: nobody knows of it still. */
+const about = (id: string, one: Waiting) => (one.open?.again && one.what.is === 'ask' && one.what.card?.kept.first) || titleOf(mail, id, makes(one)!);
 /** What Deft has refused opens again with everything that was typed. Or Deft's answer was lost. The person looks there, or wants the same again: the server looks for it before it asks Deft. Where the server can not find it any more, the person looks, and makes it anew when it is missing. */
 export function Unsure({ id, one }: { id: string; one: Waiting }) {
-  const ask = makes(one)!, title = titleOf(mail, id, ask), [path, what] = THERE[ask.name], there = new URL(path, mail.me?.workspace.url ?? location.origin).href, card = one.what.is === 'ask' ? one.what.card : undefined;
+  const ask = makes(one)!, title = about(id, one), [path, what] = THERE[ask.name], there = new URL(path, mail.me?.workspace.url ?? location.origin).href, card = one.what.is === 'ask' ? one.what.card : undefined;
   const again = () => void became(mail.tryAgainFor(one), id, title, 'Saved in Deft.', 'Open', card && (() => openFromFoot({ ...card, id })));
   /** Another press, so another key. The old one is seen to when this one is saved. */
-  const anew = () => { if (ask.name !== 'keepFile') set({ overlay: card ? { ...card, id, kept: { ...card.kept, key: crypto.randomUUID(), instead: ask.in.key } } as Overlay : { kind: KIND[ask.name], id } }); };
+  const anew = () => { if (ask.name !== 'keepFile') set({ overlay: card ? { ...card, id, kept: { ...card.kept, key: crypto.randomUUID(), ...(one.open?.again ? {} : { instead: ask.in.key, first: title }) } } as Overlay : { kind: KIND[ask.name], id } }); };
   if (one.open?.no && card) return <div className="notice unsure" data-tone="review" role="alert"><AlertCircle size={16} strokeWidth={1.5} aria-hidden="true" /><p><strong>“{title}” was not saved in Deft.</strong> {one.open.text} {one.open.fix}</p>
     <span className="unsure-do"><button type="button" className="btn ghost small" onClick={() => mail.settled(one)}>Leave it</button><button type="button" className="btn secondary small" onClick={() => set({ overlay: { ...card, id } })}>Open it again</button></span></div>;
   const [words, name, run] = ask.name === 'keepFile' ? ['Look in your drive. If it is missing, save it once more.', 'Save it once more', again] : one.open?.anew ? [`${one.open.again ? `The new one was not saved: ${one.open.again} ` : ''}${one.open.text} ${one.open.fix ?? ''}`, 'It is missing, make it anew', anew] : ['Look there, or try the same again. What is there already is not made twice.', 'Try again', again];
@@ -78,6 +80,6 @@ export async function became(work: Promise<Became>, thread: string, title: strin
   if (refused) toast('It was not saved in Deft.', { ...(mail.current === thread ? {} : { fix: stands }), action: { label: 'Open it again', run: again } });
   // Above the open mail it is said already, and it comes into view there.
   if ((it.is === 'open' || refused) && mail.current === thread) setTimeout(() => [...document.querySelectorAll('.unsure')].at(-1)?.scrollIntoView({ block: 'center' }), 50);
-  else if (it.is === 'open') toast(`Nobody knows whether “${title}” was saved in Deft.`, { fix: stands });
+  else if (it.is === 'open') { const row = mail.unsureFor(thread).at(-1); toast(`Nobody knows whether “${row ? about(thread, row) : title}” was saved in Deft.`, { fix: stands }); }
   return it;
 }

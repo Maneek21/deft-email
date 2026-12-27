@@ -213,10 +213,10 @@ function refused(m: Mail, one: Waiting, trouble: Trouble, tried = false) {
   // What was typed for Deft stays above its mail, until the person has seen to it. Where it was made anew, nobody knows of the first one still: the line says both, and it is never only a refusal.
   if (!card) m.finish_(one);
   // It is there all the same, by the stream.
-  else if (lose(m, one, card.kept.instead ? { text: 'Email can not ask Deft for the first one any more.', fix: 'Look there. If it is missing, make it anew.', anew: true, again: [text, fix].filter(Boolean).join(' ') } : { text, fix, no: true })) { m.changed(); return; }
+  else if (lose(m, one, card.kept.instead && !isThere(m, one, card.kept.instead) ? { text: 'Email can not ask Deft for the first one any more.', fix: 'Look there. If it is missing, make it anew.', anew: true, again: [text, fix].filter(Boolean).join(' ') } : { text, fix, no: true })) { m.changed(); return; }
   // It may have been done all the same. Then its undo still goes to the server.
   if (what.is === 'act' && !(tried && trouble.passing)) { m.waiting.filter((one) => one.what.is === 'undo' && one.what.id === what.id).forEach((one) => m.finish_(one)); m.befores.delete(what.id); }
-  if (what.is === 'send') { if (trouble.people !== null) m.counted.set(what.draft, trouble.people); m.drafts.known(what.draft); }
+  if (what.is === 'send') { const key = what.goAt && m.drafts.all.get(m.drafts.all.now(what.draft))?.key; if (key) m.hours.set(key, what.goAt!); if (trouble.people !== null) m.counted.set(what.draft, trouble.people); m.drafts.known(what.draft); }
   noteBack(m, one);
   m.lay(); m.changed();
   // The action was never done there, so there is nothing to take back.
@@ -232,12 +232,13 @@ function needsOf(m: Mail, one: Waiting, { code }: Trouble) {
   return need && ask && what.is === 'ask' && what.thread ? { for: need, ask, thread: what.thread } as const : null;
 }
 
+/** The stream has told of it before, or it stands beside the thread: then it is there. */
+const isThere = (m: Mail, { what }: Waiting, key: string) => [...m.came.map((x) => x.link), ...m.beside_(what.is === 'ask' ? what.thread ?? '' : '')].find((link) => link?.key === key);
 /** Nobody can say whether it was made, or Deft has refused it (`no`). It is kept with these words, and goes out no more by itself. True: it is there, and nothing is open. */
 export function lose(m: Mail, one: Waiting, how: NonNullable<Waiting['open']>): boolean {
   const { taken: _, ...rest } = one, open: Waiting = { ...rest, open: how }, { key } = makes(one)!.in;
   m.waiting = m.waiting.filter((x) => x.n !== one.n);
-  // The stream has told of it before: then it is there.
-  const there = [...m.came.map((x) => x.link), ...m.beside_(one.what.is === 'ask' ? one.what.thread ?? '' : '')].find((link) => link?.key === key);
+  const there = isThere(m, one, key);
   if (there) { void m.copy?.dropWaiting(one.n); m.tell_(one.n, there); return true; }
   // Two pages can come to this for the same press.
   m.unsure = [...m.unsure.filter((x) => makes(x)!.in.key !== key), open];

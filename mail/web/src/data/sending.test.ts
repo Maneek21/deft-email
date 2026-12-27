@@ -527,3 +527,18 @@ test('a send that waited since the last visit goes out only after the first list
   void three.mail.enter();
   await until(() => out(three).length === 1);
 });
+
+test('the hour that was chosen is there again when the sending is refused on a page that was loaded anew since', async () => {
+  const { one, id } = await written(), hour = it.clock + 90_000;
+  await it.offline();
+  void one.mail.send(id, { goAt: hour });
+  await settle();
+  it.kill(one);
+  const two = it.page();
+  void two.mail.enter();
+  await until(() => two.mail.phase === 'in' && two.mail.waiting.length === 1);
+  it.server.refuseNext = { text: 'Not sent. The signature of this mailbox was changed.', fix: 'Look at it, then send it.', of: 'send' };
+  await it.offline(false);
+  await until(() => two.said.length);
+  expect([two.mail.hours.get(two.mail.drafts.all.get(id)!.key), two.mail.waiting.length]).toEqual([hour, 0]);
+});
