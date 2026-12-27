@@ -39,7 +39,7 @@ test('the program alone goes: what was changed until it had ended counts, and th
   // The clock was put back between two updates: the last one's copy is not the last by its name.
   for (const copy of ['version-2', 'version-9']) { mkdirSync(join(places.before, copy, 'team.example'), { recursive: true }); writeFileSync(join(places.before, copy, 'team.example', 'workspace.db'), ''); }
   await take(true, 'yes', () => { void saveSettings(places, { ...readSettings(places), backups: '/a disk', before: { version: 'w', for: 'x', copy: 'version-2' } }).then(free); });
-  expect(said).toContain(`As it was right before the last update:\n  ${join(places.before, 'version-2', 'team.example', 'workspace.db')}\n`);
+  expect(said).toContain(`Your data as it was right before the last update:\n    ${join(places.before, 'version-2', 'team.example', 'workspace.db')}\n`);
   expect(said).not.toContain('version-9');
   expect(readSettings(places)).toMatchObject({ deft: 'https://team.example', backups: '/a disk', version: null, replaced: [] });
   expect(['data', 'backups', 'before', 'master.key', 'versions', 'cache', 'new', 'trying', 'log.txt', 'running.json'].map((name) => existsSync(join(places.home, name)))).toEqual([true, true, true, true, false, false, false, false, false, false]);
