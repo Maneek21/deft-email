@@ -21,6 +21,7 @@ import { AwayWindow } from '../rules/Away.tsx';
 import { mayRule } from '../rules/do.ts';
 import '../rules/early.ts';
 import { RuleWindow } from '../rules/Window.tsx';
+import { nameOfWindow } from '../setup/unsaved.ts';
 import { FAR } from '../setup/words.ts';
 import { compose, leaveList } from '../write/index.tsx';
 import { IconButton, Kbd, type MenuItem } from './bits.tsx';
@@ -223,7 +224,7 @@ function RepliesMenu({ overlay }: { overlay: Extract<Overlay, { kind: 'replies' 
 export function Overlays() {
   const all: Overlay[] = [];
   for (let one = useApp((s) => s.overlay); one; one = one.under ?? null) all.unshift(one);
-  return <>{all.map((one, i) => <Over key={i} overlay={one} />)}</>;
+  return <>{all.map((one) => <Over key={nameOfWindow(one)} overlay={one} />)}</>;
 }
 function Over({ overlay }: { overlay: Overlay }) {
   switch (overlay.kind) {
@@ -232,7 +233,7 @@ function Over({ overlay }: { overlay: Overlay }) {
     case 'later': return <Menu label={overlay.title} anchor={overlay.anchor} align="end" onClose={() => set((s) => (s.overlay === overlay ? { overlay: null } : {}))} items={timeItems(overlay.run, overlay.verb)} />;
     case 'if-nobody': return <Menu label="Remind me if nobody answers" anchor={overlay.anchor} align="end" onClose={() => set((s) => (s.overlay === overlay ? { overlay: null } : {}))} items={remindItems(overlay.run, overlay.on)} />;
     case 'replies': return <RepliesMenu overlay={overlay} />;
-    case 'save-reply': return <SaveReply html={overlay.html} lost={overlay.lost} box={overlay.box} />;
+    case 'save-reply': return <SaveReply overlay={overlay} />;
     case 'task': return <TaskCard id={overlay.id} {...(overlay.kept ? { kept: overlay.kept } : {})} />;
     case 'save': return <SaveCard id={overlay.id} {...(overlay.picked ? { picked: overlay.picked } : {})} {...(overlay.kept ? { kept: overlay.kept } : {})} />;
     case 'event': return <EventCard id={overlay.id} {...(overlay.invite ? { invite: overlay.invite } : {})} {...(overlay.kept ? { kept: overlay.kept } : {})} {...(overlay.told ? { told: overlay.told } : {})} />;
@@ -240,7 +241,7 @@ function Over({ overlay }: { overlay: Overlay }) {
     case 'details': return <Dialog title="Details" onClose={close} width={360} className="side-sheet"><Rail /></Dialog>;
     case 'menu': return <Dialog title="Places" onClose={close} width={320} className="drawer"><Places onGo={close} /></Dialog>;
     case 'boxes': return <Boxes />;
-    case 'labels': return <Labels {...(overlay.box ? { box: overlay.box } : {})} {...(overlay.chosen ? { ids: overlay.chosen } : {})} />;
+    case 'labels': return <Labels overlay={overlay} />;
     case 'leave-list': return <LeaveList overlay={overlay} />;
     case 'sign-out': return <SignOut />;
     case 'rule': return <RuleWindow overlay={overlay} />;

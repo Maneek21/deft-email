@@ -4,8 +4,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, ImagePlus, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { Mailbox, Reply } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
-import { closeOverlay, dismiss, mail, sends, toast, useMail } from '../lib/store.ts';
-import { useUnsaved } from '../setup/unsaved.ts';
+import { closeOverlay, dismiss, mail, sends, toast, useMail, type Overlay } from '../lib/store.ts';
+import { closeWindow, fields, useSaving, useUnsaved } from '../setup/unsaved.ts';
 import { IconButton, usePhone } from '../ui/bits.tsx';
 import { Dialog } from '../ui/Dialog.tsx';
 import { LinkForm, RichText, Tools, type Rich } from '../write/RichText.tsx';
@@ -35,17 +35,17 @@ function ForWhom({ value, boxes, onChange }: { value: string | null; boxes: Mail
 }
 
 /** "Save as reply": it only asks for a name. `box`: the mailbox one writes from. */
-export function SaveReply({ html, lost, box }: { html: string; lost: number; box: string }) {
-  const [name, setName] = useState(''), [who, setWho] = useState<string | null>(null), [busy, setBusy] = useState(false), [wrong, setWrong] = useState(() => tooMuch(html)), boxes = useManaged().filter((one) => one.id === box);
+export function SaveReply({ overlay }: { overlay: Extract<Overlay, { kind: 'save-reply' }> }) {
+  const { html, lost, box } = overlay, [name, setName] = useState(''), [who, setWho] = useState<string | null>(null), form = useRef<HTMLFormElement>(null), { busy, setBusy } = useSaving(form), [wrong, setWrong] = useState(() => tooMuch(html)), boxes = useManaged().filter((one) => one.id === box);
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!name.trim() || busy || tooMuch(html)) return;
     setBusy(true); setWrong('');
-    try { const made = await make({ name: name.trim(), html, mailbox: who }); closeOverlay(); toast(`Saved as “${made.name}”.`, { undo: back(() => drop(made)) }); } catch (error) { setWrong(why(error)); } finally { setBusy(false); }
+    try { const made = await make({ name: name.trim(), html, mailbox: who }); closeWindow(overlay); toast(`Saved as “${made.name}”.`, { undo: back(() => drop(made)) }); } catch (error) { setWrong(why(error)); } finally { setBusy(false); }
   };
-  return <Dialog title="Save as reply" onClose={closeOverlay} width={440} first="input"><form className="card-form" onSubmit={(event) => void save(event)}>
-    <label>Name<input className="input" value={name} maxLength={100} autoComplete="off" onChange={(event) => { setName(event.target.value); setWrong(tooMuch(html)); }} /></label>
-    <ForWhom value={who} boxes={boxes} onChange={setWho} />
+  return <Dialog title="Save as reply" onClose={closeOverlay} width={440} first="input"><form ref={form} className="card-form" onSubmit={(event) => void save(event)}>
+    <div {...fields(busy)}><label>Name<input className="input" value={name} maxLength={100} autoComplete="off" onChange={(event) => { setName(event.target.value); setWrong(tooMuch(html)); }} /></label>
+    <ForWhom value={who} boxes={boxes} onChange={setWho} /></div>
     <p className="quiet small-text reply-glance">{glance({ html } as Reply)}</p>
     {lost > 0 && <p className="quiet small-text">{lost === 1 ? 'A picture stays out: it is' : `${lost} pictures stay out: they are`} not in this mail itself.</p>}
     {wrong && <p className="wrong" role="alert">{wrong}</p>}
