@@ -123,7 +123,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   }, [keep]);
   // An answer was asked for, and no new message (that one says where its letters go, `to`). What it would have been needs the mail, and there is another one already.
   useEffect(() => { if (early && early.to === undefined && mode === 'new') toast('The mail is not here yet, so this is a message of its own.'); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useLayoutEffect(() => { if (!early?.to || !to.length) return; const at = half ? to.findLastIndex((x) => x.email === half.trim()) : -1; mail.drafts.write(id, { to: newOnes(to.filter((_, i) => i !== at).flatMap((x) => (x.name || isAddress(x.email) ? [x] : readList(x.email))), []) }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { if (!early?.to || !to.length) return; const at = half ? to.findLastIndex((x) => x.email === half.trim()) : -1, now = newOnes(to.filter((_, i) => i !== at).flatMap((x) => (x.name || isAddress(x.email) ? [x] : readList(x.email))), []); if (JSON.stringify(now) !== JSON.stringify(to)) mail.drafts.write(id, { to: now }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // Mostly it comes at once, and then nothing has to be said.
   useEffect(() => { const clock = setTimeout(() => setLate(true), 700); return () => clearTimeout(clock); }, []);
   // With the text comes the rest. Whoever was added by hand stays.
