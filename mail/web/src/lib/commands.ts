@@ -123,19 +123,18 @@ const press = 'button, a, input, select, summary, label, [role="option"]', walk 
 /** What a key does is decided by what is on the screen. Escape, "?" and Ctrl K work everywhere, the rest only on the mail itself. */
 export function onKey(event: KeyboardEvent) {
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || mail.phase !== 'in' || SHIFTS.has(event.key)) return;
-  const s = get(), target = event.target as HTMLElement, key = named(event), typing = isTyping(target), begun = first, at = (what: string) => Boolean(target.closest?.(what));
+  const s = get(), target = event.target as HTMLElement, key = named(event), typing = isTyping(target), begun = first, { soon } = begins, at = (what: string) => Boolean(target.closest?.(what));
   first = null;
   const take = (one: Command | undefined) => { if (!one) return; event.preventDefault(); if (!one.ready || one.ready()) one.run(); };
   // In the text of a mail the editor decides: marked words become a link, and otherwise it opens the same list.
   if (key === 'mod+k') { if (at('[data-editor]')) return; event.preventDefault(); if (s.overlay?.kind === 'palette') closeTop(); else openOver('palette'); return; }
-  if (key === 'Escape') { event.preventDefault(); if (begins.soon && !s.overlay && !windowOpen()) return begins.soon.end(); return back(); }
+  if (key === 'Escape') { event.preventDefault(); return soon ? soon.end() : back(); }
   if (typing || (!bySecondHand(event) && (event.altKey || (isMac ? event.ctrlKey : event.metaKey)))) return;
   // An answer that has not begun yet: what is typed goes into it.
-  const { soon } = begins;
-  if (soon && !s.overlay && !windowOpen() && !key.startsWith('mod+')) {
-    const { typed } = soon, now = event.key === 'Backspace' ? typed.slice(0, -1) : event.key === 'Enter' ? `${typed}\n` : event.key.length === 1 ? typed + event.key : null;
-    if (now !== null) { event.preventDefault(); soon.typed = now; }
-    return;
+  if (soon) {
+    const { key: sign } = event, { typed } = soon;
+    if (sign === 'Backspace') soon.typed = typed.slice(0, -1); else if (sign === 'Enter') soon.typed += '\n'; else if (sign.length < 2 && !key.startsWith('mod+')) soon.typed += sign; else return;
+    return event.preventDefault();
   }
   if (key === '?') return take(KEYS.get(key));
   if (!free(s)) return;
