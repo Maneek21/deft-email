@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Mail } from 'lucide-react';
 import { backTo } from '../../../shared/back.ts';
 import type { Invite } from '../../../shared/types.ts';
-import { makes, type Making } from '../data/waiting.ts';
+import { keysOf, makes, type Making } from '../data/waiting.ts';
 import { closeOverlay, mail, noLine, set, useMail } from '../lib/store.ts';
 import { nameOf } from '../lib/text.ts';
 import { bare, guessEvent, guessTask, lastFrom, quoteOf } from './guess.ts';
@@ -34,7 +34,7 @@ function NoDeft() {
 const give = (ask: Making, id: string, title: string, done: string, open: string, card: Card) => {
   close();
   // This press takes the place of what stood there of it, and of the one that it is made anew for. When it is refused, one line speaks of both (`refused` in data/out.ts).
-  for (const one of mail.unsureFor(id)) if ([card.kept.key, card.kept.instead].includes(makes(one)?.in.key)) mail.settled(one);
+  for (const one of mail.unsureFor(id)) if (keysOf(one).some((key) => key === card.kept.key || key === card.kept.instead)) mail.settled(one);
   void became(mail.make(ask, id, card), id, title, done, open, () => openFromFoot({ ...card, id }));
 };
 

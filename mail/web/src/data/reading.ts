@@ -2,12 +2,12 @@
  * What is read from the server for the threads: the open one, what stands beside it, the pictures of a draft, and the texts that are kept on this device.
  * It belongs to `Mail` and works on its fields; it is a file of its own because the first picture does not need it.
  */
-import type { Message } from '../../../shared/types.ts';
+import type { DeftLink, Message } from '../../../shared/types.ts';
 import { begunIn, moveNote } from '../deft/notes.ts';
 import { Trouble } from './client.ts';
 import { KEEP_IN_MEMORY, type Mail } from './mail.ts';
 import { missing as textsFor } from './tidy.ts';
-import { makes, type Waiting } from './waiting.ts';
+import { keysOf, type Waiting } from './waiting.ts';
 
 const TEXTS = 25;
 /** So often the copy is put in order. */
@@ -81,6 +81,14 @@ export async function fill(m: Mail) {
   } catch { /* the next event starts it again */ } finally { m.filling = false; }
 }
 
+/** These are in Deft. What nobody knew about one of them is settled. Where another one was made anew for it and was refused, only that is left to say. */
+export function found(m: Mail, links: DeftLink[]) {
+  for (const one of m.unsure) {
+    const [key, instead] = keysOf(one).map((key) => links.some((link) => link.key === key));
+    if (key) m.settled(one);
+    else if (instead && one.open?.again) { const now: Waiting = { ...one, open: { text: one.open.again, fix: null, no: true } }; m.unsure = m.unsure.map((x) => (x === one ? now : x)); m.keepWaiting(now); m.changed(); }
+  }
+}
 export async function beside(m: Mail, id: string) {
   const { life, beat } = m, turn = (m.asks.get(id) ?? 0) + 1;
   m.asks.set(id, turn); m.unasked.delete(id);
@@ -92,7 +100,7 @@ export async function beside(m: Mail, id: string) {
   await Promise.all([
     quiet(m.call('panel', { at: { id } }).then((one) => { m.unknown.delete(id); return one; }, (error: unknown) => { if (life === m.life && error instanceof Trouble && !error.silent && !m.unknown.has(id)) { m.unknown.add(id); m.changed(); } throw error; }), (one) => m.panels.set(id, one)),
     quiet(m.call('notes', { at: { id } }), ({ notes }) => m.notes.set(id, notes)),
-    quiet(m.call('links', { at: { id } }), ({ links }) => { m.links.set(id, links); for (const one of m.unsure) if (links.some((link) => link.key === makes(one)!.in.key)) m.settled(one); }),
+    quiet(m.call('links', { at: { id } }), ({ links }) => { m.links.set(id, links); found(m, links); }),
   ]);
 }
 
