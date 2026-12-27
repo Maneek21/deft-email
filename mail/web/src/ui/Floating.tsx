@@ -28,10 +28,10 @@ export function useFocusInside(ref: RefObject<HTMLElement | null>, onClose: () =
 }
 
 /** A list of things to do, beside what opened it. On a phone it comes from below. */
-export function Menu({ items: given, onClose, anchor, label, align = 'start' }: { items: MenuItem[] | 'person'; onClose: () => void; anchor?: DOMRect | null; label: string; align?: 'start' | 'end' }) {
+export function Menu({ items: given, onClose, anchor, label, align = 'start', first }: { items: MenuItem[] | 'person'; onClose: () => void; anchor?: DOMRect | null; label: string; align?: 'start' | 'end'; /** What has the keyboard first. */ first?: string }) {
   const dark = useApp((s) => s.dark), items = given === 'person' ? personItems(dark) : given, box = useRef<HTMLDivElement>(null), phone = usePhone(), form = items.some((one) => 'custom' in one), marked = items.some((one) => 'label' in one && (one.mark || one.icon)), over = Boolean(document.querySelector('.dialog'));
   const [place, setPlace] = useState<CSSProperties>({ opacity: 0 });
-  useFocusInside(box, onClose);
+  useFocusInside(box, onClose, first);
   useLayoutEffect(() => {
     if (phone) return setPlace({});
     const { width, height } = box.current!.getBoundingClientRect(), gap = 6;
@@ -41,9 +41,11 @@ export function Menu({ items: given, onClose, anchor, label, align = 'start' }: 
     setPlace({ left, top: below ? anchor.bottom + gap : Math.max(8, anchor.top - gap - height) });
   }, [anchor, align, phone]);
   const move = (event: React.KeyboardEvent) => {
+    // A letter on one of the choices belongs in the field over them, where there is one.
+    if (/^[\p{L}\p{N}]$/u.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey && (event.target as HTMLElement).matches('.menu-item')) return box.current!.querySelector<HTMLElement>('.time-field')?.focus();
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) || (event.target as HTMLElement).matches('input')) return;
     event.preventDefault();
-    const all = [...box.current!.querySelectorAll<HTMLElement>('.menu-item')], here = all.indexOf(document.activeElement as HTMLElement);
+    const all = [...box.current!.querySelectorAll<HTMLElement>('.time-field, .menu-item')], here = all.indexOf(document.activeElement as HTMLElement);
     all[event.key === 'Home' ? 0 : event.key === 'End' ? all.length - 1 : (here + (event.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length]?.focus();
   };
   return createPortal(
@@ -52,7 +54,7 @@ export function Menu({ items: given, onClose, anchor, label, align = 'start' }: 
       <div ref={box} role={form ? 'dialog' : 'menu'} aria-modal={form || undefined} aria-label={label} className="menu" style={place} onKeyDown={move}>
         {phone && <p className="menu-title" aria-hidden="true">{label}</p>}
         {items.map((item, i) => 'heading' in item ? <p key={i} role={form ? undefined : 'presentation'} className="menu-heading">{item.heading}</p>
-          : 'custom' in item ? <div key={i} className="menu-custom">{item.custom}</div>
+          : 'custom' in item ? <div key={i} className={item.bare ? 'menu-bare' : 'menu-custom'}>{item.custom}</div>
             : <button key={i} type="button" role={form ? undefined : item.many ? 'menuitemcheckbox' : 'menuitem'} aria-checked={item.many && !form ? Boolean(item.on) : undefined} className={`menu-item${item.danger ? ' danger' : ''}`} data-on={item.on || undefined} onClick={() => { if (!item.many) onClose(); item.run(); }}>
               {item.mark}{item.icon && <item.icon size={16} strokeWidth={1.5} aria-hidden="true" />}{marked && !item.mark && !item.icon && <span className="menu-blank" />}<span className="grow">{item.label}{item.on && !item.many && <span className="sr-only">, chosen</span>}</span>
               {item.note && <span className="menu-note">{item.note}</span>}{item.keys && !phone && <Kbd keys={item.keys} />}

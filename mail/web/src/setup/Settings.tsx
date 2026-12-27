@@ -44,7 +44,7 @@ export function Settings({ at }: { at: string | null }) {
         <button type="button" className="btn secondary" onClick={() => set({ setup: 'connect' })}><Plus size={14} aria-hidden="true" />Connect a mailbox</button></section>
       <section aria-labelledby="set-ways"><h2 id="set-ways" tabIndex={-1}>Preferences</h2>
         <Choice legend="Time to undo a send" value={settings.undoSeconds} options={[...new Set([5, 10, 20, 30, settings.undoSeconds])].sort((a, b) => a - b).map((n): [number, string] => [n, `${n} s`])} onChange={(undoSeconds) => put({ undoSeconds })} />
-        <Choice legend="Archive a thread when I answer it" note="The button under an answer says “Send and archive” then." value={settings.archive ? 'on' : 'off'} options={[['off', 'Off'], ['on', 'On']]} onChange={(is) => put({ archive: is === 'on' })} />
+        <Choice legend="Archive a thread when I answer it" note="The button then says “Send and archive”." value={settings.archive ? 'on' : 'off'} options={[['off', 'Off'], ['on', 'On']]} onChange={(is) => put({ archive: is === 'on' })} />
         <Choice legend="Pictures from outside" note="They tell the sender that you opened the mail." value={settings.pictures} options={[['ask', 'Ask me'], ['show', 'Always show']]} onChange={(pictures) => put({ pictures })} />
         <Choice legend="Colours" {...(framed ? { note: 'Inside of Deft Email has the colours of Deft.' } : {})} value={settings.theme} options={[['system', 'Same as the device'], ['light', 'Light'], ['dark', 'Dark']]} onChange={(theme) => put({ theme })} />
         <Notifications value={settings.notify} onChange={(notify) => put({ notify })} /></section>

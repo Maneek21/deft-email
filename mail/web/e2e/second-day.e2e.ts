@@ -192,3 +192,87 @@ test('mute stands in Ctrl K and in the list of keys', async ({ page }) => {
   await page.keyboard.press('Escape'); await page.keyboard.press('?');
   await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' }).getByRole('listitem').filter({ hasText: 'Mute, or not any more' })).toContainText('M');
 });
+
+// ── Type a time ─────────────────────────────────────────────────
+const HINT = 'Type a time, such as fri 9', field = (page: Page) => page.getByRole('textbox', { name: HINT });
+/** The lines that can be taken, from the first one on. */
+const lines = async (page: Page) => (await page.locator('.menu .menu-item').allTextContents()).map((one) => one.replace(/Enter$/, ''));
+/** On a phone the thumb finds the ready times first. */
+const intoField = async (page: Page) => { if (isPhone(page)) { await expect(page.locator('.menu .menu-item').first()).toBeFocused(); await field(page).click(); } await expect(field(page)).toBeFocused(); };
+const acts = async (page: Page, what: string) => (await heard(page)).filter((one) => one.body?.do === what).map((one) => one.body!);
+test('snooze: a typed time says what it means, and Enter takes it', async ({ page }) => {
+  await open(page); await openRow(page, 'ravi');
+  if (isPhone(page)) await button(page, 'Snooze').click(); else await page.keyboard.press('b');
+  await intoField(page);
+  expect(await lines(page)).toEqual(['Later today3:00 PM', 'Tomorrow morning8:00 AM', 'Monday morningDec 14, 8:00 AM']);
+  const high = (await page.locator('.menu').boundingBox())!;
+  await page.keyboard.type('mor');
+  await expect.poll(() => lines(page)).toEqual(['Tomorrow morning8:00 AM', 'Monday morningDec 14, 8:00 AM']);
+  await field(page).fill('fri 9');
+  await expect.poll(() => lines(page)).toEqual(['Friday, December 11, 9:00 AM']);
+  // Nothing jumps while one types.
+  expect(await page.locator('.menu').boundingBox()).toEqual(high);
+  await page.keyboard.press('Enter');
+  await expect(toasts(page)).toContainText('Snoozed until Fri, Dec 11, 9:00 AM.');
+  await expect(row(page, 'ravi')).toHaveCount(0);
+  await settled(page);
+  expect((await acts(page, 'snooze')).map((one) => one.until)).toEqual([Date.parse('2026-12-11T09:00:00+01:00')]);
+});
+test('what is not understood, or is over, says so and takes nothing', async ({ page }) => {
+  await open(page); await openRow(page, 'ravi');
+  if (isPhone(page)) await button(page, 'Snooze').click(); else await page.keyboard.press('b');
+  await intoField(page);
+  await page.keyboard.type('soon');
+  await expect(page.getByRole('dialog', { name: 'Snooze until' }).getByText('Not understood. Try fri 9, 14:30 or jan 24.')).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(field(page)).toBeFocused();
+  await field(page).fill('2025-01-01');
+  await expect(page.getByText('That time is over.')).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(field(page)).toBeVisible();
+  // The calendar of the browser is still there.
+  await expect(page.getByLabel('Another time')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(field(page)).toHaveCount(0);
+  await settled(page);
+  expect(await acts(page, 'snooze')).toEqual([]);
+});
+test('the arrows go on from the first line, a letter goes back into the field, and Enter without a word takes the first ready time', async ({ page }) => {
+  await open(page); await openRow(page, 'ravi');
+  if (isPhone(page)) await button(page, 'Snooze').click(); else await page.keyboard.press('b');
+  await intoField(page);
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('button', { name: /^Tomorrow morning/ })).toBeFocused();
+  await page.keyboard.press('ArrowUp'); await page.keyboard.press('ArrowUp');
+  await expect(field(page)).toBeFocused();
+  await page.keyboard.press('ArrowDown'); await page.keyboard.type('t');
+  await expect(field(page)).toBeFocused();
+  await expect(field(page)).toHaveValue('t');
+  await field(page).fill('');
+  await page.keyboard.press('Enter');
+  await expect(toasts(page)).toContainText('Snoozed until today, 3:00 PM.');
+});
+test('send later and the reminder take a typed time in the same way', async ({ page }) => {
+  await open(page); await reply(page);
+  await page.keyboard.type('Thursday at 10 works.');
+  await button(page, 'Remind me if nobody answers').click();
+  await intoField(page); await page.keyboard.type('in 2 weeks'); await page.keyboard.press('Enter');
+  await expect(page.locator('.remind-line')).toContainText('Reminds you Tue, Dec 22, 8:00 AM, if nobody answers.');
+  await page.getByRole('button', { name: /^Send later/ }).click();
+  await intoField(page); await page.keyboard.type('tom 8:30');
+  await expect.poll(async () => (await lines(page))[0]).toBe('Wednesday, December 9, 8:30 AM');
+  await page.keyboard.press('Enter');
+  await expect(toasts(page)).toContainText('Goes out tomorrow, 8:30 AM.');
+  await expect.poll(() => sending(page)).toMatchObject({ at: Date.parse('2026-12-09T08:30:00+01:00') });
+});
+test('3/4 is read as the browser writes a date', async ({ browser, baseURL, page }) => {
+  test.skip(isReal(page), 'It is the page that reads it.');
+  const seen: string[] = [];
+  for (const locale of ['en-US', 'de-DE']) {
+    const context = await browser.newContext({ baseURL: baseURL!, locale, timezoneId: 'Europe/Berlin' }), one = await context.newPage();
+    await open(one); await openRow(one, 'ravi'); await command(one, 'snooze'); await one.keyboard.press('Enter');
+    await field(one).fill('3/4'); seen.push((await lines(one))[0]!);
+    await context.close();
+  }
+  expect(seen).toEqual(['Thursday, Mar 4, 2027, 8:00 AM', 'Saturday, Apr 3, 2027, 8:00 AM']);
+});

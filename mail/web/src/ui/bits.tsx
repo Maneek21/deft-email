@@ -32,7 +32,7 @@ export function IconButton({ icon: Icon, label, keys, tip = label, size = 16, cl
 }
 export const Kbd = ({ keys }: { keys: string[] }) => <span className="keys">{keys.map((key, i) => <kbd key={i}>{key}</kbd>)}</span>;
 
-export type MenuItem = { label: string; note?: string; icon?: LucideIcon; keys?: string[]; run: () => void; danger?: boolean; on?: boolean; /** Can be on together with others: the menu stays open. */ many?: boolean; mark?: ReactNode } | { heading: string } | { custom: ReactNode };
+export type MenuItem = { label: string; note?: string; icon?: LucideIcon; keys?: string[]; run: () => void; danger?: boolean; on?: boolean; /** Can be on together with others: the menu stays open. */ many?: boolean; mark?: ReactNode } | { heading: string } | { custom: ReactNode; /** Without a line above it. */ bare?: true };
 const Menu = part(() => import('./Floating.tsx'), (it) => it.Menu, { say: (it, { onClose }) => <BrokenWindow {...it} onClose={onClose} /> });
 export const bringMenus = Menu.ahead;
 /** A button that opens a Menu. `person`: the one behind one's own picture (person.ts). */
