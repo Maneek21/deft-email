@@ -82,3 +82,13 @@ test('a new message: from the people Tab goes to the subject and then to the tex
   await page.keyboard.press('Control+Shift+C');
   await expect(page.getByLabel('Cc', { exact: true })).toBeFocused();
 });
+test('a word such as from: that is only begun finds nothing yet, and nobody is told so', async ({ page }) => {
+  await open(page);
+  if (isPhone(page)) await button(page, 'Search').click(); else await page.keyboard.press('/');
+  await page.keyboard.type('from:');
+  await expect(page.locator('.search-help')).toBeVisible();
+  await page.waitForTimeout(150);
+  await expect(page.getByText('Nothing found')).toHaveCount(0);
+  await page.keyboard.type('hanne');
+  await expect(page.locator('.search-line')).toContainText('5 threads found');
+});

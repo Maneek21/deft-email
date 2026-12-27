@@ -629,14 +629,14 @@ export class StandIn {
     search: (_, { q, mailbox, cursor }) => {
       const terms = [...q.matchAll(/(-)?(?:([a-z_]+):)?(?:"([^"]*)(?:"|$)|([^\s"]+))/gi)].map(([, minus, key = '', quoted, word = '']) => ({ not: Boolean(minus), key, value: (quoted ?? word).toLowerCase() })).filter((one) => one.value);
       if (this.provider && this.provider.asks-- <= 0) { const { shows } = this.provider, [first] = shows; this.provider = null; for (const id of shows) this.threads.get(id)!.hidden = false; this.tell({ is: 'searched', mailbox: this.threads.get(first ?? '')?.mailbox ?? this.boxes[0]!.id }); }
-      const begins = (text: string, value: string) => new RegExp(`(?<![\\p{L}\\p{N}])${value.replace(/[^\p{L}\p{N}\s]/gu, '\\$&')}`, 'iu').test(text), who = (all: Address[]) => all.map((one) => `${one.name} ${one.email}`).join(' '), day = (value: string) => new Date(`${value}T00:00`).getTime(), back = (value: string) => this.now() - Number.parseInt(value, 10) * 86_400_000 * ({ d: 1, w: 7, m: 30, y: 365 }[value.at(-1)!] ?? 1);
+      const begins = (text: string, value: string) => new RegExp(`(?<![\\p{L}\\p{N}])${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'iu').test(text), who = (all: Address[]) => all.map((one) => `${one.name} ${one.email}`).join(' '), day = (value: string) => new Date(`${value}T00:00`).getTime(), back = (value: string) => this.now() - Number.parseInt(value, 10) * 86_400_000 * ({ d: 1, w: 7, m: 30, y: 365 }[value.at(-1)!] ?? 1);
       const fits = (held: Held, one: Mail) => terms.every(({ not, key, value }) => {
         const label = this.labels.find((x) => x.name.toLowerCase() === value), is = key === 'from' ? begins(who([one.from]), value) || (value === 'me' && one.mine) : key === 'to' ? begins(who([...one.to, ...one.cc]), value) : key === 'subject' ? begins(held.subject, value) : key === 'has' ? one.files.length > 0
           : key === 'is' ? (value === 'starred' ? held.starred : one.unread === (value === 'unread')) : key === 'in' || key === 'label' ? value === 'anywhere' || one.place === value || Boolean(label && held.labels.includes(label.id)) : key === 'before' ? one.at < day(value) : key === 'after' ? one.at >= day(value) : key === 'newer_than' ? one.at >= back(value) : key === 'older_than' ? one.at < back(value)
             : begins(`${held.subject} ${who([one.from, ...one.to])} ${one.text} ${one.files.map((x) => x.name).join(' ')}`, value);
         return is !== not;
       }) && ((one.place !== 'spam' && one.place !== 'bin') || terms.some((x) => x.key === 'in'));
-      const plain = terms.filter((one) => !one.key && !one.not).map((one) => one.value.replace(/[^\p{L}\p{N}\s]/gu, '\\$&')), marks = plain.length ? new RegExp(`(?<![\\p{L}\\p{N}])(${plain.join('|')})`, 'giu') : null;
+      const plain = terms.filter((one) => !one.key && !one.not).map((one) => one.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), marks = plain.length ? new RegExp(`(?<![\\p{L}\\p{N}])(${plain.join('|')})`, 'giu') : null;
       const hits = terms.length ? [...this.threads.values()].filter((one) => !one.hidden && (!mailbox || one.mailbox === mailbox)).flatMap((held) => {
         const message = held.messages.findLast((one) => fits(held, one));
         if (!message) return [];

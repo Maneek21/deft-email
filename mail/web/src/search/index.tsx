@@ -20,8 +20,10 @@ function People({ text }: { text: string }) {
   return word && people.length ? <div className="search-people" role="group" aria-label="People">{people.map((one) => <button key={one.email} type="button" className="pill" title={one.email} onClick={() => put(swapLast(text, one))}><span className="ellipsis">From {nameOf(one)}</span></button>)}</div> : null;
 }
 
-export function Results({ text }: { text: string }) {
-  const box = useApp((s) => s.box), name = useMail((m) => (box ? m.mailbox(box)?.name : null)), rev = useMail((m) => m.book.rev), { found, busy, next, again } = useSearch(text, box), typed = found?.text ?? '';
+/** Nothing stands behind "from:" yet, so nothing is asked, and nobody hears that nothing was found. */
+const isBegun = (text: string) => /^-?[a-z_]+:$/i.test(text.trim());
+export function Results({ text: typed_ }: { text: string }) {
+  const text = isBegun(typed_) ? '' : typed_, box = useApp((s) => s.box), name = useMail((m) => (box ? m.mailbox(box)?.name : null)), rev = useMail((m) => m.book.rev), { found, busy, next, again } = useSearch(text, box), typed = found?.text ?? '';
   const marks = useMemo(() => marksOf(typed), [typed]);
   // The rows are the ones of the mail itself, so what is done to them shows here too.
   const items = useMemo<Item[]>(() => {
