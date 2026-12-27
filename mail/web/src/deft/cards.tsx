@@ -62,12 +62,13 @@ export function TaskCard({ id, kept }: { id: string; kept?: TaskDraft }) {
   const people = places?.people.some((one) => one.id === me?.id) || !me ? places?.people ?? [] : [me, ...places?.people ?? []];
   // What is shown is what is sent. Somebody who is not in the list can not be chosen, and is not sent without a word either.
   const who = people.find((one) => one.id === it.who) ?? people.find((one) => one.id === me?.id);
-  const quote = (on: boolean) => change({ quote: on, text: on && mine ? quoteOf(mine, DATE.format(mine.at)) : '' });
+  // What was edited waits for the tick to come back. Without any words the mail's own stand there.
+  const quote = (on: boolean) => change({ quote: on, ...(on && mine && !it.text.trim() ? { text: quoteOf(mine, DATE.format(mine.at)) } : {}) });
   const ready = it.title.trim() !== '' && project !== undefined;
   const save = () => {
     if (!ready) return;
     const [y, m, d] = it.due.split('-').map(Number), title = it.title.trim();
-    give({ name: 'makeTask', at: { id }, in: { key: it.key, title, text: `${it.text.trim()}\n\n${link}`.trim(), project: project.id, who: who?.id ?? null, due: it.due ? Date.UTC(y!, m! - 1, d!, 12) : null } }, id, title, 'The task is in Deft.', 'Open task', { kind: 'task', kept: { ...it, project: project.id, found: choice.found } });
+    give({ name: 'makeTask', at: { id }, in: { key: it.key, title, text: `${it.quote ? it.text.trim() : ''}\n\n${link}`.trim(), project: project.id, who: who?.id ?? null, due: it.due ? Date.UTC(y!, m! - 1, d!, 12) : null } }, id, title, 'The task is in Deft.', 'Open task', { kind: 'task', kept: { ...it, project: project.id, found: choice.found } });
   };
   // The one that is chosen stays in the list, also when it does not fit what is typed.
   const options = project && !choice.fits.some((one) => one.id === project.id) ? [project, ...choice.fits] : choice.fits;
