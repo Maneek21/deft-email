@@ -28,7 +28,8 @@ test('the guide names this version at each place where somebody gets one', () =>
   for (const [, line] of guide.matchAll(/^ *(git clone .*)$/gm)) expect(line).toContain(` --branch mail-v${NOW} `);
   expect(part('## Email inside Deft'), 'inside Deft').toContain(`   git clone -c advice.detachedHead=false --branch mail-v${NOW} https`);
   // Where the version can not be had, nothing else is built in its place.
-  expect(part('## Update'), 'the update').toContain(`git checkout mail-v${NOW} &&\n   docker compose up`);
+  // The fetch names it too: a version that was taken back can still lie on a server, and is not to be had from there.
+  expect(part('## Update'), 'the update').toContain(`git fetch origin tag mail-v${NOW} &&\n   git checkout mail-v${NOW} &&\n   docker compose up`);
 });
 test('the lines that keep a backup before an update wait for a new one, and say so when none comes', () => {
   const lines = /exec -e NOW=\$NOW email sh -c '([^\n]*)'\n/.exec(guide)![1]!, folder = mkdtempSync(join(tmpdir(), 'email-guide-')), name = (at: number) => `email-${new Date(at).toISOString().replace(/[:.]/g, '-')}.backup`;
@@ -37,7 +38,7 @@ test('the lines that keep a backup before an update wait for a new one, and say 
   try {
     mkdirSync(join(folder, 'files')); writeFileSync(join(folder, 'files', 'a'), 'A file'); writeFileSync(join(folder, old), 'old');
     // Put there by hand under a name of its own. It says nothing about when it was made.
-    writeFileSync(join(folder, 'email-saved.backup'), 'by hand'); writeFileSync(join(folder, 'email-20260101T120000Z.backup'), 'by hand');
+    writeFileSync(join(folder, 'email-saved.backup'), 'by hand'); writeFileSync(join(folder, 'email-20260101T120000Z.backup'), 'by hand'); writeFileSync(join(folder, 'email-keep-01-01T12-00-00-000Z.backup'), 'by hand');
     expect([run(), readdirSync(folder).filter((one) => one.startsWith('before-'))]).toEqual(['No new backup was put aside. Do not update yet.', []]);
     const said = run(`echo new > ${fresh}`);
     expect(said.endsWith(`/${fresh}`)).toBe(true);
