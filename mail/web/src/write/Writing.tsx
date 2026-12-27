@@ -31,6 +31,7 @@ import { Named, People } from './People.tsx';
 import { Quoted } from './Quoted.tsx';
 import { LinkForm, RichText, Tools, type Rich, type Tool } from './RichText.tsx';
 import { Choose, OnItsWay, Waits } from './Underway.tsx';
+import './stay.ts';
 import './write.css';
 
 const TITLES = { reply: 'Reply', all: 'Reply all', forward: 'Forward', new: 'New message' };
