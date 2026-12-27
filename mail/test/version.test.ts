@@ -1,5 +1,7 @@
 /** The number of this version stands in package.json, and the program takes it from there. The guide has to name the same one, or people install another version than the one they read about. */
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { isNumber, numberOf } from '../scripts/own/versions.ts';
@@ -22,14 +24,30 @@ test('the guide names this version at each place where somebody gets one', () =>
   const first = (text: string) => text.split('\n## Start it for the first time\n')[1]!.split('\n## ')[0]!;
   expect(first(own!), 'the download').toContain(`[Download Email, version ${NOW}](https://github.com/Maneek21/deft-email/archive/refs/tags/mail-v${NOW}.zip)`);
   expect(first(team!), 'the team').toMatch(new RegExp(`git clone .*--branch mail-v${NOW.replaceAll('.', '\\.')} https://github.com/Maneek21/deft-email\n`));
-  expect(part('## Email inside Deft'), 'inside Deft').toContain(`git checkout mail-v${NOW}\``);
-  expect(part('## Update'), 'the update').toContain(`git checkout mail-v${NOW}\n`);
+  // In the lines themselves: who copies them all does not read on first.
+  for (const [, line] of guide.matchAll(/^ *(git clone .*)$/gm)) expect(line).toContain(` --branch mail-v${NOW} `);
+  expect(part('## Email inside Deft'), 'inside Deft').toContain(`   git clone -c advice.detachedHead=false --branch mail-v${NOW} https`);
+  // Where the version can not be had, nothing else is built in its place.
+  expect(part('## Update'), 'the update').toContain(`git checkout mail-v${NOW} &&\n   docker compose up`);
+});
+test('the lines that keep a backup before an update wait for a new one, and say so when none comes', () => {
+  const lines = /exec -e NOW=\$NOW email sh -c '([^\n]*)'\n/.exec(guide)![1]!, folder = mkdtempSync(join(tmpdir(), 'email-guide-')), name = (at: number) => `email-${new Date(at).toISOString().replace(/[:.]/g, '-')}.backup`;
+  // The same lines, in a folder of ours, and not so patient.
+  const run = (between = '') => execFileSync('sh', ['-c', lines.replace('cd /backups', `cd '${folder}'`).replace('seq 150', 'seq 3').replace('sleep 2', `${between || ':'}; sleep 0.1`)], { encoding: 'utf8', env: { ...process.env, NOW: `email-${new Date().toISOString().slice(0, 19).replaceAll(':', '-')}` } }).trim(), old = name(Date.now() - 60_000), fresh = name(Date.now() + 5000);
+  try {
+    mkdirSync(join(folder, 'files')); writeFileSync(join(folder, 'files', 'a'), 'A file'); writeFileSync(join(folder, old), 'old');
+    expect([run(), readdirSync(folder).filter((one) => one.startsWith('before-'))]).toEqual(['No new backup was made. Do not update yet.', []]);
+    const said = run(`echo new > ${fresh}`);
+    expect(said.endsWith(`/${fresh}`)).toBe(true);
+    expect([readFileSync(said, 'utf8'), readFileSync(join(said, '..', 'files', 'a'), 'utf8')]).toEqual(['new\n', 'A file']);
+  } finally { rmSync(folder, { recursive: true, force: true }); }
 });
 test('no other version is named anywhere, and nobody is sent to what is not finished', () => {
   // mail-v0.0.0 stands for the one the reader had before.
   const named = (text: string) => [...text.matchAll(/mail-v(\d[\w.-]*\d)|version (\d+\.\d+\.\d+)/g)].map((one) => one[1] ?? one[2]!).filter((one) => one !== '0.0.0');
   expect(named(guide).filter((one) => one !== NOW)).toEqual([]);
-  expect(named(read('..', 'README.md')).filter((one) => one !== NOW)).toEqual([]);
+  // That one speaks of the earlier app too, which has numbers of its own.
+  expect([...read('..', 'README.md').matchAll(/mail-v(\d[\w.-]*\d)/g)].map((one) => one[1]).filter((one) => one !== NOW)).toEqual([]);
   for (const block of guide.matchAll(/```sh\n([\s\S]*?)```/g)) expect(block[1]).not.toContain('git pull');
   expect(guide).not.toMatch(/releases\/latest|v1\.9|heads\/main|Download ZIP/);
 });
