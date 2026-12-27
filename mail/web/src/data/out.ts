@@ -56,8 +56,10 @@ export async function runLane(m: Mail, lane: Lane): Promise<void> {
         if (life !== m.life) return;
         m.tries[lane] = 0;
         if (lane === 'mail') m.waitsForDeft(false);
-        m.finish_(one);
-        answered(m, one, answer);
+        // As it is now: its thread can have been joined with another one meanwhile.
+        const now = m.waiting.find((x) => x.n === one.n) ?? one;
+        m.finish_(now);
+        answered(m, now, answer);
       } catch (error) {
         if (life !== m.life) return;
         // Stopped by the person while it got ready, here or in another page.
@@ -84,13 +86,17 @@ export async function runLane(m: Mail, lane: Lane): Promise<void> {
         }
         m.tries[lane] = 0;
         // Only Deft itself can say no to something that may have been made before. Where our server refuses the press itself, the same again never helps.
-        const known = error.code === 'not-known' || error.code === 'cannot-find';
-        if (makes(one) && (known || (tried && error.code !== 'deft-said-no' && !error.code.startsWith('needs-')))) {
-          const anew = error.code === 'cannot-find' || (!known && !error.passing);
-          lose(m, one, known ? { text: error.text, fix: error.fix, ...(anew ? { anew } : {}) } : anew ? { text: 'Email can not ask Deft for this once more.', fix: 'Look there. If it is missing, make it anew.', anew } : { text: 'Email gave no clear answer, so nobody knows whether this was saved in Deft.', fix: 'Look in Deft, or try the same once more.' });
+        // Whether the permission is there is looked at before that press is looked for, so without it nobody knows either. With it the same again helps.
+        const known = error.code === 'not-known' || error.code === 'cannot-find', needs = needsOf(m, now, error);
+        if (makes(now) && (known || (tried && error.code !== 'deft-said-no'))) {
+          const anew = error.code === 'cannot-find' || (!known && !error.passing && !needs);
+          const hears = m.answers_.has(now.n), { in: asked } = makes(now)!, there = lose(m, now, known ? { text: error.text, fix: error.fix, ...(anew ? { anew } : {}) } : anew ? { text: 'Email can not ask Deft for this once more.', fix: 'Look there. If it is missing, make it anew.', anew } : { text: 'Email gave no clear answer, so nobody knows whether this was saved in Deft.', fix: 'Look in Deft, or try the same once more.' });
+          if (needs && !there) m.onSay({ text: error.text, fix: error.fix, needs });
+          // Whoever pressed it was on another page, or before a reload: nobody waits for the answer, so it is said here.
+          else if (!there && !hears) m.onSay({ text: `Nobody knows whether ${'title' in asked ? `“${asked.title}”` : 'a file'} was saved in Deft.`, fix: 'It stands above the mail, with what you can do.' });
           m.changed(); continue;
         }
-        refused(m, one, error, tried);
+        refused(m, now, error, tried);
       }
     }
   } finally { if (life === m.life) m.running.delete(lane); }
@@ -202,10 +208,12 @@ function answered(m: Mail, { n, what }: Waiting, answer: unknown) {
 }
 /** The server said no: what was shown goes back, and the person hears why. */
 function refused(m: Mail, one: Waiting, trouble: Trouble, tried = false) {
-  const { n, what } = one, { text, fix } = trouble, card = what.is === 'ask' && what.card;
+  const { n, what } = one, { text, fix } = trouble, card = what.is === 'ask' && what.card, needs = needsOf(m, one, trouble);
   m.asked_.delete(n);
-  // What was typed for Deft stays above its mail, until the person has seen to it.
-  if (card) lose(m, one, { text, fix, no: true }); else m.finish_(one);
+  // What was typed for Deft stays above its mail, until the person has seen to it. Where it was made anew, nobody knows of the first one still: the line says both, and it is never only a refusal.
+  if (!card) m.finish_(one);
+  // It is there all the same, by the stream.
+  else if (lose(m, one, card.kept.instead ? { text: 'Email can not ask Deft for the first one any more.', fix: 'Look there. If it is missing, make it anew.', anew: true, again: [text, fix].filter(Boolean).join(' ') } : { text, fix, no: true })) { m.changed(); return; }
   // It may have been done all the same. Then its undo still goes to the server.
   if (what.is === 'act' && !(tried && trouble.passing)) { m.waiting.filter((one) => one.what.is === 'undo' && one.what.id === what.id).forEach((one) => m.finish_(one)); m.befores.delete(what.id); }
   if (what.is === 'send') { if (trouble.people !== null) m.counted.set(what.draft, trouble.people); m.drafts.known(what.draft); }
@@ -213,25 +221,29 @@ function refused(m: Mail, one: Waiting, trouble: Trouble, tried = false) {
   m.lay(); m.changed();
   // The action was never done there, so there is nothing to take back.
   if (what.is === 'undo' && trouble.status === 404) { m.tell_(n, null); return; }
-  const ask = makes(one), need = trouble.code === 'needs-files' ? 'files' : trouble.code === 'needs-events' ? 'events' : null;
-  // The cards say so from now on, before Deft is asked for its places again.
-  if (need && m.deft) m.deft = { ...m.deft, [need === 'files' ? 'filesAsk' : 'eventsAsk']: true };
   // It can be long ago that it was given, and on another page.
-  m.onSay({ text: card ? `“${card.kept.title}” was not saved in Deft. ${text}` : text, fix, ...(need && ask && what.is === 'ask' && what.thread ? { needs: { for: need, ask, thread: what.thread } } : {}), ...(what.is === 'act' ? { not: [what.id] } : {}) });
+  m.onSay({ text: card ? `${card.kept.instead ? 'The new ' : ''}“${card.kept.title}” was not saved in Deft. ${text}` : text, fix, ...(needs ? { needs } : {}), ...(what.is === 'act' ? { not: [what.id] } : {}) });
   m.tell_(n, null);
 }
+/** The permission that Deft asks for before it takes this. The cards say so from now on, before Deft is asked for its places again. */
+function needsOf(m: Mail, one: Waiting, { code }: Trouble) {
+  const need = code === 'needs-files' ? 'files' : code === 'needs-events' ? 'events' : null, ask = makes(one), { what } = one;
+  if (need && m.deft) m.deft = { ...m.deft, [need === 'files' ? 'filesAsk' : 'eventsAsk']: true };
+  return need && ask && what.is === 'ask' && what.thread ? { for: need, ask, thread: what.thread } as const : null;
+}
 
-/** Nobody can say whether it was made, or Deft has refused it (`no`). It is kept with these words, and goes out no more by itself. */
-export function lose(m: Mail, one: Waiting, how: NonNullable<Waiting['open']>) {
+/** Nobody can say whether it was made, or Deft has refused it (`no`). It is kept with these words, and goes out no more by itself. True: it is there, and nothing is open. */
+export function lose(m: Mail, one: Waiting, how: NonNullable<Waiting['open']>): boolean {
   const { taken: _, ...rest } = one, open: Waiting = { ...rest, open: how }, { key } = makes(one)!.in;
   m.waiting = m.waiting.filter((x) => x.n !== one.n);
   // The stream has told of it before: then it is there.
   const there = [...m.came.map((x) => x.link), ...m.beside_(one.what.is === 'ask' ? one.what.thread ?? '' : '')].find((link) => link?.key === key);
-  if (there) { void m.copy?.dropWaiting(one.n); m.tell_(one.n, there); return; }
+  if (there) { void m.copy?.dropWaiting(one.n); m.tell_(one.n, there); return true; }
   // Two pages can come to this for the same press.
   m.unsure = [...m.unsure.filter((x) => makes(x)!.in.key !== key), open];
   m.keepWaiting(open);
   m.tell_(one.n, how.no ? null : OPEN);
+  return false;
 }
 
 // ── What was seen when Send was pressed ─────────────────────────

@@ -24,7 +24,7 @@ import { NotNow } from '../agents/asks.tsx';
 import { isAddress, newOnes, readList, withAddress } from './address.ts';
 import { Attached } from './Attached.tsx';
 import { countPeople, MANY_PEOPLE, stops, tooBig, type Stop } from './check.ts';
-import { goes, sendDraft } from './going.ts';
+import { goes, hours, sendDraft } from './going.ts';
 import { forEditor } from './clean.ts';
 import { closeWriting, discard, isBlank } from './away.ts';
 import { answer, turnInto } from './answer.ts';
@@ -98,7 +98,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   const here = useRef(id);
   here.current = id;
   /** What was passed with "Send anyway". Anything that changes is asked about again. */
-  const accepted = useRef(new Set<string>()), /** The hour that was chosen for it, once something stood in the way: it still goes then. */ [hour, setHour] = useState<number | null>(null);
+  const accepted = useRef(new Set<string>()), /** The hour that was chosen for it, once something stood in the way: it still goes then, also when this closes and opens again. */ [hour, turnHour] = useState(() => hours.get(one.key) ?? null), setHour = (at: number | null) => { if (at === null) hours.delete(one.key); else hours.set(one.key, at); turnHour(at); };
   const write = (change: Partial<Body>) => { setStop(null); setBad(null); accepted.current.clear(); if (change.to || change.cc || change.bcc) mail.counted.delete(id); mail.drafts.write(id, change); };
   const keep = useCallback(() => {
     clearTimeout(timer.current);

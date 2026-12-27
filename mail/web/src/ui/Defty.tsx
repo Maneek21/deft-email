@@ -1,6 +1,6 @@
 /**
  * Asking Defty about the open thread: what is read and where the words go, one field, three buttons, and the answer. It stands above whatever is written in the thread and closes nothing.
- * One press is one question. Only this panel has the answer, and it goes with it. A reply becomes a draft of the person, unless they have one here already.
+ * One press is one question. Only this panel has the answer, and it goes with it. What was typed and not asked stays with the thread, like a private note. A reply becomes a draft of the person, unless they have one here already.
  */
 import { useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -11,10 +11,12 @@ import { Terms } from '../agents/Terms.tsx';
 import { Trouble } from '../data/client.ts';
 import type { Out } from '../data/routes.ts';
 import { allow, askPlaces, brought, WHY } from '../deft/allow.ts';
+import { useBegun } from '../deft/begun.ts';
 import { usePlaces } from '../deft/look.ts';
+import { noting, questionOf } from '../deft/notes.ts';
 import { editor, windowOpen } from '../lib/back.ts';
 import { isTyping } from '../lib/commands.ts';
-import { asks, get, isPhone, mail, maySend, set, toast, useApp, useMail } from '../lib/store.ts';
+import { get, isPhone, mail, maySend, set, toast, useApp, useMail } from '../lib/store.ts';
 import { firstName, many } from '../lib/text.ts';
 import { whenIn } from '../lib/time.ts';
 import { answeredOf, filed } from '../write/answer.ts';
@@ -52,7 +54,7 @@ const atEnd = (mails: HTMLElement | null, near: number) => Boolean(mails?.queryS
 
 export function Defty({ id }: { id: string }) {
   const offer = useMail((m) => (m.deft ? m.deft.defty : undefined)), messages = useMail((m) => m.threads.get(id)?.messages), up = useMail((m) => m.line.up), away = useMail((m) => m.line.why === 'server'), sends = useMail((m) => maySend(id, m)), gmail = useMail((m) => m.mailbox(m.book.row(id)?.mailbox ?? '')?.kind === 'gmail'), theirs = useMail((m) => m.drafts.ofThread(id) !== undefined), under = useApp((s) => s.setup !== null);
-  const [back] = useState(() => (brought.defty?.thread === id ? brought.defty : null)), [text, setText] = useState(''), [now, setNow] = useState<Now>(back?.told ? { is: 'no', want: 'reply', words: '', text: back.told, again: null } : null), [copied, setCopied] = useState(false);
+  const [back] = useState(() => (brought.defty?.thread === id ? brought.defty : null)), kept = questionOf(id), [text, write] = useBegun(kept, true), [now, setNow] = useState<Now>(back?.told ? { is: 'no', want: 'reply', words: '', text: back.told, again: null } : null), [copied, setCopied] = useState(false);
   const box = useRef<HTMLElement>(null), field = useRef<HTMLTextAreaElement>(null), says = useRef<HTMLParagraphElement>(null), running = useRef<AbortController>(null), allowed = useRef(false), name = useId();
   usePlaces();
   // Without the permission nothing can be typed or asked here: on the way to Deft it would be lost, or have to be written down.
@@ -112,6 +114,8 @@ export function Defty({ id }: { id: string }) {
     if (begun) void mail.call('dropDraft', { at: { id: draft.id }, in: { seen: draft.revision } }).catch(() => { /* it lies in Drafts */ });
     else if (draft) mail.drafts.told(draft);
     const below = draft !== null && !begun, more = [...notes, ...(below && answered !== here.at(-1) ? [`It answers ${whose(answered!)} mail of ${whenIn(answered!.at)}. Newer mail stands below that one.`] : [])];
+    // It has done its work, unless it was gone on with in another window. It stands in the field until this closes.
+    if (mail.begun().get(kept)?.trim() === asked.words) noting(mail, kept, '');
     // Meanwhile they can have opened a card, or have begun a note. Nothing is closed over them, and what they type goes on where it was.
     const at = document.activeElement, opens = below && !get().overlay && !get().setup && !windowOpen() && (box.current!.contains(at) || !isTyping(at));
     if (opens) openDraft(draft.id);
@@ -119,10 +123,7 @@ export function Defty({ id }: { id: string }) {
     if (opens && !more.length) set({ asking: null }); else setNow({ is: 'says', ...asked, text: said, notes: more, below });
   };
   const stop = () => { running.current?.abort(); setNow(null); };
-  // What was asked and answered has done its work.
-  const typed = words !== '' && !(now?.is === 'says' && now.words === words);
-  useEffect(() => { if (!typed) return; set({ wish: true }); return () => set({ wish: false }); }, [typed]);
-  const close = () => { if (asks(typed, close)) return; set({ asking: null }); document.querySelector<HTMLElement>(get().writing ? '[data-editor]' : '[data-thread-scroll]')?.focus(); };
+  const close = () => { set({ asking: null }); document.querySelector<HTMLElement>(get().writing ? '[data-editor]' : '[data-thread-scroll]')?.focus(); };
   const copy = async (what: string) => { try { await navigator.clipboard.writeText(what); setCopied(true); } catch { getSelection()?.selectAllChildren(box.current!.querySelector('.defty-text')!); toast('It is marked. Copy it with your keyboard.'); } };
   const put = (what: string) => {
     const there = mail.drafts.ofThread(id), { writing } = get();
@@ -147,9 +148,9 @@ export function Defty({ id }: { id: string }) {
         {!now.below && <p className="quiet">Written by Defty. {now.want === 'reply' ? `Read it before you send it.${theirs ? ' You have a reply here already, and it stays as it is.' : ''}` : 'Check it in the mail.'}</p>}
         {!now.below && <div className="defty-asks">{sends && <button type="button" className={`btn ${now.want === 'reply' ? 'primary' : 'secondary'} small`} onClick={() => put(now.text)}><CornerDownLeft size={14} aria-hidden="true" />Put it into my reply</button>}<button type="button" className="btn secondary small" onClick={() => void copy(now.text)}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}{copied ? 'Copied' : 'Copy'}</button></div>}
       </div>}
-      {locked && !busy ? <><p>{WHY.defty}</p><div className="defty-asks"><button type="button" className="btn primary small" disabled={!up} onClick={() => void allow('defty', { is: 'defty' }, id, words !== '')}>Allow in Deft</button></div></> : (may || busy) && <>
+      {locked && !busy ? <><p>{WHY.defty}</p><div className="defty-asks"><button type="button" className="btn primary small" disabled={!up} onClick={() => void allow('defty', { is: 'defty' }, id, () => box.current !== null)}>Allow in Deft</button></div></> : (may || busy) && <>
       <label className="defty-field" htmlFor={`${name}-field`}>What should Defty do?</label>
-      <textarea ref={field} id={`${name}-field`} className="input" rows={2} maxLength={OWN_WORDS} placeholder="Say yes, and propose Friday" value={text} readOnly={busy} onChange={(event) => setText(event.target.value)} />
+      <textarea ref={field} id={`${name}-field`} className="input" rows={2} maxLength={OWN_WORDS} placeholder="Say yes, and propose Friday" value={text} readOnly={busy} onChange={(event) => write(event.target.value)} />
       {busy ? <div className="defty-asks"><p className="grow defty-busy" role="status"><span className="ring" aria-hidden="true" />Defty is reading and writing. This can take a minute.</p><button type="button" data-stop className="btn secondary small" onClick={stop}><Square size={12} aria-hidden="true" />Stop</button></div>
         : <div className="defty-asks">{(['reply', 'agreed', 'ask'] as const).filter((want) => want !== 'reply' || sends).map((want) => <button key={want} type="button" className={`btn small ${want === 'reply' ? 'primary' : 'secondary'}`} disabled={!up || !offer || !answered || (want === 'ask' && !words)} onClick={() => void ask(want, words)}>{NAMES[want]}</button>)}</div>}
       </>}

@@ -432,6 +432,25 @@ test('send later: a sensible time, the list, another time, and back to writing',
   await expect(editor(page)).toHaveText('Good morning.');
 });
 
+test('an hour that was chosen stays chosen when the send is refused, also after the draft was closed', async ({ page }) => {
+  standInOnly(page, 'a send that is refused with words of our own');
+  await open(page);
+  await reply(page);
+  await page.keyboard.type('See you.');
+  await put(page, { refuseNext: { text: 'Not sent. The signature of this mailbox was changed.', fix: 'Look at it, then send it.', of: 'send' } });
+  await page.getByRole('button', { name: 'Send later' }).click();
+  await page.getByRole('button', { name: /Monday morning/ }).click();
+  await expect(toasts(page)).toContainText('The signature of this mailbox was changed.');
+  const hour = page.locator('.composer .remind-line', { hasText: 'Goes out' });
+  await expect(hour).toContainText('Mon, Dec 14, 8:00 AM, once you press Send.');
+  await editor(page).press('Escape');
+  await expect(composer(page)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Reply', exact: true }).click();
+  await expect(hour).toContainText('Mon, Dec 14, 8:00 AM, once you press Send.');
+  await send(page);
+  await expect(toasts(page)).toContainText('Goes out Mon, Dec 14, 8:00 AM.');
+});
+
 test('an hour that was chosen stays chosen while something is put right, and can be taken off', async ({ page }) => {
   await open(page);
   await fresh(page);

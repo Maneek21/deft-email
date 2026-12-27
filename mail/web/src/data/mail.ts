@@ -141,7 +141,7 @@ export class Mail {
   befores = new Map<string, Record<string, Before>>();
   /** The notes that were begun, as this page has them. The store has them with every letter: `noting` in deft/notes.ts. */
   begun_ = { session: '', texts: new Map<string, string>() };
-  private answers = new Map<number, (one: unknown) => void>();
+  answers_ = new Map<number, (one: unknown) => void>();
   /** This page, for the other pages of the same person. */
   readonly name = uuid();
   /** Whether this device could write down what waits. */
@@ -424,7 +424,7 @@ export class Mail {
     this.stream?.stop(); this.stream = null;
     clearTimeout(this.retry.mail); clearTimeout(this.retry.deft); clearTimeout(this.recount); clearTimeout(this.pulse); clearInterval(this.clock);
     this.forgetMail(); this.drafts.clear(); this.uploads.clear();
-    for (const one of [this.befores, this.answers, this.keeping, this.boxes, this.unkept, this.aside, this.fails, this.asked_, this.labelled]) one.clear();
+    for (const one of [this.befores, this.answers_, this.keeping, this.boxes, this.unkept, this.aside, this.fails, this.asked_, this.labelled]) one.clear();
     this.loading.clear();
     this.shows = new Set(); this.left = []; this.waiting = []; this.unsure = []; this.me = null; this.event = null; this.current = null; this.running = new Set(); this.tries = { mail: 0, deft: 0 }; this.tooOld = this.drafts.locked = false; this.written = false;
     this.filling = this.restoring = false; this.trimmedAt = 0; this.pulses = this.choosing = 0; this.stale = false;
@@ -859,11 +859,11 @@ export class Mail {
   /** Another tab had this number in the same moment. The one that was there first keeps it. */
   private renumber(one: Waiting, n: number) {
     this.waiting = this.waiting.map((x) => (x.n === one.n && pressOf(x.what) === pressOf(one.what) ? { ...x, n } : x));
-    for (const all of [this.answers, this.keeping, this.aside, this.fails, this.asked_] as Map<number, unknown>[]) if (all.has(one.n)) { all.set(n, all.get(one.n)); all.delete(one.n); }
+    for (const all of [this.answers_, this.keeping, this.aside, this.fails, this.asked_] as Map<number, unknown>[]) if (all.has(one.n)) { all.set(n, all.get(one.n)); all.delete(one.n); }
     this.changed();
   }
   /** Says what became of a press to whoever waits for it. */
-  tell_(n: number, what: unknown) { this.answers.get(n)?.(what); this.answers.delete(n); }
+  tell_(n: number, what: unknown) { this.answers_.get(n)?.(what); this.answers_.delete(n); }
   /** One thing done to threads. It shows at once. Gives back the way to undo it, and the ids of the actions. */
   act(ids: string[], what: Do): { undo: () => void; acts: string[] } | null {
     // In a mailbox of others somebody may only read. That a mail was read is not worth a word.
@@ -900,12 +900,12 @@ export class Mail {
   /** Something else that may wait for the line. Resolves with the server's answer, with null when it was refused, and with nothing when another tab has seen to it. */
   later<A extends LaterAsk>(ask: A, thread: string | null = null): Promise<Out<A['name']> | null | undefined> {
     const one = this.wait_({ is: 'ask', ask, thread });
-    return new Promise((done) => { this.answers.set(one.n, (what) => done(typeof what === 'symbol' ? undefined : what as Out<A['name']> | null)); });
+    return new Promise((done) => { this.answers_.set(one.n, (what) => done(typeof what === 'symbol' ? undefined : what as Out<A['name']> | null)); });
   }
   /** Something for Deft. Whoever asked hears what became of it. */
   make(ask: Making, thread: string, card?: Card, tried = false): Promise<Became> {
     const one = this.wait_({ is: 'ask', ask, thread, ...(card ? { card } : {}) }, tried);
-    return new Promise((done) => { this.answers.set(one.n, (what) => done(what === OPEN ? { is: 'open' } : what === ELSEWHERE ? { is: 'elsewhere' } : what ? { is: 'made', link: what as DeftLink } : { is: 'not' })); });
+    return new Promise((done) => { this.answers_.set(one.n, (what) => done(what === OPEN ? { is: 'open' } : what === ELSEWHERE ? { is: 'elsewhere' } : what ? { is: 'made', link: what as DeftLink } : { is: 'not' })); });
   }
   unsureFor(thread: string) { return this.unsure.filter((one) => one.what.is === 'ask' && one.what.thread === thread); }
   /** The same wish once more. The server looks for it first. Deft has no key for a file, so there the person says that they have looked. */
@@ -915,7 +915,7 @@ export class Mail {
     return ask.name === 'keepFile' ? this.make({ ...ask, in: { ...ask.in, key: uuid(), sure: true } }, thread ?? '') : this.make(ask, thread ?? '', card, true);
   }
   /** Found, or the person has seen to it. */
-  settled(one: Waiting) { this.unsure = this.unsure.filter((x) => x.n !== one.n); void this.copy?.dropWaiting(one.n); this.changed(); }
+  settled(one: Waiting) { this.unsure = this.unsure.filter((x) => x.n !== one.n); this.unkept.delete(one.n); void this.copy?.dropWaiting(one.n); this.changed(); }
   /** What stands in the editor of this draft: with its files, also those that still go up, the signature that goes along, and the warning over it. */
   sees({ body, draft, id, mayHaveGone }: Writing): Saw {
     return { body, files: [...body.files ?? [], ...this.uploads.of(id)].map(({ id, name, inline }) => ({ id, name, inline })), signature: body.signature === false ? null : this.mailbox(body.mailbox)?.signature ?? null, revision: draft?.revision ?? null, warning: mayHaveGone };
@@ -927,7 +927,7 @@ export class Mail {
   send(draft: string, how: { goAt?: number; sure?: boolean; people?: number } = {}): Promise<Outgoing | null | undefined> {
     const now = this.drafts.all.get(draft), thread = now?.body.thread, row = thread ? this.book.base.get(thread) : undefined;
     const one = this.wait_({ is: 'send', draft: this.drafts.all.now(draft), key: uuid(), goAt: how.goAt ?? null, sure: how.sure ?? false, seen: row?.version ?? null, ...(how.people ? { people: how.people } : {}), ...(now ? { saw: this.sees(now) } : {}) });
-    return new Promise((done) => { this.answers.set(one.n, (what) => done(typeof what === 'symbol' ? undefined : what as Outgoing | null)); });
+    return new Promise((done) => { this.answers_.set(one.n, (what) => done(typeof what === 'symbol' ? undefined : what as Outgoing | null)); });
   }
   /** A send that has no answer yet: the line is away, or a file still goes up. */
   sending(draft: string): Waiting | undefined { const id = this.drafts.all.now(draft); return this.waiting.find((one) => one.what.is === 'send' && this.drafts.all.now(one.what.draft) === id); }

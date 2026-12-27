@@ -10,7 +10,7 @@ import { bare, guessEvent, guessTask, lastFrom, quoteOf } from './guess.ts';
 import { now, toField } from '../lib/time.ts';
 import { dateHere, fromField } from '../lib/dates.ts';
 import { Kbd } from '../ui/bits.tsx';
-import { differs, useLeave } from '../setup/unsaved.ts';
+import { differs, fields, openFromFoot, useLeave, useSaving } from '../setup/unsaved.ts';
 import { Dialog } from '../ui/Dialog.tsx';
 import { allow, askPlaces, WHY } from './allow.ts';
 import type { Card, EventDraft, PageDraft, Project, TaskDraft } from './drafts.ts';
@@ -33,17 +33,9 @@ function NoDeft() {
 /** Gives it to Deft and says what became of it. When nothing was saved it stays above the mail, and the card opens again with all that was typed. */
 const give = (ask: Making, id: string, title: string, done: string, open: string, card: Card) => {
   close();
-  const stands = (key?: string) => mail.unsureFor(id).filter((one) => makes(one)?.in.key === key), old = stands(card.kept.instead);
-  for (const one of [...old, ...stands(card.kept.key)]) mail.settled(one);
-  void became(mail.make(ask, id, card), id, title, done, open, () => set({ overlay: { ...card, id } })).then(({ is }) => {
-    if (is !== 'not') return;
-    // Deft did not take the new one. What nobody knows of the old one is as open as before, and the card keeps what was typed. One line speaks of both.
-    for (const one of old) if (one.what.is === 'ask') {
-      const [no] = stands(card.kept.key), back = { ...one, what: { ...one.what, card }, open: { ...one.open!, ...(no ? { again: [no.open!.text, no.open!.fix].filter(Boolean).join(' ') } : {}) } };
-      if (no) mail.settled(no);
-      mail.unsure = [...mail.unsure, back]; mail.keepWaiting(back); mail.changed();
-    }
-  });
+  // This press takes the place of what stood there of it, and of the one that it is made anew for. When it is refused, one line speaks of both (`refused` in data/out.ts).
+  for (const one of mail.unsureFor(id)) if ([card.kept.key, card.kept.instead].includes(makes(one)?.in.key)) mail.settled(one);
+  void became(mail.make(ask, id, card), id, title, done, open, () => openFromFoot({ ...card, id }));
 };
 
 /** Deft lists a hundred projects at once. The others are found by typing. */
@@ -126,27 +118,28 @@ export function EventCard({ id, invite, kept, told }: { id: string; invite?: Inv
     if (kept) return kept;
     const from = invite ? (invite.allDay ? { ...invite, start: dateHere(invite.start), end: dateHere(invite.end) } : invite) : (row ? guessEvent(row, mail.threads.get(id)?.messages ?? [], now()) : { title: '', start: now(), end: now() + 3_600_000, place: '' });
     return { key: uuid(), title: from.title, start: toField(from.start), end: toField(from.end), place: from.place };
-  }), [first] = useState(it), typed = it.typed || differs(it, first), leave = useLeave(typed, close);
+  }), [first] = useState(it), typed = it.typed || differs(it, first), leave = useLeave(typed, close), form = useRef<HTMLFormElement>(null), { busy, setBusy, here } = useSaving(form);
   const start = fromField(it.start), end = fromField(it.end), wrong = !(end > start), ready = it.title.trim() !== '' && !wrong;
   // The end goes along when the beginning is moved.
   const change = (more: Partial<EventDraft>) => setIt((old) => ({ ...old, ...more, ...(more.start && fromField(more.start) && fromField(old.end) > fromField(old.start) ? { end: toField(fromField(more.start) + fromField(old.end) - fromField(old.start)) } : {}) }));
   usePlaces();
   const save = () => {
-    if (!ready) return;
-    if (asks) { void allow('events', { is: 'event', kept: typed ? { ...it, typed } : it }, id); return; }
+    if (!ready || busy) return;
+    // What goes along is what stands here now, so nothing more is typed until the page goes. Whoever closes this stays here.
+    if (asks) { setBusy(true); void allow('events', { is: 'event', kept: typed ? { ...it, typed } : it }, id, () => here.current).finally(() => setBusy(false)); return; }
     const title = it.title.trim(), { typed: _, ...kept } = it;
     give({ name: 'makeEvent', at: { id }, in: { key: it.key, title, start, end, place: it.place.trim() } }, id, title, 'The event is in your calendar.', 'Open calendar', { kind: 'event', kept });
   };
   return <Dialog title="New event" onClose={leave} width={460} first="#event-title">
-    <form className="card-form" onSubmit={(event) => { event.preventDefault(); save(); }}>
+    <form ref={form} className="card-form" onSubmit={(event) => { event.preventDefault(); save(); }}><div {...fields(busy)}>
       <label className="sr-only" htmlFor="event-title">Title</label><input id="event-title" className="input big-input" value={it.title} maxLength={500} onChange={(event) => change({ title: event.target.value })} onFocus={(event) => event.target.select()} />
       <div className="two"><label>Begins<input type="datetime-local" className="input" value={it.start} onChange={(event) => change({ start: event.target.value })} /></label><label>Ends<input type="datetime-local" className="input" value={it.end} aria-invalid={wrong || undefined} onChange={(event) => change({ end: event.target.value })} /></label></div>
       <label>Place<input className="input" value={it.place} maxLength={500} onChange={(event) => change({ place: event.target.value })} /></label>
       <div className="goes"><div className="goes-head"><span>Text of the event</span></div><p className="goes-text">{lastLine(id, it.key)}</p></div>
       {wrong && <div className="notice" data-tone="review" role="alert"><p>It ends before it begins.</p></div>}
       <p className="source"><Mail size={14} strokeWidth={1.5} aria-hidden="true" /><span>Who sees it: <strong>Only you</strong>. Nobody is invited.{invite?.repeats && ' Only the first time is saved, without the later ones.'}</span></p>
-      {asks && <div className="notice" data-tone="progress" role={told ? 'alert' : 'note'}><p>{told ?? WHY.events}</p></div>}
-      <div className="card-foot"><button type="button" className="btn ghost" onClick={leave}>Cancel</button><button type="submit" className="btn primary" disabled={!ready}>{asks ? 'Allow in Deft' : <>Save<Kbd keys={['Enter']} /></>}</button></div>
+      {asks && <div className="notice" data-tone="progress" role={told ? 'alert' : 'note'}><p>{told ?? WHY.events}</p></div>}</div>
+      <div className="card-foot"><button type="button" className="btn ghost" onClick={leave}>Cancel</button><button type="submit" className="btn primary" disabled={!ready || busy} aria-busy={busy}>{asks ? 'Allow in Deft' : <>Save<Kbd keys={['Enter']} /></>}</button></div>
     </form></Dialog>;
 }
 

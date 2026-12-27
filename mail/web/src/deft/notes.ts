@@ -1,4 +1,4 @@
-/** The notes beside a thread: those that are saved, those of this person that wait, and what they have begun. */
+/** The notes beside a thread: those that are saved, those of this person that wait, and what they have begun. A question to Defty that is not asked yet is kept in the same way. */
 import type { Note } from '../../../shared/types.ts';
 import { nameOf } from '../data/copy.ts';
 import type { Mail } from '../data/mail.ts';
@@ -31,13 +31,18 @@ export function noteBack(m: Mail, { what }: Pick<Waiting, 'what'>): void {
 }
 /** What this person has begun, as this browser has it now: another window can have changed it. */
 export function hear(m: Mail): Map<string, string> { m.begun_ = { session: '', texts: new Map() }; return m.begun(); }
-/** The threads beside which this person has begun one, in whatever window. */
-export const begunIn = (m: Mail): string[] => { const who = m.session?.who; return who ? Object.keys(m.keeper.notes(nameOf(who))) : []; };
+/** Where a question about a thread is kept, among the notes. */
+export const questionOf = (id: string) => `defty ${id}`;
+export const isQuestion = (name: string) => name.startsWith('defty ');
+/** The threads beside which this person has begun something, in whatever window. */
+export const begunIn = (m: Mail): string[] => { const who = m.session?.who; return who ? Object.keys(m.keeper.notes(nameOf(who))).map((name) => (isQuestion(name) ? name.slice(6) : name)) : []; };
 /** Two threads are one now. What was begun beside the first goes along, behind what was begun beside the other. */
-export function moveNote(m: Mail, from: string, to: string): void {
-  const text = hear(m).get(from), there = m.begun().get(to);
-  if (text === undefined) return;
-  noting(m, to, there === undefined ? text : both(there, text)); noting(m, from, '');
+export function moveNote(m: Mail, one: string, other: string): void {
+  for (const [from, to] of [[one, other], [questionOf(one), questionOf(other)]] as const) {
+    const text = hear(m).get(from), there = m.begun().get(to);
+    if (text === undefined) continue;
+    noting(m, to, there === undefined ? text : both(there, text)); noting(m, from, '');
+  }
 }
 /** What this person has written and what waits for the line. `shared`: whether others could read the mailbox then. Whoever reads it is settled by the narrower of then and now. */
 export const waitingNotes = (m: Mail, id: string) => m.waitingFor(id, 'addNote').flatMap(({ what }) => (what.is === 'ask' && what.ask.name === 'addNote' && !notesOf(m, id).some((note) => note.key === (what.ask.in as { key: string }).key) ? [{ text: what.ask.in.text, shared: what.ask.in.shared === true }] : []));

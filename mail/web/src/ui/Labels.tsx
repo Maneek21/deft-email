@@ -43,7 +43,10 @@ function Of({ box, alone, ids, close }: { box: Mailbox; alone: boolean; ids?: st
     mail.labelIs(null, made); setName('');
     if (!ids) return;
     close();
+    // Closed already, and something else was opened since: that stays.
+    const { overlay } = get();
     if (made.kind === 'folder') putLabel(ids, made.id); else { toggleLabel(ids, made.id, true); set({ selected: new Set() }); }
+    if (overlay) set((s) => (s.overlay ? {} : { overlay }));
   };
   return <section aria-label={box.name}>{!alone && <h3 className="labels-of"><BoxMark id={box.id} name={box.name} />{box.name}</h3>}
     {!ids && (labels.length ? <ul>{labels.map((one) => <One key={one.id} label={one} may={box.may === 'manage'} />)}</ul> : <p className="quiet small-text">No {kind}s yet.</p>)}
