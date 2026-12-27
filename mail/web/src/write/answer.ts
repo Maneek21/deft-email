@@ -32,7 +32,9 @@ export function answer(id: string, mode: Exclude<Mode, 'new'>): void {
   // The key came before the text did. The answer begins as soon as it is here, and until then no key is one for the thread. Nobody waits for that longer than a moment.
   if (!thread && mail.line.up && !mail.missing.has(id)) {
     begins.soon = true;
-    void Promise.race([mail.open(id), new Promise((go) => setTimeout(go, 4000))]).finally(() => { begins.soon = false; if (get().current !== id) return; if (mail.threads.has(id)) answer(id, mode); else notHere(); });
+    const end = () => { stop(); clearTimeout(late); begins.soon = false; if (get().current === id) (mail.threads.has(id) ? answer(id, mode) : notHere()); };
+    const stop = mail.subscribe(() => { if (mail.threads.has(id) || mail.missing.has(id) || get().current !== id) end(); }), late = setTimeout(end, 4000);
+    void mail.open(id);
     return;
   }
   if (!body) return notHere();
