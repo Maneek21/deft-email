@@ -11,8 +11,8 @@ test('the menu has the same places with names and without, and all of the row wi
   await open(page);
   const places = () => page.locator('.sidebar .places .nav-row').evaluateAll((all) => all.map((one) => (one.getAttribute('aria-label') ?? one.textContent!).replace(/[,\d].*/, '').trim())), narrow = await places();
   await wider(page);
-  expect((await places()).slice(0, 8)).toEqual(narrow.slice(0, 8));
-  await expect.poll(async () => (await places())[8]).toBe('More');
+  expect((await places()).slice(0, 10)).toEqual(narrow.slice(0, 10));
+  await expect.poll(async () => (await places())[10]).toBe('More');
   await page.locator('.sidebar').getByText('Ines Marlow').click();
   await expect(page.getByRole('menuitem', { name: 'Settings' })).toBeVisible();
 });

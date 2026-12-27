@@ -263,3 +263,38 @@ test('the address of a picture is given back when its draft is gone and can not 
   await until(() => gone.mock.calls.some(([one]) => one === url));
   expect(mail.uploads.urls.size).toBe(0);
 });
+
+// ── Whose a thread is ───────────────────────────────────────────
+test('a colleague’s press moves a thread between the lists by itself, and who is given something is told once', async () => {
+  const MINE: Query = { where: 'mine' }, NOBODY: Query = { where: 'nobody' }, one = await it.open(), { mail } = one, given: [string, string[]][] = [];
+  mail.onGiven = (by, threads) => given.push([by, threads]);
+  mail.look([MINE, NOBODY]);
+  await until(() => mail.book.list(MINE).read && mail.book.list(NOBODY).read);
+  const free = mail.book.total(NOBODY).count, ids = (q: Query) => mail.book.rows(q).map((row) => row.id);
+  expect([ids(MINE), ids(NOBODY).includes('lead'), ids(NOBODY).includes('proof')]).toEqual([[], true, false]);
+  it.server.turn('gives', 'tomas', ['lead', 'po'], 'ines'); it.server.turn('gives', 'tomas', ['fennel'], 'hanne');
+  await until(() => ids(MINE).length === 2);
+  expect([given, mail.book.total(MINE).count, mail.book.total(NOBODY).count]).toEqual([[['tomas', ['lead', 'po']]], 2, free - 3]);
+  // The press of this person counts before the server has answered.
+  const hold = it.hold(/^POST \/api\/actions$/);
+  mail.act(['lead'], { do: 'own', person: 'bea' });
+  expect([ids(MINE), mail.book.row('lead')!.owner]).toEqual([['po'], 'bea']);
+  await until(() => hold.held);
+  it.server.turn('gives', 'hanne', ['lead'], null);
+  hold.go();
+  // The later one counts, and here that is the colleague's.
+  await until(() => mail.book.row('lead')!.owner === null);
+  expect(ids(NOBODY)).toContain('lead');
+});
+
+test('a mailbox that is shared now, or not any more, stands in other lists at once', async () => {
+  const NOBODY: Query = { where: 'nobody' }, one = await it.open(), { mail } = one;
+  mail.look([NOBODY]);
+  await until(() => mail.book.list(NOBODY).read);
+  expect(mail.book.rows(NOBODY).some((row) => row.mailbox === 'ines')).toBe(false);
+  it.server.turn('shareWith', 'ines', 'jonas', 'reply');
+  await until(() => mail.book.list(NOBODY).read && mail.book.rows(NOBODY).some((row) => row.id === 'proof'));
+  it.server.turn('shareWith', 'ines', 'jonas', null);
+  await until(() => mail.book.list(NOBODY).read && !mail.book.rows(NOBODY).some((row) => row.mailbox === 'ines'));
+  expect(mail.book.rows(NOBODY).some((row) => row.id === 'lead')).toBe(true);
+});

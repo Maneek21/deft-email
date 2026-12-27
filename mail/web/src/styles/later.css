@@ -50,6 +50,7 @@ textarea.input { display: block; padding-block: 7px; resize: none; }
 .thread-head :is(h1, h2) { overflow-wrap: anywhere; text-wrap: balance; }
 .links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
 .links:empty { display: none; }
+.group-none[data-at="none-below"] { padding-top: 18px; font-weight: 500; }
 .links .chip { max-width: 16.25rem; } .has-chip .avatar { margin-left: -6px; } .links .wait-chip { max-width: 100%; }
 .messages { max-width: 47.5rem; }
 .message { padding: 14px 0 16px; border-top: 1px solid var(--ghost-border); }
