@@ -101,7 +101,7 @@ When there is no newer version, when GitHub does not answer, or when only a part
 
 **If it runs and you want the one before all the same:**
 
-1. Type `x`, then `2`, then `yes`. *The program goes, and your data, key and backups stay. The window says in which folder.*
+1. Type `x`, then `2`, then `yes`. *The program goes, and your data, key and backups stay. The window says in which folder.* Copy its name out of the window: you may need it in step 3.
 2. Take the address of the download in step 2 at the top, and write the number that you wrote down into it. Unpack that version and start it, as in step 3 there. The folder you began with can hold an older one still. *Mostly everything is there as you left it.*
 3. A newer version may have changed the form of your data. An older one cannot read that. Then the window says *"Your mail was last opened by a newer version of Email"*, and nothing is lost. Type `r`. In the folder that the window named in step 1, open `before`, then the last of the folders whose names begin with `version-` and go on with the day and the time of an update, then the one with the name of your Deft. Pull the file `workspace.db` into the window, press Enter, and say yes. Then sign in again. *Your mail is as it was right before that update.* What you wrote since then is not in Email any more, but kept aside. Mail that was waiting is on hold, and you decide.
 
@@ -283,7 +283,7 @@ docker compose run --rm email node dist/server/store/restore.js /backups/before-
 docker compose up -d --wait
 ```
 
-What was written after the update is not in Email any more then. The file with it is kept beside the data, and the second command says under which name. Everything else is as after [any other backup](#backup-1).
+What was written after that backup is not in Email any more then. The file with it is kept beside the data, and the second command says under which name. Everything else is as after [any other backup](#backup-1).
 
 ## Backup
 
