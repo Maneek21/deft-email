@@ -899,7 +899,9 @@ test('a file that is saved once more says that the person has looked, and has a 
   await read(mail);
   server.loseDeft = 'not made';
   expect((await mail.make({ name: 'keepFile', at: { id: 'proof' }, in: { key, message: 'proof-3', file: 'f-proof' } }, 'proof')).is).toBe('open');
-  expect(await tryAgainFor(mail, mail.unsureFor('proof')[0]!)).toMatchObject({ is: 'made', link: { from: { message: 'proof-3', file: 'f-proof' } } });
+  // Pressed twice before that part of the page had come: it is saved once.
+  const line = mail.unsureFor('proof')[0]!;
+  expect(await Promise.all([tryAgainFor(mail, line), tryAgainFor(mail, line)])).toMatchObject([{ is: 'made', link: { from: { message: 'proof-3', file: 'f-proof' } } }, { is: 'elsewhere' }]);
   const asked = server.heard.filter((one) => /\/file$/.test(one.line)).map((one) => one.body as { key: string; sure?: boolean });
   expect([asked.length, asked[0]!.sure, asked[1]!.sure, asked[1]!.key === key]).toEqual([2, undefined, true, false]);
 });
