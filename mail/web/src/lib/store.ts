@@ -39,8 +39,6 @@ export type State = {
   current: string | null; /** On a phone the thread takes the whole screen. */ opened: boolean;
   /** The draft in the editor, by its id in `mail.drafts`. `alone`: it does not stand under a thread, as it is a new message or its thread is not here. */
   writing: string | null; alone: boolean;
-  /** What was typed for an answer that did not begin, by its thread. It stands in the next answer there. */
-  typed: Readonly<Record<string, { mode: 'reply' | 'all' | 'forward'; text: string }>>;
   selected: ReadonlySet<string>; anchor: string | null; collapsed: Record<Group, boolean>;
   search: string | null; /** The threads a search found and still shows, in their order, each with the message where the words stand. `text` and `box`: what they answer and where it was looked for, which can be an older question than the one in the field. */ found: { text: string; box: string | null; hits: ReadonlyMap<string, string> } | null; overlay: Overlay | null; toasts: Toast[]; asking: string | null;
   rail: boolean; /** The menu with names, not only pictures. Null: nobody has chosen. */ wide: boolean | null; dark: boolean;
@@ -66,7 +64,7 @@ let around: boolean | null = null;
 const isDark = () => around ?? (look.theme === 'system' ? system.matches : look.theme === 'dark');
 
 let state: State = {
-  where: 'inbox', box: null, label: null, current: null, opened: false, writing: null, alone: false, typed: {}, selected: new Set(), anchor: null, collapsed: look.collapsed,
+  where: 'inbox', box: null, label: null, current: null, opened: false, writing: null, alone: false, selected: new Set(), anchor: null, collapsed: look.collapsed,
   search: null, found: null, overlay: null, toasts: [], asking: null, rail: look.rail, wide: look.wide, dark: isDark(), setup: null, unsaved: 0, above: 0, checking: false, news: null, day: day(now()),
 };
 const listeners = new Set<() => void>();
