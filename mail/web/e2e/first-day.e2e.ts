@@ -235,6 +235,17 @@ test('answered by keys alone: after each Send the keyboard is on the thread in t
     await expect(current).toBeInViewport();
   }
 });
+test('an answer is held against its own thread, also while a slow machine still draws the one before', async ({ page, browserName }) => {
+  test.skip(isPhone(page) || browserName !== 'chromium');
+  await open(page);
+  await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 6 });
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press('j'); await page.keyboard.press('r');
+    await expect(editor(page)).toBeFocused();
+    await page.keyboard.press('y'); await page.keyboard.press('Control+Enter');
+    await expect(editor(page)).toHaveCount(0);
+  }
+});
 test('answered without a line: the list says that the reply waits to go out, and not that it is a draft', async ({ page }) => {
   await open(page);
   await openRow(page, 'ravi');
