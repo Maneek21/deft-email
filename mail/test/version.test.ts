@@ -37,7 +37,7 @@ test('the lines that keep a backup before an update wait for a new one, and say 
   try {
     mkdirSync(join(folder, 'files')); writeFileSync(join(folder, 'files', 'a'), 'A file'); writeFileSync(join(folder, old), 'old');
     // Put there by hand under a name of its own. It says nothing about when it was made.
-    writeFileSync(join(folder, 'email-saved.backup'), 'by hand');
+    writeFileSync(join(folder, 'email-saved.backup'), 'by hand'); writeFileSync(join(folder, 'email-20260101T120000Z.backup'), 'by hand');
     expect([run(), readdirSync(folder).filter((one) => one.startsWith('before-'))]).toEqual(['No new backup was put aside. Do not update yet.', []]);
     const said = run(`echo new > ${fresh}`);
     expect(said.endsWith(`/${fresh}`)).toBe(true);
