@@ -1,5 +1,6 @@
 /** The pictures of the commands, and their keys as they are drawn. They come with the windows and the thread, not with the first list. */
 import { Archive, Bell, BookPlus, BookmarkPlus, CalendarClock, CalendarPlus, CircleHelp, Clock, Command, CornerUpLeft, Forward, Link, ListChecks, ListFilter, Lock, LogOut, Mail, MailOpen, MessageSquareText, Moon, MoveRight, PanelRight, PenLine, RefreshCw, ReplyAll, Search, Send, Settings, ShieldAlert, Sparkles, SquareCheck, Star, Tag, Trash2, Undo2, type LucideIcon } from 'lucide-react';
+import { MOD } from '../lib/commands.ts';
 import { ICON } from './Shell.tsx';
 
 const ICONS: Record<string, LucideIcon> = {
