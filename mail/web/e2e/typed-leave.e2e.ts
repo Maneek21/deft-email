@@ -132,11 +132,13 @@ test('an event that goes along to Deft takes no more words until the page has go
   await page.route(/[?&]code=code-/, async (route) => { await slow; const url = new URL(route.request().url()); url.searchParams.delete('code'); url.searchParams.set('error', 'access_denied'); await route.fulfill({ status: 302, headers: { location: url.href } }); });
   await more(page, 'Make an event');
   await window_.getByLabel('Place').fill('Studio 2');
+  // The page that is left says itself how it stands with the form: from outside nobody can look into it while the next one comes.
+  await page.evaluate(() => setTimeout(() => sessionStorage.setItem('rests', String(document.querySelector('.dialog [inert]') !== null)), 3000));
   await window_.getByRole('button', { name: 'Allow in Deft' }).click({ noWaitAfter: true });
-  await page.waitForTimeout(3000);
-  await expect(window_.locator('[inert]')).toHaveCount(1);
+  await page.waitForTimeout(4000);
   go();
   await expect(window_.getByRole('alert')).toContainText('Deft did not give the permission.');
+  expect(await page.evaluate(() => sessionStorage.getItem('rests'))).toBe('true');
   await expect(window_.getByLabel('Place')).toHaveValue('Studio 2');
 });
 test('a page', async ({ page }) => {
