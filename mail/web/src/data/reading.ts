@@ -93,8 +93,8 @@ export async function left(m: Mail) {
   if (!all || life !== m.life) return;
   const theirs = (one: Waiting) => {
     if (one.by === undefined || one.by === m.name) return false;
-    // What is here already is left alone. Only a line that stands here can have been tried again in that page, and has another number there, a higher one when it has its answer already. A no that it has heard does not make certain what nobody knows here: it can have been refused for want of the permission. With the same number it is that very line, before the store had heard what became of it.
-    const same = [...had, ...here()].filter((x) => pressOf(x.what) === pressOf(one.what)), later = same.every((x) => x.open && (one.open ? x.n < one.n && (x.open.no || !one.open.no) : x.n !== one.n));
+    // What is here already is left alone. Only a line that stands here can have been tried again in that page, and has another number there, a higher one when it has its answer already. A no that it has heard makes certain what nobody knows here only when it was heard about this very line, which has left the store then: another press can have been refused for want of the permission. With the same number it is that very line, before the store had heard what became of it.
+    const same = [...had, ...here()].filter((x) => pressOf(x.what) === pressOf(one.what)), later = same.every((x) => x.open && (one.open ? x.n < one.n && (x.open.no || !one.open.no || !all.some((y) => y.n === x.n)) : x.n !== one.n));
     // A page that is open sees to its own. Only what it has heard about a line that stands here counts here too.
     return later && (!open.has(one.by) || (!!one.open && same.length > 0));
   };
