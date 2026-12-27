@@ -20,7 +20,7 @@
 .list { position: relative; display: flex; flex: none; flex-direction: column; width: var(--list); min-height: 0; border-right: 1px solid var(--ghost-border); }
 .list-top { display: flex; flex: none; align-items: center; gap: 8px; min-height: 4.25rem; padding: 6px 12px 0 32px; }
 .list-top .btn .long-word { margin-left: -2px; } .list-top .place-title { padding-bottom: 4px; margin-bottom: -4px; } .title-button { position: relative; display: flex; align-items: center; gap: 4px; border-radius: 8px; } .title-button > svg { color: var(--outline); }
-.list-note { display: flex; align-items: center; gap: 5px; min-height: 1.25rem; font-size: .75rem; line-height: 1rem; color: var(--outline); } .list-note .keep { flex: 0 0 auto; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .list-note .tiny { width: 20px; height: 20px; } .list-top .list-note { margin-right: -8px; }
+.list-note { display: flex; align-items: center; gap: 3px; min-height: 1.25rem; font-size: .75rem; line-height: 1rem; color: var(--outline); } .list-note .keep { flex: 0 0 auto; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .list-note .tiny { width: 20px; height: 20px; } .list-top .list-note { margin-right: -8px; }
 @media (min-width: 45.0625em) and (max-width: 68em) { .list-note [data-all], .list-note [data-all] + span { display: none; } }
 .search-wrap { flex: none; padding: 4px 12px 10px; }
 .search { position: relative; display: flex; align-items: center; gap: 9px; min-height: 2.25rem; padding: 0 8px 0 11px; border: 1px solid var(--outline-variant); border-radius: var(--radius-md); background: var(--surface-container); color: var(--on-surface-variant); transition: border-color var(--transition-snappy); }

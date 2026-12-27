@@ -1,15 +1,10 @@
 /** What people miss on their second day: an answered thread that is out of the way, a time that is typed, a thread that is quiet, a row taken to its place, all rows at once, and the next one under the thumb. */
-import { expect, type Locator, type Page } from '@playwright/test';
-import { asked, command, editor, goTo, later, openSettings, reply, saved, toasts } from './hand.ts';
+import { expect, type Page } from '@playwright/test';
+import { asked, command, editor, goTo, later, reply, saved, toasts } from './hand.ts';
 import { current, heard, isPhone, isReal, open, openRow, row, settled, test, turn } from './page.ts';
+import { alwaysArchive, field, hold, mute, nav, take } from './second-states.ts';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-/** The switch in the preferences. */
-const alwaysArchive = async (page: Page) => {
-  await openSettings(page);
-  await page.getByRole('group', { name: 'Archive a thread when I answer it' }).getByText('On', { exact: true }).click();
-  await button(page, isPhone(page) ? 'Back to your mail' : 'Close the settings').click();
-};
 const sending = async (page: Page) => (await asked(page, /\/send$/)).at(-1)?.body;
 /** Where archived mail is. */
 const everywhere = async (page: Page) => { if (isPhone(page)) return goTo(page, 'Archive'); await page.keyboard.press('g'); await page.keyboard.press('a'); await expect(page.getByRole('heading', { name: 'All mail' })).toBeVisible(); };
@@ -135,7 +130,6 @@ test('without a line it is out of the way at once, says that it waits, and goes 
 });
 
 // ── Mute ────────────────────────────────────────────────────────
-const mute = async (page: Page, id: string) => { await openRow(page, id); if (isPhone(page)) { await button(page, 'More').click(); await page.getByRole('menuitem', { name: 'Mute' }).click(); } else await page.keyboard.press('m'); };
 test('mute: it leaves the inbox, new mail in it stays out and says nothing, and it can be found', async ({ page }) => {
   await open(page); await mute(page, 'ravi');
   await expect(toasts(page)).toContainText('Muted. New mail in this thread skips the inbox.');
@@ -194,7 +188,6 @@ test('mute stands in Ctrl K and in the list of keys', async ({ page }) => {
 });
 
 // ── Type a time ─────────────────────────────────────────────────
-const HINT = 'Type a time, such as fri 9', field = (page: Page) => page.getByRole('textbox', { name: HINT });
 /** The lines that can be taken, from the first one on. */
 const lines = async (page: Page) => (await page.locator('.menu .menu-item').allTextContents()).map((one) => one.replace(/Enter$/, ''));
 /** On a phone the thumb finds the ready times first. */
@@ -278,15 +271,7 @@ test('3/4 is read as the browser writes a date', async ({ browser, baseURL, page
 });
 
 // ── Drag, and the box over the list ─────────────────────────────
-const nav = (page: Page, name: string | RegExp) => page.getByRole('navigation', { name: /laces/ }).getByRole('button', { name }).first(), card = (page: Page) => page.locator('.drag-card');
-/** Takes a row, and holds it over what is given. */
-const take = async (page: Page, id: string, over?: Locator) => {
-  const from = (await row(page, id).boundingBox())!;
-  await page.mouse.move(from.x + 90, from.y + from.height / 2); await page.mouse.down(); await page.mouse.move(from.x + 104, from.y + from.height / 2 + 4, { steps: 3 });
-  await expect(card(page)).toBeVisible();
-  if (over) await hold(page, over);
-};
-const hold = async (page: Page, over: Locator) => { const to = (await over.boundingBox())!; await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 6 }); };
+const card = (page: Page) => page.locator('.drag-card');
 const wide = async (page: Page) => { await button(page, 'Wide menu').click(); await expect(nav(page, 'More')).toBeVisible(); };
 test('a row is dragged onto the archive, and comes back with undo', async ({ page }) => {
   test.skip(isPhone(page), 'It is for the mouse.');

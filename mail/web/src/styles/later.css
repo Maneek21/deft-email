@@ -351,8 +351,8 @@ textarea.input { display: block; padding-block: 7px; resize: none; }
 /* Rows on their way to a place in the menu: what takes them is easy to see, and the rest is quiet. */
 .drag-card { position: fixed; z-index: 70; left: 0; top: 0; max-width: 18rem; padding: 7px 12px; border-radius: var(--radius-md); background: var(--defty-square-bg); color: var(--defty-square-fg); font-size: .8125rem; font-weight: 600; line-height: 1.125rem; box-shadow: var(--shadow-pop); pointer-events: none; } .drag-card span { font-weight: 400; }
 [data-dragging], [data-dragging] * { cursor: grabbing !important; user-select: none !important; } [data-dragging] iframe { pointer-events: none; }
-[data-dragging] :is(.nav-row, .nav-label, .side-search, .brand, .person-row, .me-button) { opacity: .4; } [data-dragging] .row[data-taken] .row-slide { opacity: .45; }
-[data-dragging] .nav-row:is([data-takes], [data-opens]) { opacity: 1; } [data-dragging] .nav-row[data-takes] { background: var(--raised-bg); color: var(--on-surface); box-shadow: inset 0 0 0 1px var(--input-border); }
+[data-dragging] .nav-row[aria-disabled] { opacity: .4; } [data-dragging] .row[data-taken] { --outline: var(--quiet-on-chosen); --on-surface-variant: var(--quiet-on-chosen); } [data-dragging] .row[data-taken] .row-main { background: var(--bg-chosen); }
+[data-dragging] .nav-row[data-takes] { background: var(--raised-bg); color: var(--on-surface); box-shadow: inset 0 0 0 1px var(--input-border); }
 [data-dragging] :is(.nav-row, .title-button)[data-over] { background: var(--accent-fill) !important; color: var(--on-primary-container) !important; } [data-dragging] [data-over] :is(svg, .place-title, .count, span) { color: inherit !important; }
 /* The bar over the list while something is chosen. */
 .chosen-bar { gap: 2px; font-size: .8125rem; line-height: 1.125rem; }

@@ -37,7 +37,7 @@ function begin(ids: string[], start: PointerEvent) {
     frame = requestAnimationFrame(draw);
     const under = document.elementFromPoint(x, y), now = under?.closest<HTMLElement>('.nav-row, .title-button') ?? null;
     if (now !== over) { over = now; since = performance.now(); }
-    for (const el of document.querySelectorAll<HTMLElement>('.nav-row')) { el.toggleAttribute('data-takes', placeAt(el) !== null); el.toggleAttribute('data-opens', opens(el)); }
+    for (const el of document.querySelectorAll<HTMLElement>('.nav-row')) { const takes = placeAt(el) !== null; el.toggleAttribute('data-takes', takes); el.toggleAttribute('data-opens', opens(el)); if (takes || opens(el)) el.removeAttribute('aria-disabled'); else el.setAttribute('aria-disabled', 'true'); }
     for (const el of document.querySelectorAll<HTMLElement>('.nav-row, .title-button')) el.toggleAttribute('data-over', el === over && (placeAt(el) !== null || opens(el)));
     for (const el of document.querySelectorAll<HTMLElement>('.row[data-row]')) el.toggleAttribute('data-taken', ids.includes(el.dataset.row!));
     const place = placeAt(over);
@@ -53,6 +53,7 @@ function begin(ids: string[], start: PointerEvent) {
     on.abort(); cancelAnimationFrame(frame); card.remove(); delete root.dataset.dragging;
     if (root.hasPointerCapture(start.pointerId)) root.releasePointerCapture(start.pointerId);
     for (const name of ['takes', 'opens', 'over', 'taken']) for (const el of document.querySelectorAll(`[data-${name}]`)) el.removeAttribute(`data-${name}`);
+    for (const el of document.querySelectorAll('.nav-row[aria-disabled]')) el.removeAttribute('aria-disabled');
     // The browser says that something was pressed. Nothing was.
     const still = (click: MouseEvent) => { click.stopPropagation(); click.preventDefault(); };
     addEventListener('click', still, true); setTimeout(() => removeEventListener('click', still, true), 0);

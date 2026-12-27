@@ -235,7 +235,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   leave.current = close;
   const offers = useRef<() => Command[]>(() => []);
   offers.current = () => [
-    { id: 'write-link', name: 'Add a link', keys: [], group: 'Write', run: startLink }, ...(canArchive ? [{ id: 'write-once', name: once, keys: [], group: 'Write', run: () => go(undefined, undefined, true) } as Command] : []), { id: 'write-remind', name: 'Remind me if nobody answers', keys: [], group: 'Write', run: pickRemind },
+    { id: 'write-link', name: 'Add a link', keys: [], group: 'Write', run: startLink }, ...(canArchive ? [{ id: 'write-once', name: once, keys: [], group: 'Write', run: () => go(undefined, undefined, true) } as Command] : []), { id: 'send-later', name: 'Send later', keys: ['mod+shift+Enter'], group: 'Write', run: pickTime }, { id: 'write-remind', name: 'Remind me if nobody answers', keys: [], group: 'Write', run: pickRemind },
     ...replies.map((reply): Command => ({ id: `reply-${reply.id}`, name: reply.name, note: 'Saved reply', keys: [], group: 'Write', run: () => call(reply) })), { id: 'save-reply', name: 'Save as reply', keys: [], group: 'Write', run: () => void saveReply() },
   ];
   useLayoutEffect(() => { editor.close = () => leave.current(); editor.commands = () => offers.current(); editor.put = (text) => rich.current.put(text); return () => { editor.close = editor.commands = editor.put = null; }; }, []);
