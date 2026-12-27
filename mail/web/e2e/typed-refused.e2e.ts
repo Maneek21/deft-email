@@ -2,13 +2,18 @@
 import { expect, type Page } from '@playwright/test';
 import { newTask } from './deft-states.ts';
 import { asked, toasts } from './hand.ts';
-import { isPhone, open, openRow, put, settled, standInOnly, test, turn } from './page.ts';
+import { isPhone, open, openRow, put, settled, standInOnly, test } from './page.ts';
 
 const line = (page: Page) => page.locator('.unsure'), again = (page: Page) => line(page).getByRole('button', { name: 'Open it again' });
 const refuse = (page: Page, of: 'makeTask' | 'makePage' | 'makeEvent', text = 'This project is closed.') => put(page, { refuseNext: { text, fix: 'Ask Tomás for another one.', of } });
 const more = async (page: Page, name: string) => { await page.getByRole('button', { name: 'More', exact: true }).last().click(); await page.getByRole('menuitem', { name }).click(); };
 const card = (page: Page, name: string) => page.getByRole('dialog', { name });
 const things = (page: Page) => page.evaluate(() => (window.standIn as unknown as { links: { title: string }[] }).links.map((one) => one.title));
+/** This device has no line, also when the page is loaded anew. Then nothing goes out, and nobody can wonder whether it did. */
+const noLine = async (page: Page, on: boolean) => {
+  await page.addInitScript(() => { if (sessionStorage.getItem('no-line')) Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false }); });
+  await page.evaluate((on) => { if (on) sessionStorage.setItem('no-line', '1'); else sessionStorage.removeItem('no-line'); Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => !on }); dispatchEvent(new Event(on ? 'offline' : 'online')); }, on);
+};
 /** The messages at the foot are gone, and with them their buttons. */
 const quiet = async (page: Page) => { await page.clock.fastForward(9000); await expect(page.locator('.toast')).toHaveCount(0); };
 
@@ -103,7 +108,7 @@ test('a task that was given without a line, and refused after the page was loade
   await open(page);
   await openRow(page, 'proof');
   await newTask(page);
-  await turn(page, 'offline', true);
+  await noLine(page, true);
   const task = card(page, 'New task');
   await task.locator('#task-title').fill('Ask for a cooler grey');
   await task.getByRole('button', { name: /^Create task/ }).click();
@@ -111,7 +116,7 @@ test('a task that was given without a line, and refused after the page was loade
   await page.waitForTimeout(300);
   await page.reload();
   await refuse(page, 'makeTask');
-  await turn(page, 'offline', false);
+  await noLine(page, false);
   await expect.poll(async () => { await page.clock.runFor(500); return toasts(page).innerText(); }).toContain('“Ask for a cooler grey” was not saved in Deft. This project is closed.');
   await openRow(page, 'proof');
   await expect(line(page)).toContainText('“Ask for a cooler grey” was not saved in Deft.');
@@ -137,7 +142,7 @@ test('when the one that was made anew is refused, the line about the first one s
   await anew.click();
   await refuse(page, 'makeTask');
   await task.getByRole('button', { name: /^Create task/ }).click();
-  await expect(line(page)).toContainText('The new one was not saved: This project is closed. Ask Tomás for another one. So much was made in Deft since');
+  await expect(line(page)).toContainText('The new one was not saved: This project is closed. Ask Tomás for another one. Email can not ask Deft for the first one any more. Look there.');
   await expect(line(page)).toHaveCount(1);
   await settled(page);
   await page.reload();
@@ -147,4 +152,67 @@ test('when the one that was made anew is refused, the line about the first one s
   await task.getByRole('button', { name: /^Create task/ }).click();
   await expect(page.locator('a.chip')).toHaveCount(1);
   await expect(line(page)).toHaveCount(0);
+});
+
+test('the one that was made anew is refused after the page was loaded anew: the line still says that nobody knows of the first one', async ({ page }) => {
+  standInOnly(page, 'Deft refuses with words of our own');
+  await open(page);
+  await openRow(page, 'proof');
+  await put(page, { loseDeft: 'too much since' });
+  await newTask(page);
+  const task = card(page, 'New task');
+  await task.getByRole('button', { name: /^Create task/ }).click();
+  await line(page).getByRole('button', { name: 'It is missing, make it anew' }).click();
+  await task.locator('#task-title').fill('Ask for a cooler grey');
+  await noLine(page, true);
+  await task.getByRole('button', { name: /^Create task/ }).click();
+  await expect(page.locator('.links')).toContainText('Saving in Deft');
+  await page.waitForTimeout(300);
+  await page.reload();
+  await refuse(page, 'makeTask');
+  await noLine(page, false);
+  await expect.poll(async () => { await page.clock.runFor(500); return toasts(page).innerText(); }).toContain('The new “Ask for a cooler grey” was not saved in Deft. This project is closed.');
+  await openRow(page, 'proof');
+  await expect(line(page)).toContainText('Nobody knows whether “Ask for a cooler grey” was saved in Deft. The new one was not saved: This project is closed.');
+  await line(page).getByRole('button', { name: 'It is missing, make it anew' }).click();
+  await expect(task.locator('#task-title')).toHaveValue('Ask for a cooler grey');
+});
+
+test('a permission that Deft wants after an answer was lost leaves it open what was done, and both can be seen to', async ({ page }) => {
+  standInOnly(page, 'an answer that is lost, and a permission that is taken back');
+  await open(page, 'asks');
+  await page.evaluate(() => { const one = window.standIn as unknown as { options: { asks: boolean }; fetch: typeof fetch }, real = one.fetch; one.options.asks = false; let first = true; one.fetch = async (url, init) => { if (first && /\/event$/.test(String(url))) { first = false; one.options.asks = true; await real(url, init); return Response.json({ error: { code: 'broken', text: 'No.', fix: null } }, { status: 502 }); } return real(url, init); }; });
+  await openRow(page, 'proof');
+  await more(page, 'Make an event');
+  const event = card(page, 'New event');
+  await event.locator('#event-title').fill('Look at the proof');
+  await event.getByRole('button', { name: /^(Save|Allow in Deft)/ }).click();
+  await expect.poll(async () => { await page.clock.runFor(500); return toasts(page).innerText(); }).toContain('Deft must first allow Email to make events.');
+  await expect(line(page)).toContainText('Nobody knows whether “Look at the proof” was saved in Deft.');
+  await expect(toasts(page)).not.toContainText('was not saved in Deft');
+});
+
+test('"Open it again" in a message asks before it takes the place of a card with something typed in it', async ({ page }) => {
+  standInOnly(page, 'Deft refuses with words of our own');
+  await open(page);
+  await openRow(page, 'proof');
+  await more(page, 'Make an event');
+  const event = card(page, 'New event'), task = card(page, 'New task'), question = page.getByRole('dialog', { name: 'Throw it away?' }), foot = toasts(page).getByRole('button', { name: 'Open it again' });
+  await event.locator('#event-title').fill('Look at the proof');
+  await put(page, { slow: 400 });
+  await refuse(page, 'makeEvent', 'Your calendar is closed.');
+  await event.getByRole('button', { name: /^Save/ }).click();
+  await newTask(page);
+  await task.locator('#task-title').fill('Ask for a cooler grey');
+  await foot.click();
+  // Pressed twice it is one question.
+  await foot.click({ force: true, timeout: 1000 }).catch(() => {});
+  await expect(question).toHaveCount(1);
+  await question.getByRole('button', { name: 'Keep it' }).click();
+  await expect(question).toHaveCount(0);
+  await expect(task.locator('#task-title')).toHaveValue('Ask for a cooler grey');
+  await page.keyboard.press('Escape');
+  await question.getByRole('button', { name: 'Throw it away' }).click();
+  await line(page).getByRole('button', { name: 'Open it again' }).click();
+  await expect(event.locator('#event-title')).toHaveValue('Look at the proof');
 });

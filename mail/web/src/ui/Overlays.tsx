@@ -1,5 +1,6 @@
 import '../styles/later.css';
 import { createElement, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Archive, Ban, Bell, BellOff, BookmarkPlus, BookPlus, CalendarPlus, ChevronLeft, ChevronRight, Clock, CornerUpLeft, Download, FileCode, FolderPlus, Forward, ListFilter, Mail, MailOpen, Mails, MessageSquareText, MoveRight, Pencil, Plus, Printer, ReplyAll, Search, ShieldAlert, SquareCheck, Star, Tag, Trash2 } from 'lucide-react';
 import type { Attachment, Remind, ThreadRow } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
@@ -29,7 +30,7 @@ import { Menu } from './Floating.tsx';
 import { Dialog, KindIcon } from './Dialog.tsx';
 import { EventCard, SaveCard, TaskCard, useKeepFile } from '../deft/cards.tsx';
 import { lastFrom } from '../deft/guess.ts';
-import { hear } from '../deft/notes.ts';
+import { hear, isQuestion } from '../deft/notes.ts';
 import { caps, iconOf } from './icons.ts';
 import { Labels } from './Labels.tsx';
 import { Rail } from './Rail.tsx';
@@ -138,19 +139,20 @@ function SignOut() {
   // Counted in every tab and in what they keep together, again and again while this is open.
   const rev = useMail((m) => m.rev), [all, setAll] = useState<{ drafts: number; presses: number } | null>(null), [busy, setBusy] = useState(false);
   useEffect(() => { let on = true; const look = () => void mail.unsentAll().then((now) => { if (on) setAll(now); }, () => { if (on) setAll({ drafts: mail.drafts.unsent(), presses: mail.waiting.length }); }); look(); const clock = setInterval(look, 1000); return () => { on = false; clearInterval(clock); }; }, [rev]);
-  const drafts = all?.drafts ?? 0, presses = all?.presses ?? 0, notes = hear(mail).size, unsent = drafts + presses + notes;
-  const what = [drafts && many(drafts, 'draft that is not saved', 'drafts that are not saved'), presses && many(presses, 'change that has not gone out', 'changes that have not gone out'), notes && many(notes, 'private note that you have begun', 'private notes that you have begun')].filter(Boolean).join(' and ');
+  const forms = useApp((s) => s.typed ?? 0), open = useMail((m) => m.unsure.length), begun = [...hear(mail).keys()], asks_ = begun.filter(isQuestion).length;
+  const drafts = all?.drafts ?? 0, presses = all?.presses ?? 0, notes = begun.length - asks_, stay = notes + asks_ + open + forms, unsent = drafts + presses + stay;
+  const all_ = [drafts && many(drafts, 'draft that is not saved', 'drafts that are not saved'), presses && many(presses, 'change that has not gone out', 'changes that have not gone out'), notes && many(notes, 'private note that you have begun', 'private notes that you have begun'), asks_ && many(asks_, 'question to Defty that you have begun', 'questions to Defty that you have begun'), open && many(open, 'thing for Deft that is not settled', 'things for Deft that are not settled'), forms && many(forms, 'form that is not saved', 'forms that are not saved')].filter(Boolean), what = [all_.slice(0, -1).join(', '), all_.at(-1)].filter(Boolean).join(' and ');
   if (!all) return null;
   return <Dialog title="Sign out of Email?" onClose={close} width={440} first={unsent ? '.btn.ghost' : '.btn.primary'}><div className="card-form">
-    {unsent > 0 && <div className="notice unsent" data-tone="blocked" role="alert"><p><strong>There {unsent === 1 ? 'is' : 'are'} {what}.</strong> {mail.line.up && !notes ? `Wait a moment, or ${unsent === 1 ? 'it is' : 'they are'} lost.` : `${mail.line.up ? '' : 'Email cannot be reached. '}If you sign out now, ${unsent === 1 ? 'it is' : 'they are'} lost.`}</p></div>}
+    {unsent > 0 && <div className="notice unsent" data-tone="blocked" role="alert"><p><strong>There {what.startsWith('1 ') ? 'is' : 'are'} {what}.</strong> {mail.line.up && !stay ? `Wait a moment, or ${unsent === 1 ? 'it is' : 'they are'} lost.` : `${mail.line.up ? '' : 'Email cannot be reached. '}If you sign out now, ${unsent === 1 ? 'it is' : 'they are'} lost.`}</p></div>}
     <p>Your mail is deleted from this device. It stays with your mail provider.</p><p className="quiet small-text">{FAR}</p>
     <div className="card-foot"><button type="button" className="btn ghost" onClick={close}>Stay signed in</button><button type="button" className={unsent ? 'btn danger' : 'btn primary'} aria-busy={busy} disabled={busy} onClick={() => { setBusy(true); void mail.signOut().finally(close); }}>{unsent ? `Sign out and lose ${unsent === 1 ? 'it' : 'them'}` : 'Sign out'}</button></div></div></Dialog>;
 }
 
 /** Something was typed under it. Escape means that it stays. */
 function ThrowAway({ overlay }: { overlay: Extract<Overlay, { kind: 'throw' }> }) {
-  // It was on its way, and is saved by now: there is nothing left to ask about.
-  const { go } = overlay, some = useApp((s) => Boolean(s.typed || s.wish));
+  // It was on its way, and is saved by now: there is nothing left to ask about, whatever is typed in another form.
+  const { go } = overlay, [forms] = useState(() => get().typed ?? 0), some = useApp((s) => Boolean(s.typed && s.typed >= forms));
   useEffect(() => { if (!some) closeWindow(overlay); }, [some, overlay]);
   return <Dialog title="Throw it away?" onClose={close} width={360} first=".btn.ghost"><div className="card-form"><p>What you typed is not saved.</p>
     <div className="card-foot"><button type="button" className="btn ghost" onClick={close}>Keep it</button><button type="button" className="btn danger" onClick={() => { close(); set({ sure: true }); try { go(); } finally { set({ sure: false }); } }}>Throw it away</button></div></div></Dialog>;
@@ -193,12 +195,14 @@ function MenuFor({ overlay }: { overlay: Extract<Overlay, { ids: string[] }> }) 
 }
 /** A rule for mail like this, where all of it is from one sender. */
 const always = (ids: string[]): MenuItem[] => (mayRule(ids) ? [{ label: 'Always do this with such mail', icon: ListFilter, run: () => setTimeout(() => set({ overlay: { kind: 'rule', of: ids } }), 0) }] : []);
+/** Settings that somebody is in the middle of go for this too. One question is enough for both steps, and an answer begins when they have gone. */
+const answer = (id: string, mode: 'reply' | 'forward'): void => { if (asks(get().setup && get().typed, () => answer(id, mode))) return; flushSync(() => show(id, true)); compose(mode); };
 /** `at`: it was opened in the list, where the buttons over a thread are not beside it. */
 function moreItems(ids: string[], first: ThreadRow, at?: DOMRect): MenuItem[] {
   const may = ids.some((id) => maySort(id)), box = mail.mailbox(first.mailbox), unread = hasUnread(ids), starred = !lacksStar(ids), back = toInbox(ids);
   const phone = isPhone(), one = ids.length === 1 ? mail.threads.get(ids[0]!) : undefined, them = one && lastFrom(one.messages), over = (kind: 'move' | 'label' | 'snooze') => () => setTimeout(() => set({ overlay: { kind, ids, ...(at ? { at } : {}) } }), 0);
   return [
-    ...(at && ids.length === 1 && maySend(first.id) ? [{ label: 'Reply', icon: CornerUpLeft, run: () => { show(first.id, true); compose('reply'); } }, { label: 'Forward', icon: Forward, run: () => { show(first.id, true); compose('forward'); } }] as MenuItem[] : []),
+    ...(at && ids.length === 1 && maySend(first.id) ? [{ label: 'Reply', icon: CornerUpLeft, run: () => answer(first.id, 'reply') }, { label: 'Forward', icon: Forward, run: () => answer(first.id, 'forward') }] as MenuItem[] : []),
     ...(at && may ? [{ label: archiveWord(ids), icon: back ? CornerUpLeft : Archive, keys: ['E'], run: () => archive(ids) }, { label: 'Snooze', icon: Clock, keys: ['B'], run: over('snooze') }] as MenuItem[] : []),
     ...(at && ids.length === 1 ? [{ label: 'Make a task', icon: SquareCheck, keys: ['T'], run: () => setTimeout(() => set({ overlay: { kind: 'task', id: first.id } }), 0) }] : []),
     ...(phone && one && maySend(first.id) ? [{ label: 'Reply all', icon: ReplyAll, run: () => compose('all') }, { label: 'Forward', icon: Forward, run: () => compose('forward') }] as MenuItem[] : []),

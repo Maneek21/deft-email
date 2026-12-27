@@ -60,7 +60,7 @@ function Form({ box, answers, kept, typed: says, leave, close }: { box: Mailbox;
   };
   const allow = () => void run(async () => {
     const url = await goThere(box.kind === 'graph' ? 'microsoft' : 'google', answers.provider, box.id, '', AbortSignal.timeout(30_000), { box: box.id, kept: own });
-    if (framed) window.open(url, '_blank', 'noopener'); else { goFor(url); await new Promise((go) => setTimeout(go, 1500)); }
+    if (framed) window.open(url, '_blank', 'noopener'); else await goFor(url, changed);
   });
   const name = answers.provider;
   const changed = differs(own, first);

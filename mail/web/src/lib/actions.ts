@@ -16,7 +16,7 @@ let readTimer: ReturnType<typeof setTimeout> | undefined, openTimer: ReturnType<
 /** Shows a thread. It counts as read after a second, so passing through does not mark everything read. */
 export function show(id: string | null, open = false) {
   const s = get();
-  if (asks((s.setup && s.typed) || (s.wish && s.asking !== id), () => show(id, open))) return;
+  if (asks(s.setup && s.typed, () => show(id, open))) return;
   clearTimeout(readTimer); clearTimeout(openTimer);
   set({ current: id, writing: null, opened: open || (s.opened && id !== null), asking: s.asking === id ? id : null, setup: null });
   mail.current = id;
@@ -67,7 +67,7 @@ export function targets(s: State = get()): string[] {
 /** Of what was chosen only what the list still shows stays chosen. */
 export function prune() { const { selected } = get(); if (!selected.size) return; const there = new Set(visible()); if ([...selected].some((id) => !there.has(id))) set({ selected: new Set([...selected].filter((id) => there.has(id))) }); }
 export function goTo(where: Where, { box = get().box, label = null }: { box?: string | null; label?: string | null } = {}) {
-  if (asks(get().typed || get().wish, () => goTo(where, { box, label }))) return;
+  if (asks(get().typed, () => goTo(where, { box, label }))) return;
   mail.current = null;
   set({ where, box, label, search: null, selected: new Set(), current: null, opened: false, writing: null, overlay: null, asking: null, setup: null, above: 0 });
   mail.look(queries(get()));

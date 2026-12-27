@@ -1,8 +1,8 @@
 /** A private note that was begun is not lost: kept with every letter, for one person, beside its thread. */
 import { expect, type Page } from '@playwright/test';
-import { lostTask, notKnown } from './deft-states.ts';
-import { goTo, toasts } from './hand.ts';
-import { isPhone, open, openRow, settled, standInOnly, test, turn } from './page.ts';
+import { lostTask, newTask, notKnown } from './deft-states.ts';
+import { goTo, openSettings, toasts } from './hand.ts';
+import { isPhone, open, openRow, put, settled, standInOnly, test, turn } from './page.ts';
 
 const field = (page: Page) => page.getByRole('textbox', { name: 'Private note' });
 /** On a phone the details lie over the mail. */
@@ -125,6 +125,52 @@ test('whoever signs out by hand is told of the notes they have begun, and then n
   await expect(page.getByRole('heading', { name: 'You are signed out' })).toBeVisible();
   expect(await lies(page, 'pays late')).toBe(false);
   expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => !['deft-email:look', 'deft-email:leaving'].includes(key)))).toEqual([]);
+});
+
+test('whoever signs out by hand is told of everything else that would be lost with it', async ({ page }) => {
+  standInOnly(page, 'an answer of Deft that is lost');
+  await open(page, 'defty');
+  await openRow(page, 'proof');
+  await page.locator('.thread-bar').getByRole('button', { name: 'Ask Defty' }).click();
+  await page.locator('.defty').getByRole('textbox').fill('Say yes, and propose Friday');
+  await put(page, { loseDeft: 'not made' });
+  await newTask(page);
+  await page.getByRole('dialog', { name: 'New task' }).getByRole('button', { name: /^Create task/ }).click();
+  await expect(page.locator('.unsure')).toHaveCount(1);
+  await settled(page);
+  const asks = page.getByRole('dialog', { name: 'Sign out of Email?' });
+  await openRow(page, 'ravi');
+  if (isPhone(page)) await page.getByRole('button', { name: 'Back to the list' }).click();
+  await signOut(page);
+  await expect(asks.getByRole('alert')).toHaveText('There is 1 question to Defty that you have begun and 1 thing for Deft that is not settled. If you sign out now, they are lost.');
+  await asks.getByRole('button', { name: 'Stay signed in' }).click();
+  if (isPhone(page)) return;
+  await openSettings(page);
+  const box = page.locator('.set-box').first();
+  await box.getByRole('button').first().click();
+  await box.getByRole('textbox', { name: 'Name in the menu' }).fill('Studio');
+  await signOut(page);
+  await expect(asks.getByRole('alert')).toHaveText('There is 1 question to Defty that you have begun, 1 thing for Deft that is not settled and 1 form that is not saved. If you sign out now, they are lost.');
+  await asks.getByRole('button', { name: 'Sign out and lose them' }).click();
+  await expect(page.getByRole('heading', { name: 'You are signed out' })).toBeVisible();
+  expect(await lies(page, 'propose Friday')).toBe(false);
+});
+
+test('a question to Defty goes along when its thread gets another name', async ({ page }) => {
+  standInOnly(page, 'two threads become one');
+  await open(page, 'defty');
+  await openRow(page, 'ravi');
+  await page.locator('.thread-bar').getByRole('button', { name: 'Ask Defty' }).click();
+  const field_ = page.locator('.defty').getByRole('textbox');
+  await field_.fill('Say yes');
+  await turn(page, 'join', 'lena', 'ravi');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('deft-email:notes'))).toContain('"defty lena"');
+  await expect(field_).toHaveValue('Say yes');
+  await field_.press('End'); await page.keyboard.type(' to Friday');
+  await page.reload();
+  await openRow(page, 'lena');
+  await page.locator('.thread-bar').getByRole('button', { name: 'Ask Defty' }).click();
+  await expect(field_).toHaveValue('Say yes to Friday');
 });
 
 test('another person who signs in never sees the note, and the one who wrote it finds it again', async ({ page }) => {
