@@ -18,9 +18,9 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 
 | Folder | What is in it |
 | --- | --- |
-| `src/data/` | The mail as the page knows it. `mail.ts` holds it together, `book.ts` rows and lists, `rows.ts` what a press does to a row, `drafts.ts` what is written, `versions.ts` when two versions of a draft are one, `uploads.ts` the files that go up, `waiting.ts` what waits, `copy.ts` the local copy, `stream.ts` the events, `session.ts` who is signed in, `tabs.ts` which tabs are open, `start.ts` the start at its own address, `names.ts` whose mail a window is for that Deft has opened. Loaded right after the first picture: `out.ts` what was pressed goes out, `saving.ts`, `upload.ts`, `reading.ts`, `signing.ts`, `tidy.ts`, `restored.ts`. Loaded where they are needed: `framed.ts` with `frame.ts` in a frame of Deft, `for.ts` in that window ([FRAME.md](FRAME.md)) |
+| `src/data/` | The mail as the page knows it. `mail.ts` holds it together, `book.ts` rows and lists, `rows.ts` what a press does to a row, `drafts.ts` what is written, `versions.ts` when two versions of a draft are one, `uploads.ts` the files that go up, `waiting.ts` what waits, `copy.ts` the local copy, `stream.ts` the events, `session.ts` who is signed in, `tabs.ts` which tabs are open, `start.ts` the start at its own address, `names.ts` whose mail a window is for that Deft has opened. Loaded right after the first picture: `out.ts` what was pressed goes out, `written.ts` what is written is kept in the browser's store, `saving.ts`, `upload.ts`, `reading.ts`, `signing.ts`, `tidy.ts`, `restored.ts`. Loaded where they are needed: `framed.ts` with `frame.ts` in a frame of Deft, `for.ts` in that window ([FRAME.md](FRAME.md)) |
 | `src/data/stand-in/` | A made-up server inside the page that answers the whole contract. Not in the built client |
-| `src/lib/` | State of the screen, keys (`commands.ts`), what lies over the list and how it goes away (`back.ts`), words, times, the page of one message |
+| `src/lib/` | State of the screen, keys (`commands.ts`) and what else people call them (`also.ts`), what a person does with threads (`actions.ts`, and in `deeds.ts` what is only done from a menu, a window or a thread), what lies over the list and how it goes away (`back.ts`), words, times, the page of one message |
 | `src/ui/` | The screens. `Part.tsx` loads what comes after the first list, and says so when a part fails |
 | `src/write/` | Writing, sending, and everything a mail of ours can become on its way |
 | `src/replies/` | Saved replies: `words.ts` what one becomes on its way into a mail and out of it, `Slash.tsx` the list beside the line, `Kept.tsx` where they are named, changed and sorted |
@@ -48,6 +48,7 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 - **What the browser does not keep** stays in memory and is tried again. `mail.atRisk()` counts it, for the one warning before the page is left. The other tabs hear of it through a lock of the browser with the number in its name.
 - **A session of somebody else** in the store ends this tab, and this tab never ends that session (`mail.foreign`). Whoever has to look first whose it is calls `mail.enter(may)`: when it is not theirs, nothing is shown, and it stays as it is.
 - **`mail.gate`** is what stands in place of the mail in a frame of Deft and in a window that Deft has opened (`Gate` in `ui/SignIn.tsx`). It calls nobody by name. `mail.call` gives no answer any more when the session it was asked with is over; whoever waits for something else looks at `mail.life` afterwards.
+- **Two things can be away, and the page says which:** this device has no line, or Email does not answer. `noLine` and `whenBack` in `lib/store.ts` have the words for both.
 - **While there is no line** the page asks by itself with growing pauses, and begins the stream again after a sleep or a minute out of sight (`mail.seen`).
 - **Rows that the page fetched by itself** go in with `book.show`, which changes no number. `book.tell` is for what the server tells of its own accord.
 - **`mail.unsure`** holds what was meant for Deft and of which nobody knows whether it was made. It goes out no more by itself: `mail.tryAgainFor(one)` or `mail.settled(one)`. Where `open.anew` stands, trying again never helps: the person looks in Deft, and the card that went along with the press opens again with another key.
@@ -61,7 +62,7 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 
 ## Writing
 
-- **`src/write/index.tsx`** is what the rest of the page calls: `compose(mode, { to, subject, text })`, `openDraft(id)`, `sendDraft(id, { sure, goAt, people })`, `stopSending(id)`, `takeBack(out)`, `changeTime(out, at)`, `discard(id)`, `answerInvite(…)`, `leaveList(…)`. What an answer begins with is in `answer.ts`, and what happens from Send on in `going.ts`. The editor (`Writing.tsx`) comes with the thread and is not part of the first load. It is shown when `writing` in the store is the id of a draft in `mail.drafts`: at the foot of its thread, in place of a thread for a new message, over the whole page on a phone.
+- **`src/write/index.tsx`** is what the rest of the page calls: `compose(mode, { to, subject, text })`, `openDraft(id)`, `sendDraft(id, { sure, goAt, people })`, `stopSending(id)`, `takeBack(out)`, `changeTime(out, at)`, `answerInvite(…)`, `leaveList(…)`. What an answer begins with is in `answer.ts`, and what happens from Send on in `going.ts`. The editor (`Writing.tsx`) comes with the thread and is not part of the first load, and neither is what happens when somebody turns away from it (`away.ts`). It is shown when `writing` in the store is the id of a draft in `mail.drafts`: at the foot of its thread, in place of a thread for a new message, over the whole page on a phone.
 - **`RichText.tsx`** is the field, on Squire. What is pasted or dropped is built anew by `clean.ts`: words, bold, italic, lists, links, quotes, tables and pictures that came with it, nothing else, whatever the clipboard says of itself. `forEditor` is for words that were saved elsewhere and are shown in the page itself: their looks stay, but no styles, names or addresses that this page would follow. The address of a picture from outside waits in `data-away` and goes back with the words. A saved draft keeps the looks it has. A picture in the text is an upload whose place is `mail-file:<id>`, as the contract says.
 - **`mail.drafts.write(id, change)`** keeps every change on the device at once and saves it a moment later, and each second while a person types on. `mail.drafts.state(id)` is what the small word beside Send says: `saved`, `saving`, `here` (on this device only) or `not`. `mail.drafts.twins(id)` are other versions of the same draft (`versionOf`): both are shown and the person chooses.
 - **`check.ts`** decides what stands in the way of sending, one thing after the other. Only some of it can be passed with "Send anyway".
@@ -85,22 +86,27 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 
 - **What a key does is decided by what is on the screen** (`onKey` in `lib/commands.ts`), never by where the focus is. Keys for threads work only while the list or the thread has the page. Escape, `?` and Ctrl K work everywhere. A control keeps its own keys. The frame of a mail hands its keys on, so they follow the same rules.
 - **An action is only for what is seen:** the open thread, or rows that are chosen and in the list (`targets`, `seen` in `lib/actions.ts`). What was chosen goes with the list it was chosen in.
+- **The right button of the mouse opens the menu of a row**, or of all that are chosen when it is one of them (`at` in the store is where). It is the same menu as "More" and has the same keys beside its words.
+- **The menu has names from 1600 px on**, until somebody chooses (`wide` in the store is null before that).
 - **`lib/back.ts` holds the order in which things close**, for Escape and for the way back of a phone. The state of the screen gives the layers; a menu or a window puts itself on top with `useWindow`, and `useFocusInside` does that for them. Each open thing is one step in the history of the browser on a phone. When the browser does not answer within half a second, the steps are counted anew.
 - **The focus is set in a layout effect**, together with what opens. A thread that was asked for with `intoThread(id)` takes it when it is drawn, and no other one does.
 
 ## Parts
 
-- The first load holds the list and what keeps the mail safe. Everything else is a `part(…)`: `ahead()` fetches it when the page rests, the settings and connecting once the first list stands. A part that is here is drawn at once.
+- The first load holds the list and what keeps the mail safe, and weighs 125 KB at most (`e2e/build.test.ts`). Everything else is a `part(…)`: `ahead()` fetches it when the page rests, the settings and connecting once the first list stands. A part that is here is drawn at once.
+- What stands over the list or beside it is asked for at once, while the mail is read, and never pushes the rows: the first ones are drawn together with a notice (`notices` in `List.tsx`), and the first places of the wide menu stand there until its rest comes below them.
+- A module that both the first list and a part use goes wholly into the first load. So what only parts need stands in a file of its own.
 - A part that breaks or does not come shows a sentence and "Try again" in its place. When the server answers and the file is still not there, the page is loaded anew: it is from before an update.
-- `styles/later.css` holds the looks of all parts and is loaded before each. `mail.css` and `controls.css` hold those of the list.
+- `styles/later.css` holds the looks of all parts, with `shared.css` for what several of them wear, and is loaded before each. `mail.css` and `controls.css` hold those of the list.
 - The visible height of the page is kept on the root (`--view-height`, `--view-top`, `--under`), so windows and messages stay above the keyboard of a phone.
 
 ## Sizes and movement
 
 - **Letters, line heights and what depends on them are in `rem`, and the widths at which the page changes are in `em`.** So whoever sets larger letters in the browser gets the layout that has room for them. The heights of the rows are worked out in `List.tsx` and follow `lib/letters.ts`. Gaps and icons stay in pixels.
 - **What is looked for first comes first in a row**: who, what about, what they want. Names of labels give their room to the subject and leave their mark.
-- **Nothing moves longer than 200 ms**, nothing moves the text that is being read, and with less motion nothing moves. The row that leaves is closed by `close()` in `List.tsx`. Mail that arrives by itself is just there.
+- **Nothing moves longer than 200 ms**, nothing moves the text that is being read, and with less motion nothing moves. The row that leaves is closed by `close()` in `ui/motion.ts`. Mail that arrives by itself is just there.
 - **A message at the foot lies over nothing.** `--toasts` is how high the messages are, and what stands under them gives way: the list, the words above the tools of a phone, a window. `e2e/toasts.e2e.ts` looks at every width.
+- **A group with nothing in it takes no room.** Only "Needs you" stays, because it is good news.
 - What waits keeps the place of what comes. A picture that was not asked for has a box with its description.
 
 ## Search and setup

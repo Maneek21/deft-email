@@ -1,3 +1,4 @@
+@import './shared.css';
 @import '../rules/rules.css';
 /* What comes after the first list: the thread, what stands beside it, the windows, the settings and the sign-in. Whatever is loaded later brings it along, before its own. */
 .menu { position: fixed; min-width: 14.5rem; max-width: min(21.25rem, calc(100vw - 16px)); max-height: calc(100dvh - 16px); overflow-y: auto; padding: 5px; border: 1px solid var(--ghost-border); border-radius: var(--radius-md); background: var(--surface-container); box-shadow: var(--shadow-pop); animation: fade var(--motion-fast) var(--ease-enter); }
@@ -90,7 +91,7 @@ textarea.input { display: block; padding-block: 7px; resize: none; }
 .file-name { display: flex; min-width: 0; white-space: nowrap; font-size: .8125rem; font-weight: 500; line-height: 1.125rem; }
 .file-size { font-size: .75rem; line-height: 1rem; color: var(--outline); }
 .line-note { display: flex; align-items: center; gap: 8px; min-height: 34px; margin-bottom: 8px; padding: 2px 4px 2px 11px; border-radius: var(--radius-md); background: var(--surface-container-high); color: var(--on-surface-variant); font-size: .75rem; line-height: 1rem; }
-.line-note > svg { flex: none; }
+.line-note > svg { flex: none; } .line-note > .btn { min-width: 0; max-width: 15rem; }
 .html-mail iframe { display: block; width: 100%; height: 0; border: 0; }
 .html-mail[data-paper] iframe { border: 1px solid var(--ghost-border); border-radius: 12px; background: #fff; color-scheme: light; }
 .message:has(> .message-body > .html-mail[data-paper]) .message-body { padding-left: 0; padding-top: 12px; }
@@ -186,7 +187,6 @@ textarea.input { display: block; padding-block: 7px; resize: none; }
 .palette-row { display: flex; align-items: center; gap: 11px; min-height: 36px; padding: 0 12px; border-radius: 8px; font-size: .84375rem; cursor: pointer; }
 .palette-row > svg { flex: none; color: var(--on-surface-variant); }
 .palette-row[aria-selected="true"] { background: var(--bg-active); }
-.palette-none { padding: 24px; text-align: center; color: var(--outline); }
 .help { padding: 8px 24px 4px; overflow-y: auto; columns: 2; column-gap: 40px; }
 .help section { break-inside: avoid; margin-bottom: 16px; }
 .help h3 { margin-bottom: 4px; font-size: .75rem; font-weight: 600; color: var(--outline); }
@@ -198,8 +198,13 @@ textarea.input { display: block; padding-block: 7px; resize: none; }
 .wrong { color: var(--status-blocked-fg); font-size: .8125rem; font-weight: 500; }
 .btn.wide { min-height: 38px; width: 100%; }
 .chip .ring { width: 10px; height: 10px; border-width: 1.5px; }
-@media (max-width: 73.75em) {
-  .thread-bar .pill:not(:has(.defty-mark)) { font-size: 0; gap: 0; padding: 0 8px; }
+/* The names of the buttons over a thread go when they have no room beside each other, whatever took it. The one of Defty goes last. */
+@media (min-width: 45.0625em) {
+  .thread-bar { container: bar / inline-size; }
+  /* What is written is as wide as what is read. */
+  .thread-foot > :not(.reply-row) { max-width: 48.5rem; }
+  @container bar (max-width: 35.75em) { .pill:not(:has(.defty-mark)) { font-size: 0; gap: 0; padding: 0 8px; } }
+  @container bar (max-width: 30em) { .pill { font-size: 0; gap: 0; padding: 0 8px; } }
 }
 @media (max-width: 62.5em) {
   .thread-scroll { padding-inline: 18px; }
@@ -211,6 +216,8 @@ textarea.input { display: block; padding-block: 7px; resize: none; }
 }
 @media (max-width: 45em) {
   .segments button, .input, .rail-row, .hints button { position: relative; min-height: 44px; }
+  /* The sentence has a line of its own, and what can be done stands below it. */
+  .line-note { flex-wrap: wrap; gap: 0; padding: 9px 2px 0; } .line-note > svg { margin: 0 8px 0 10px; } .line-note > .grow { flex: 1 0 calc(100% - 40px); } .line-note > .btn { max-width: 100%; }
   .fold button::after, .quoted-button::after, .face::after { content: ""; position: absolute; inset: min(0px, calc(50% - 22px)) min(0px, calc(50% - 22px)); }
   .fold button, .quoted-button { position: relative; }
   .input, .palette-field input { font-size: 1rem; }

@@ -304,15 +304,16 @@ test('the wish stands over Send, is changed there, and goes with one press', asy
 test('on a thread the same choice stands in Ctrl K, and only where the last word is mine', async ({ page }) => {
   test.skip(isPhone(page));
   await open(page); await openRow(page, 'ravi');
+  const offered = option(page).filter({ hasText: REMIND });
   await command(page, 'nobody answers');
-  await expect(option(page)).toHaveCount(0);
+  await expect(offered).toHaveCount(0);
   await page.keyboard.press('Escape');
   // Neither does the key do anything there.
   await page.keyboard.press('w');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await openRow(page, 'quote');
   await command(page, 'nobody answers');
-  await expect(option(page)).toHaveCount(1);
+  await expect(offered).toHaveCount(1);
   await page.keyboard.press('Enter');
   await page.getByRole('dialog', { name: REMIND }).getByRole('button', { name: /Tomorrow morning/ }).click();
   await expect(page.locator('.wait-chip')).toContainText('Reminds you tomorrow, 8:00 AM');

@@ -8,7 +8,7 @@ import type { Mailbox } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
 import type { Out } from '../data/routes.ts';
 import { kept } from '../hand/early.ts';
-import { ask } from '../lib/actions.ts';
+import { ask } from '../lib/deeds.ts';
 import { allowed, askToNotify, canNotify } from '../lib/notify.ts';
 import { leaveSetup } from '../lib/back.ts';
 import { framed, mail, set, toast, useMail } from '../lib/store.ts';
@@ -20,7 +20,7 @@ import { Rules } from '../rules/Kept.tsx';
 import { SavedReplies } from '../replies/Kept.tsx';
 import { byHand } from '../team/gone.ts';
 import { Shared } from '../team/People.tsx';
-import { BoxMark } from '../ui/Shell.tsx';
+import { BoxMark } from '../ui/Places.tsx';
 import { isAddress } from '../write/address.ts';
 import { LinkForm, RichText, Tools, type Rich } from '../write/RichText.tsx';
 import '../write/write.css';
@@ -77,7 +77,7 @@ function Box({ box, open: first }: { box: Mailbox; open: boolean }) {
     if (gone) { mail.disconnected(box.id); toast(`${box.name} is disconnected. Your mail is still with your mail provider.`); }
     setAsking(false);
   };
-  return <li className="set-box"><h3><button type="button" className="set-box-head" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}><BoxMark id={box.id} name={box.name} /><span className="grow"><strong className="ellipsis">{box.name}</strong><span className="quiet ellipsis">{box.email}{box.shared ? ', shared' : ''}</span></span><span className={`small-text ${tone ? 'tone-review' : 'quiet'}`}>{text}</span>{open ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}</button></h3>
+  return <li className="set-box"><h3><button type="button" className="set-box-head" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}><BoxMark id={box.id} name={box.name} /><span className="grow"><strong className="ellipsis">{box.name}</strong>{(box.name !== box.email || box.shared) && <span className="quiet ellipsis">{[box.name !== box.email && box.email, box.shared && 'shared'].filter(Boolean).join(', ')}</span>}</span><span className={`small-text ${tone ? 'tone-review' : 'quiet'}`}>{text}</span>{open ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}</button></h3>
     <div id={id} hidden={!open}>{open && <div className="set-box-body">
       {box.may === 'manage' && box.health.state !== 'signed-out' && box.cannotSend && <div className="notice" data-tone="review"><p><strong>Sending does not work.</strong> {box.cannotSend.text}</p><button type="button" className="btn secondary small" onClick={() => set({ setup: { reconnect: box.id, from: 'settings' } })}>Sign in again</button></div>}
       {box.may === 'manage' && box.health.state === 'signed-out' && <div className="notice" data-tone="review"><p>{box.health.text}</p><button type="button" className="btn secondary small" onClick={() => set({ setup: { reconnect: box.id, from: 'settings' } })}>Sign in again</button></div>}

@@ -3,11 +3,12 @@
  * One database for each Deft address, workspace and person, and every tab of this browser writes into it. So whatever rests on what lies there is one transaction with a look at it.
  * A browser can refuse to give one, close it, or have no room: every write says whether it was kept.
  */
-import type { Draft, Message, Reply, Thread, ThreadRow } from '../../../shared/types.ts';
+import type { Message, Reply, Thread, ThreadRow } from '../../../shared/types.ts';
 import type { Out } from './routes.ts';
 import { standsAt } from './rows.ts';
 import { pressOf, sends, type SendRequest, type Waiting } from './waiting.ts';
-import { hear, firstOf, meet, type Writing } from './versions.ts';
+import { load } from './client.ts';
+import type { Writing } from './versions.ts';
 import type { Upload } from './uploads.ts';
 
 export type Me = Out<'me'>;
@@ -28,12 +29,16 @@ export type Kept = { me: Me | null; event: number | null; rows: ThreadRow[]; wai
 /** What became of words that were to be written down. `two`: other words lay there, so these ones stand beside them as `other`. `gone`: another tab has sent it or thrown it away. */
 export type Put = { is: 'kept' | 'taken'; one: Writing } | { is: 'two'; one: Writing; other: Writing } | { is: 'gone' } | { is: 'not' };
 const STORES = ['about', 'rows', 'threads', 'pictures', 'waiting', 'writing', 'files'] as const;
-type Store = (typeof STORES)[number];
+export type Store = (typeof STORES)[number];
 
 export const answer = <T>(ask: IDBRequest<T>) => new Promise<T>((done, fail) => { ask.onsuccess = () => done(ask.result); ask.onerror = () => fail(ask.error!); });
 
 /** Null when it can not be had now: then it is done the next time. */
 const tidy = () => import('./tidy.ts').catch(() => null);
+type Written = typeof import('./written.ts');
+type Rest<F> = F extends (copy: Copy, ...all: infer A) => unknown ? A : never;
+let written: Written | null = null;
+export const bringWritten = async (): Promise<Written | null> => (written ??= await load(() => import('./written.ts')).catch(() => null));
 
 export class Copy {
   private db: IDBDatabase | null = null;
@@ -100,7 +105,7 @@ export class Copy {
   }
   full = false;
   /** For what a person wrote or pressed. When there is no room, the copy of the mail makes some: that can be fetched again. */
-  private async words<T>(stores: readonly Store[], work: (store: (name: Store) => IDBObjectStore) => T | Promise<T>): Promise<T | null> {
+  async words<T>(stores: readonly Store[], work: (store: (name: Store) => IDBObjectStore) => T | Promise<T>): Promise<T | null> {
     this.full = false;
     const first = await this.in(stores, 'readwrite', work);
     if (first !== null || !this.full) return first;
@@ -265,97 +270,15 @@ export class Copy {
   }
 
   // ── What the person writes ──────────────────────────────────────
-  /** Everything that names a draft by the page's own key goes along to its new name. */
-  private async rename(store: (name: Store) => IDBObjectStore, from: string, to: string) {
-    const [waiting, files, writing] = await Promise.all([answer(store('waiting').getAll()) as Promise<Waiting[]>, answer(store('files').getAll()) as Promise<Upload[]>, answer(store('writing').getAll()) as Promise<Writing[]>]);
-    for (const one of waiting) if (one.what.is === 'send' && one.what.draft === from) store('waiting').put({ ...one, what: { ...one.what, draft: to } });
-    for (const one of files) if (one.draft === from) store('files').put({ ...one, draft: to });
-    for (const one of writing) if (one.of === from) store('writing').put({ ...one, of: to });
-    store('writing').delete(from);
-  }
-  /**
-   * Writes down what this tab holds of a draft. `from`: its name until now, when it has got another one. `saw`: what this tab last saw there.
-   * `own`: these are its words, or those of a closed tab that nobody else has. `aside`: the name of a second version, for when somebody else's words lie there that this tab has never seen.
-   */
-  async keepWriting(one: Writing, tab: string, saw: string | undefined, aside: string, from = one.id, own = one.unsaved && one.by === tab): Promise<Put> {
-    const put = await this.words<Put>(['writing', 'waiting', 'files'], async (store) => {
-      const all = store('writing'), get = (id: string) => answer(all.get(id)) as Promise<Writing | undefined>, byKey = await answer(all.index('key').get(one.key)) as Writing | undefined;
-      // Words that lay there and do not any more are not lost: whoever wrote over them had seen them.
-      const fresh = own && (one.mark === undefined || one.mark !== saw || (await get(from))?.mark === one.mark);
-      // A draft of its own from now on: its old name goes, unless somebody has written there what this tab has never seen. Thrown away there meanwhile, it stays so.
-      let moved = false;
-      if (from !== one.id && !one.draft) {
-        const old = await get(from);
-        if (old?.thrown !== undefined && old.mark === one.mark) return { is: 'gone' };
-        if (old && !(old.unsaved && old.by !== tab && old.mark !== saw && old.mark !== one.mark)) { await this.rename(store, from, one.id); moved = true; }
-        from = one.id;
-      }
-      const there = [from === one.id ? undefined : await get(from), await get(one.id) ?? byKey].filter((x, i, some) => x !== undefined && some.findIndex((y) => y?.id === x.id) === i) as Writing[];
-      if (!there.length && !moved && one.unsaved && !own && saw !== undefined) return { is: 'gone' };
-      let mine = one, taken = false, other: Writing | null = null;
-      for (const row of there) {
-        const is = meet(row, mine, tab, saw, fresh && !taken && mine.unsaved);
-        if ('put' in is) { mine = is.put; continue; }
-        // A thing that another tab throws away goes on its own way.
-        if (row.thrown !== undefined) return { is: 'gone' };
-        if ('two' in is) { const { draft: _, going: __, ...words } = mine; other = { ...words, id: aside, key: aside, asked: false, draft: null, of: firstOf(row) }; }
-        // Those words began before the server had given the draft an id.
-        mine = row.draft || !mine.draft ? row : hear(row, mine.draft, row.server); taken = true;
-      }
-      // The server has given it an id, here or in another tab.
-      const id = mine.draft?.id ?? there.find((x) => x.draft)?.id ?? mine.id;
-      if (mine.id !== id) mine = { ...mine, id };
-      for (const old of new Set([from, one.id, ...there.map((x) => x.id)])) if (old !== id) await this.rename(store, old, id);
-      all.put(mine);
-      if (!other) return { is: taken ? 'taken' : 'kept', one: mine };
-      all.put(other);
-      return { is: 'two', one: mine, other };
-    });
-    return put ?? { is: 'not' };
-  }
-  /** What the server says a draft is now. Nothing that somebody wrote is written over by it. Null: it was thrown away here, or nothing is kept. */
-  async hearWriting(draft: Draft, server: string): Promise<Writing | null> {
-    return this.in(['writing', 'waiting', 'files'], 'readwrite', async (store) => {
-      const all = store('writing'), old = (await answer(all.get(draft.id)) ?? (draft.key ? await answer(all.index('key').get(draft.key)) : undefined)) as Writing | undefined;
-      if (old?.thrown !== undefined) return null;
-      const now = hear(old, draft, server);
-      if (old && old.id !== now.id) await this.rename(store, old.id, now.id);
-      if (now !== old) all.put(now);
-      return now;
-    });
-  }
+  // It is in written.ts, which comes right after the first picture (`bringWritten`). From then on every step begins in the moment in which it is asked for.
+  async keepWriting(...all: Rest<Written['keepWriting']>): Promise<Put> { const how = written ?? await bringWritten(); return how ? how.keepWriting(this, ...all) : { is: 'not' }; }
+  async hearWriting(...all: Rest<Written['hearWriting']>): Promise<Writing | null> { const how = written ?? await bringWritten(); return how ? how.hearWriting(this, ...all) : null; }
+  async dropWriting(...all: Rest<Written['dropWriting']>): Promise<void> { const how = written ?? await bringWritten(); await how?.dropWriting(this, ...all); }
+  async throwWriting(...all: Rest<Written['throwWriting']>): Promise<void> { const how = written ?? await bringWritten(); await how?.throwWriting(this, ...all); }
+  async bringWriting(...all: Rest<Written['bringWriting']>): Promise<void> { const how = written ?? await bringWritten(); await how?.bringWriting(this, ...all); }
+  async endWriting(...all: Rest<Written['endWriting']>): Promise<boolean | null> { const how = written ?? await bringWritten(); return how ? how.endWriting(this, ...all) : null; }
   /** Everything that is written, and the files that still go up, as every tab has left them. Null: nothing is kept. */
   async written(): Promise<{ writing: Writing[]; files: Upload[] } | null> { return this.in(['writing', 'files'], 'readonly', async (store) => { const [writing, files] = await Promise.all([answer(store('writing').getAll()) as Promise<Writing[]>, answer(store('files').getAll()) as Promise<Upload[]>]); return { writing, files }; }); }
-  /** Gone from the server too, or sent: nothing of it stays, unless somebody wrote in it what this tab has never seen, or it left as a mail in another tab that has no answer yet. */
-  async dropWriting(id: string, mark?: string) {
-    await this.in(['writing', 'waiting'], 'readwrite', async (store) => {
-      const [old, waiting] = await Promise.all([answer(store('writing').get(id)) as Promise<Writing | undefined>, answer(store('waiting').getAll()) as Promise<Waiting[]>]);
-      if (old && !(old.unsaved && old.mark !== mark && mark !== undefined) && !waiting.some((one) => one.what.is === 'send' && one.what.draft === id && one.left)) store('writing').delete(id);
-    });
-  }
-  /** Thrown away, until this moment not for good. Words that this tab has never seen are not its to throw away. */
-  async throwWriting(one: Writing, until: number) { await this.words(['writing'], async (store) => { const old = await answer(store('writing').get(one.id)) as Writing | undefined; if (!old?.unsaved || old.mark === one.mark) store('writing').put({ ...one, thrown: until }); return true; }); }
-  /** Taken back in time: it takes the place of what lies there as thrown away. `from`: the name it was thrown away with. When there is no room for it that goes at least, or the next page would throw it away for good. */
-  async bringWriting(one: Writing, from: string) {
-    const step = (work: (store: (name: Store) => IDBObjectStore) => unknown) => this.words(['writing', 'waiting', 'files'], async (store) => {
-      const [old, there] = await Promise.all([from, one.id].map((id) => answer(store('writing').get(id)) as Promise<Writing | undefined>));
-      // Somebody goes on with it there, or what was written after the undo was quicker.
-      if ([old, there].every((x) => !x || x.thrown !== undefined)) await work(store);
-      return true;
-    });
-    if (await step(async (store) => { if (from !== one.id) await this.rename(store, from, one.id); store('writing').put(one); }) === null) await step((store) => { store('writing').delete(from); });
-  }
-  /** The time is over. False: somebody goes on with it, or another version still needs this draft of the server. `other`: another page threw it away. When its mark is gone, that page has seen to it. */
-  async endWriting(id: string, draft: string | null, other = false): Promise<boolean | null> {
-    return this.in(['writing', 'files'], 'readwrite', async (store) => {
-      const all = await answer(store('writing').getAll()) as Writing[], mine = all.find((one) => one.id === id);
-      if (mine ? mine.thrown === undefined : other) return false;
-      for (const one of await answer(store('files').getAll()) as Upload[]) if (one.draft === id) store('files').delete(one.id);
-      store('writing').delete(id);
-      return !all.some((one) => one.id !== id && draft !== null && one.draft?.id === draft);
-    });
-  }
-
   /** False when it is not kept. */
   async keepFile(one: Upload): Promise<boolean> { return (await this.words(['files'], (store) => { store('files').put(one); return true; })) ?? false; }
   /** Whether it still waits here. Another tab can have brought it up, or the person took it out there. Null: nobody can say. */

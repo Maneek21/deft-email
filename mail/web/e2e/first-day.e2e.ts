@@ -1,0 +1,294 @@
+/** What somebody expects who comes from another mail program and opens this one for the first time. */
+import { expect, type Page } from '@playwright/test';
+import { command, editor, openSettings } from './hand.ts';
+import { isPhone, open, openRow, row, settled, test, turn } from './page.ts';
+
+const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
+const wider = async (page: Page) => { await page.setViewportSize({ width: 1440, height: 900 }); await button(page, 'Wide menu').click(); };
+
+test('the menu has the same places with names and without, and all of the row with one\'s own name opens what is behind it', async ({ page }) => {
+  test.skip(isPhone(page));
+  await open(page);
+  const places = () => page.locator('.sidebar .places .nav-row').evaluateAll((all) => all.map((one) => (one.getAttribute('aria-label') ?? one.textContent!).replace(/[,\d].*/, '').trim())), narrow = await places();
+  await wider(page);
+  expect((await places()).slice(0, 8)).toEqual(narrow.slice(0, 8));
+  await expect.poll(async () => (await places())[8]).toBe('More');
+  await page.locator('.sidebar').getByText('Ines Marlow').click();
+  await expect(page.getByRole('menuitem', { name: 'Settings' })).toBeVisible();
+});
+test('on a phone nobody is offered the keys of a keyboard', async ({ page }) => {
+  await open(page);
+  if (isPhone(page)) await button(page, 'Places').click();
+  await button(page, /more options/).click();
+  await expect(page.getByRole('menuitem', { name: 'Settings' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Keyboard shortcuts' })).toHaveCount(isPhone(page) ? 0 : 1);
+});
+test('a large screen begins with a menu that has names, and what somebody has chosen stays', async ({ page }) => {
+  test.skip(isPhone(page));
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  await expect(page.locator('.sidebar').getByText('Clients')).toBeVisible();
+  // There is room for the details beside it all the same.
+  await page.locator('.row [data-main]').first().click();
+  await expect(page.locator('aside.rail')).toBeVisible();
+  await button(page, 'Narrow menu').click();
+  await expect(button(page, 'Wide menu')).toBeVisible();
+  await page.reload();
+  await expect(button(page, 'Wide menu')).toBeVisible();
+  // On a smaller one the mail needs the room.
+  await page.evaluate(() => { localStorage.removeItem('deft-email:look'); });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.reload();
+  await expect(button(page, 'Wide menu')).toBeVisible();
+});
+test('what is written is as wide as what is read, however large the screen is', async ({ page }) => {
+  test.skip(isPhone(page));
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  await openRow(page, 'proof');
+  const wide = async (what: string) => { const { x, width } = (await page.locator(what).boundingBox())!; return [x, x + width]; }, [from = 0, to = 0] = await wide('.messages');
+  await page.keyboard.press('r');
+  const [left = 0, right = 0] = await wide('.composer');
+  expect([from - left, right - to]).toEqual([8, 8]);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('c');
+  await expect(page.locator('.composer.fresh .subject')).toBeVisible();
+  expect((await wide('.composer.fresh .split'))[1]).toBeLessThan(to + 30);
+});
+test('a sender that is no person is called by the whole name', async ({ page }) => {
+  await open(page);
+  await openRow(page, 'gutter');
+  await expect(button(page, 'Always from The Gutter')).toBeVisible();
+  await page.getByRole('button', { name: 'Reply', exact: true }).click();
+  await expect(page.locator('.rich')).toHaveAttribute('data-placeholder', 'Write to The Gutter');
+});
+test('a new message: from the people Tab goes to the subject and then to the text, and Cc and Bcc have their keys', async ({ page }) => {
+  test.skip(isPhone(page));
+  await open(page);
+  await page.keyboard.press('c');
+  await expect(page.getByLabel('To', { exact: true })).toBeFocused();
+  await page.keyboard.type('ada@post.example');
+  await page.keyboard.press('Tab'); await page.keyboard.press('Tab');
+  await page.keyboard.type('Paper for the spring');
+  await expect(page.getByLabel('Subject')).toHaveValue('Paper for the spring');
+  await page.keyboard.press('Tab');
+  await expect(editor(page)).toBeFocused();
+  await expect(page.getByLabel('Cc', { exact: true })).toHaveCount(0);
+  for (const [key, line] of [['Control+Shift+C', 'Cc'], ['Control+Shift+B', 'Bcc']] as const) { await page.keyboard.press(key); await expect(page.getByLabel(line, { exact: true })).toBeFocused(); }
+  // In a reply too, where one line says to whom it goes.
+  await page.keyboard.press('Escape');
+  await openRow(page, 'proof');
+  await page.keyboard.press('r');
+  await expect(editor(page)).toBeFocused();
+  await page.keyboard.press('Control+Shift+C');
+  await expect(page.getByLabel('Cc', { exact: true })).toBeFocused();
+});
+test('a word such as from: that is only begun finds nothing yet, and nobody is told so', async ({ page }) => {
+  await open(page);
+  if (isPhone(page)) await button(page, 'Search').click(); else await page.keyboard.press('/');
+  await page.keyboard.type('from:');
+  await expect(page.locator('.search-help')).toBeVisible();
+  await page.waitForTimeout(150);
+  await expect(page.getByText('Nothing found')).toHaveCount(0);
+  await page.keyboard.type('hanne');
+  await expect(page.locator('.search-line')).toContainText('5 threads found');
+});
+test('Ctrl K knows the words of other programs, leads to what stands in the settings, and to the search when nothing fits', async ({ page }) => {
+  test.skip(isPhone(page));
+  await open(page);
+  const first = page.locator('.palette-row').first();
+  for (const [typed, name] of [['trash', 'Bin'], ['compose', 'New message'], ['vacation', 'Out of office'], ['filter', 'Always do this with such mail'], ['rules', 'Rules'], ['signature', 'Signature'], ['notifications', 'Preferences']] as const) { await command(page, typed); await expect(first, typed).toContainText(name); await page.keyboard.press('Escape'); }
+  await command(page, 'templates');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Saved replies' })).toBeInViewport();
+  await page.keyboard.press('Escape');
+  await command(page, 'coffee beans');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('searchbox')).toHaveValue('coffee beans');
+  await expect(page.getByRole('searchbox')).toBeFocused();
+});
+test('the key Delete deletes, and can be taken back', async ({ page }) => {
+  test.skip(isPhone(page));
+  await open(page);
+  await openRow(page, 'proof');
+  await page.keyboard.press('Delete');
+  await expect(page.locator('.toasts')).toContainText('Thread moved to the bin.');
+  await page.keyboard.press('z');
+  await expect(row(page, 'proof')).toBeVisible();
+  // Where somebody writes it is a key of the text.
+  await page.keyboard.press('r');
+  await page.keyboard.type('Yes'); await page.keyboard.press('Home'); await page.keyboard.press('Delete');
+  await expect(editor(page)).toHaveText('es');
+  await expect(row(page, 'proof')).toBeVisible();
+});
+test('with Shift the mouse chooses from the open thread on', async ({ page }) => {
+  test.skip(isPhone(page));
+  await open(page);
+  const rows = page.locator('.row [data-main]'), chosen = page.locator('.row[data-chosen="true"]');
+  await rows.nth(1).click();
+  await rows.nth(4).click({ modifiers: ['Shift'] });
+  await expect(chosen).toHaveCount(4);
+  // What was chosen before and let go is no beginning any more.
+  await page.keyboard.press('Escape');
+  await rows.nth(6).click();
+  await rows.nth(5).click({ modifiers: ['Shift'] });
+  await expect(chosen).toHaveCount(2);
+});
+test('the right button opens the menu of the row under it, and of all that are chosen', async ({ page }) => {
+  test.skip(isPhone(page));
+  await open(page);
+  const menu = page.getByRole('menu', { name: 'More' }), main = (id: string) => row(page, id).locator('[data-main]');
+  await openRow(page, 'proof');
+  await main('po').click({ button: 'right' });
+  await expect(menu).toBeVisible();
+  await expect(row(page, 'po')).toHaveAttribute('data-asked', 'true');
+  // Not the open one, but the one that was pressed. And what comes next opens in the same place.
+  const at = (await menu.boundingBox())!;
+  await menu.getByRole('menuitem', { name: 'Move to' }).click();
+  const next = (await page.getByRole('menu', { name: 'Move to' }).boundingBox())!;
+  expect(next.x).toBe(at.x);
+  await page.getByRole('menuitem', { name: 'Archive' }).click();
+  await expect(row(page, 'po')).toHaveCount(0);
+  await expect(row(page, 'proof')).toBeVisible();
+  await main('lead').click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Reply', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'New website for a law firm' })).toBeVisible();
+  await expect(editor(page)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await main('proof').click({ modifiers: ['Control'] }); await main('home').click({ modifiers: ['Control'] });
+  await main('home').click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Archive' }).click();
+  await expect(page.locator('.toasts')).toContainText('2 threads archived.');
+});
+test('R pressed before the text of the mail is here begins the reply as soon as it is', async ({ page }) => {
+  test.skip(isPhone(page));
+  await open(page, 'slow=400');
+  await expect(page.locator('.row[data-row]').first()).toBeVisible();
+  await page.keyboard.press('j'); await page.keyboard.press('r');
+  // Until then no key is one for the thread.
+  await page.keyboard.press('e');
+  await expect(editor(page)).toBeFocused();
+  await expect(page.locator('.toast')).toHaveCount(0);
+});
+test('answered by keys alone: after each Send the keyboard is on the thread in the list, and j goes to the one below', async ({ page }) => {
+  test.skip(isPhone(page));
+  await open(page);
+  const order = await page.locator('.row [data-main]').evaluateAll((all) => all.slice(0, 4).map((one) => one.closest<HTMLElement>('.row')!.dataset.row)), current = page.locator('.row[data-current="true"]');
+  for (const id of order) {
+    await page.keyboard.press('j');
+    await expect(current).toHaveAttribute('data-row', id!);
+    await page.keyboard.press('r');
+    await expect(editor(page)).toBeFocused();
+    await page.keyboard.type('Yes, please.');
+    await page.keyboard.press('Control+Enter');
+    await expect(editor(page)).toHaveCount(0);
+    expect(await page.evaluate(() => document.activeElement?.closest<HTMLElement>('.row')?.dataset.row)).toBe(id);
+    await expect(current).toBeInViewport();
+  }
+});
+test('answered without a line: the list says that the reply waits to go out, and not that it is a draft', async ({ page }) => {
+  await open(page);
+  await openRow(page, 'ravi');
+  await page.getByRole('button', { name: 'Reply', exact: true }).click();
+  await editor(page).fill('On the train, more tonight.');
+  await turn(page, 'offline', true);
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(button(page, 'Stop and edit')).toBeVisible();
+  await expect(button(page, /^(Go on|Reply)$/)).toHaveCount(0);
+  if (isPhone(page)) await button(page, 'Back to the list').click();
+  await expect(row(page, 'ravi')).toContainText('Waits to go out');
+  await expect(row(page, 'ravi')).not.toContainText('Draft');
+  await turn(page, 'offline', false);
+  await expect(row(page, 'ravi')).toContainText('Goes out in a moment');
+  await expect(row(page, 'ravi')).not.toContainText('Waits');
+});
+test('while nothing goes out it is said what is away: Email itself, or the line of this device', async ({ page }) => {
+  await open(page);
+  await openRow(page, 'ravi');
+  await page.getByRole('button', { name: 'Reply', exact: true }).click();
+  await editor(page).fill('More tonight.');
+  await turn(page, 'offline', true);
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.locator('.waits-line')).toContainText('It goes when Email answers again.');
+  await page.evaluate(() => dispatchEvent(new Event('offline')));
+  await expect(page.locator('.waits-line')).toContainText('It goes when you are back online.');
+});
+test('a group without any mail takes no room, and that nothing needs the person is said', async ({ page }) => {
+  await open(page);
+  const heads = () => page.locator('.group').allInnerTexts().then((all) => all.map((one) => one.split('\n')[0]!.replace(/\d+/, '').trim())), empty = (group: string) => page.evaluate((group) => { const world = window.standIn as unknown as { threads: Map<string, { group: string }>; changed: (all: unknown[]) => void }, all = [...world.threads.values()].filter((one) => one.group === group); for (const one of all) one.group = 'rest'; world.changed(all); }, group);
+  expect(await heads()).toEqual(['Needs you', 'Waiting on others', 'Everything else']);
+  await empty('waiting');
+  await expect.poll(heads).toEqual(['Needs you', 'Everything else']);
+  await empty('needs');
+  await expect.poll(heads).toEqual(['Needs you', 'Everything else']);
+  await expect(page.getByText('Nothing needs you right now.')).toBeVisible();
+});
+test('the line goes and comes: whoever has scrolled down keeps every thread under the thumb', async ({ page }) => {
+  await open(page);
+  const rows = page.locator('.rows');
+  await rows.evaluate((el) => { el.scrollTop = 330; });
+  await settled(page);
+  const at = () => page.evaluate(() => [...document.querySelectorAll('.row[data-row]')].map((one) => ({ id: one.getAttribute('data-row')!, y: Math.round(one.getBoundingClientRect().top) })).filter((one) => one.y > 330 && one.y < 520)), before = await at();
+  expect(before.length).toBeGreaterThan(1);
+  await turn(page, 'offline', true);
+  await expect(page.locator('.notice')).toBeVisible();
+  await settled(page);
+  expect(await at()).toEqual(before);
+  await turn(page, 'offline', false);
+  await expect(page.locator('.notice')).toHaveCount(0);
+  await settled(page);
+  expect(await at()).toEqual(before);
+});
+test('a mailbox that has no name but its address says it once in the settings', async ({ page }) => {
+  await open(page, 'state=first-run');
+  await page.getByLabel('Email address').fill('ines@gmail.example'); await page.keyboard.press('Enter');
+  await button(page, 'Use an app password instead').click();
+  await page.getByLabel('The password you made').fill('abcd efgh ijkl mnop'); await page.keyboard.press('Enter');
+  await expect(page.locator('.row[data-row]').first()).toBeVisible();
+  await openSettings(page);
+  await expect(page.locator('.set-box-head').getByText('ines@gmail.example')).toHaveCount(1);
+});
+
+test('a notice that stands there when the page opens pushes nothing down', async ({ page }) => {
+  await open(page, 'state=expired', false);
+  await expect(page.locator('.notice')).toBeVisible();
+  // The place of the first row, from the frame in which it is there.
+  await page.addInitScript(() => { const tops: number[] = []; Object.assign(window, { tops }); const look = () => { const row = document.querySelector('.row[data-row]'); if (row) tops.push(Math.round(row.getBoundingClientRect().top)); requestAnimationFrame(look); }; requestAnimationFrame(look); });
+  await page.reload();
+  await expect(page.locator('.notice')).toBeVisible();
+  await page.waitForTimeout(500);
+  expect([...new Set(await page.evaluate(() => (window as unknown as { tops: number[] }).tops))]).toHaveLength(1);
+});
+
+
+test('Escape out of a private note, and folding all messages, leave the keyboard in the thread', async ({ page }) => {
+  test.skip(isPhone(page), 'a keyboard');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page);
+  await openRow(page, 'proof');
+  await expect(page.locator('.message').nth(1)).toBeVisible();
+  const at = () => page.evaluate(() => document.activeElement?.closest('[data-message]')?.getAttribute('data-message') ?? (document.activeElement?.matches('[data-thread-scroll]') ? 'the thread' : document.activeElement?.tagName));
+  await page.keyboard.press('Shift+n');
+  await page.keyboard.type('Ask her again on Friday');
+  await page.keyboard.press('Escape');
+  expect(await at()).toBe('the thread');
+  await expect(page.locator('#team-note')).toHaveValue('Ask her again on Friday');
+  await page.keyboard.press('p');
+  const here = await at();
+  expect(here).toMatch(/^\d+$/);
+  await page.keyboard.press(';');
+  expect(await at()).toBe(here);
+  await page.keyboard.press(':');
+  expect(await at()).toBe(here);
+});
+
+test('when mail was last looked for is never cut off, however wide the window is', async ({ page }) => {
+  test.skip(isPhone(page), 'a phone has the whole width');
+  await open(page);
+  const cut: number[] = [];
+  for (let width = 760; width <= 1640; width += 20) {
+    await page.setViewportSize({ width, height: 800 });
+    if (await page.locator('.list-note [role="status"]').evaluate((el) => el.scrollWidth > el.clientWidth)) cut.push(width);
+  }
+  expect(cut).toEqual([]);
+});
