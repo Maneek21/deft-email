@@ -45,7 +45,7 @@ It goes up each time and is never used twice. The last part goes up for repairs,
 First of all stop others from getting it, by removing the tag:
 
 ```sh
-git push origin :refs/tags/mail-v0.2.0
+git push origin :refs/tags/mail-v0.2.0 && git tag -d mail-v0.2.0
 ```
 
 From then on `u` finds the version before it. Whoever has 0.2.0 already keeps it, because Email never takes a lower number. For them make 0.2.1:
