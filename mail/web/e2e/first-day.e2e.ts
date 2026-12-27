@@ -246,7 +246,7 @@ test('the first letter of a reply is a draft, also while the mail is not here, a
   await page.keyboard.type(' never');
   await page.keyboard.press('Control+Enter');
   await expect(composer).toContainText('Send this when it is.');
-  await expect(composer.locator('.to-chip')).toHaveText(/lena/i, { timeout: 10_000 });
+  await expect(composer.locator('.who-line')).toContainText(/lena/i, { timeout: 10_000 });
   await expect(editor(page)).toHaveText('Soon, else never');
   await expect(composer).not.toContainText('is not here yet');
   await slow(0);
@@ -298,7 +298,7 @@ test('a reply whose text does not come because the line goes is a draft, and not
   await row(page, 'more').locator('[data-main]').click();
   await button(page, 'Go on with your reply').click();
   await expect(editor(page)).toHaveText('Yes, we can');
-  await expect(composer.locator('.to-chip')).toHaveText(/lena/i);
+  await expect(composer.locator('.who-line')).toContainText(/lena/i);
   await expect(toasts).not.toContainText('archived');
 });
 test('a mail is not forwarded without its text, and the reply that waits there does not open in place of that', async ({ page }) => {
