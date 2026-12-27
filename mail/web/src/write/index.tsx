@@ -46,7 +46,7 @@ export function compose(mode: Mode, more: { to?: Address[]; cc?: Address[]; bcc?
   // It is here as soon as a thread is, and begins at once: the next key is not one for the thread any more.
   if (begins.answer) return begins.answer(id, mode);
   begins.soon = true;
-  void fetched(() => import('./answer.ts')).then(({ answer }) => { if (get().current === id) answer(id, mode); }, away).finally(() => { begins.soon = false; });
+  void fetched(() => import('./answer.ts')).then(({ answer }) => { begins.soon = false; if (get().current === id) answer(id, mode); }, () => { begins.soon = false; away(); });
 }
 /** Filled by answer.ts when it is loaded. `soon`: an answer was asked for and has not begun yet, so what is typed belongs to it. */
 export const begins: { answer?: (thread: string, mode: Exclude<Mode, 'new'>) => void; soon: boolean } = { soon: false };

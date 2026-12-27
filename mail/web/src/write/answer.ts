@@ -1,7 +1,7 @@
 /** What an answer begins with: who gets it, its subject and its files. It comes with the thread. */
 import type { Address, Attachment, Message, Thread } from '../../../shared/types.ts';
 import type { Body } from '../data/versions.ts';
-import { mail, sends, toast } from '../lib/store.ts';
+import { get, mail, sends, toast } from '../lib/store.ts';
 import { begins, openDraft, type Mode } from './index.tsx';
 import { whoGets } from './who.ts';
 
@@ -29,9 +29,16 @@ export function answer(id: string, mode: Exclude<Mode, 'new'>): void {
   if (waiting) { if (waiting.body.mode !== mode && thread && !mail.sending(waiting.id)) turnInto(waiting.id, mode, thread); return openDraft(waiting.id); }
   if (thread && !sends(mail.mailbox(thread.mailbox))) { toast('You may not send from this mailbox.', { fix: 'Ask whoever shares it with you for more.' }); return; }
   const body = thread && begin(thread, mode);
-  if (!body) { toast('The text of this thread is not here yet.', { ms: 3000 }); return; }
+  // The key came before the text did. The answer begins as soon as it is here, and until then no key is one for the thread. Nobody waits for that longer than a moment.
+  if (!thread && mail.line.up && !mail.missing.has(id)) {
+    begins.soon = true;
+    void Promise.race([mail.open(id), new Promise((go) => setTimeout(go, 4000))]).finally(() => { begins.soon = false; if (get().current !== id) return; if (mail.threads.has(id)) answer(id, mode); else notHere(); });
+    return;
+  }
+  if (!body) return notHere();
   openDraft(mail.drafts.write(null, { ...body, html: '', signature: true, quote: true }));
 }
+const notHere = () => { toast('The text of this thread is not here yet.', { ms: 3000 }); };
 begins.answer = answer;
 /** The words stay, and so do the people the person added, Bcc, and a subject they wrote. The rest follows the new kind. */
 export function turnInto(id: string, mode: Exclude<Mode, 'new'>, thread: Thread): void {

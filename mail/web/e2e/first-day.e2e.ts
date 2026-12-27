@@ -159,3 +159,12 @@ test('the right button opens the menu of the row under it, and of all that are c
   await menu.getByRole('menuitem', { name: 'Archive' }).click();
   await expect(page.locator('.toasts')).toContainText('2 threads archived.');
 });
+test('R pressed before the text of the mail is here begins the reply as soon as it is', async ({ page }) => {
+  test.skip(isPhone(page));
+  await open(page, 'slow=400');
+  await page.keyboard.press('j'); await page.keyboard.press('r');
+  // Until then no key is one for the thread.
+  await page.keyboard.press('e');
+  await expect(editor(page)).toBeFocused();
+  await expect(page.locator('.toast')).toHaveCount(0);
+});
