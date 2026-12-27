@@ -37,7 +37,7 @@ export function OutRow({ out, top, height, current }: { out: Outgoing; top: numb
 }
 
 export function ChosenBar() {
-  const n = useApp((s) => s.selected.size), rev = useMail((m) => m.book.rev), word = useMemo(() => archiveWord(), [n, rev]), menu = (kind: 'snooze' | 'move' | 'label') => () => set({ overlay: { kind, ids: targets() } }), phone = usePhone(), may = targets().some((id) => maySort(id));
+  const n = useApp((s) => s.selected).size, rev = useMail((m) => m.book.rev), word = useMemo(() => archiveWord(), [n, rev]), menu = (kind: 'snooze' | 'move' | 'label') => () => set({ overlay: { kind, ids: targets() } }), phone = usePhone(), may = targets().some((id) => maySort(id));
   return <div className="list-top chosen-bar"><h1 className="sr-only">Mail</h1><IconButton icon={X} label="Stop choosing" keys="Esc" onClick={() => set({ selected: new Set() })} /><p className="grow" role="status"><strong>{n}</strong><span className="long-word"> chosen</span></p>
     {!may ? <span className="quiet small-text">You can only read this mail.</span> : <><IconButton icon={word === 'Archive' ? Archive : Inbox} label={word} keys="E" onClick={() => archive()} /><IconButton icon={Clock} label="Snooze" keys="B" onClick={menu('snooze')} /><IconButton icon={Mail} label="Mark read or unread" onClick={() => toggleUnread()} />{!phone && <IconButton icon={Star} label="Star" keys="S" onClick={() => toggleStar()} />}<IconButton icon={Tag} label="Label" keys="L" onClick={menu('label')} /><IconButton icon={MoveRight} label="Move to" keys="V" onClick={menu('move')} /><IconButton icon={Trash2} label="Delete" keys="#" onClick={() => moveTo(targets(), 'bin')} /></>}</div>;
 }

@@ -72,6 +72,20 @@ test('a row follows a finger that was on it before the page could move rows', as
   await expect(status(page)).toContainText('archived');
   await expect(row(page, 'po')).toHaveCount(0);
 });
+test('a long press counts from the moment the finger came down, also when the page could not choose rows yet', async ({ page }) => {
+  test.skip(!isPhone(page));
+  let come = () => {};
+  const late = new Promise<void>((done) => { come = done; });
+  await page.route('**/motion-*.js', async (route) => { await late; await route.continue(); });
+  await open(page);
+  const box = (await row(page, 'po').boundingBox())!, client = await page.context().newCDPSession(page);
+  await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + 120, y: box.y + box.height / 2 }] });
+  await page.waitForTimeout(600);
+  come();
+  await expect(page.locator('.chosen-bar')).toBeVisible({ timeout: 2000 });
+  await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect(page.locator('.chosen-bar')).toBeVisible();
+});
 test('snooze until tomorrow', async ({ page }) => {
   await open(page);
   if (isPhone(page)) await swipe(page, 'lead', -220); else { await openRow(page, 'lead'); await page.keyboard.press('b'); }

@@ -130,9 +130,8 @@ export function onKey(event: KeyboardEvent) {
   if (key === 'mod+k') { if (at('[data-editor]')) return; event.preventDefault(); if (s.overlay?.kind === 'palette') closeTop(); else openOver('palette'); return; }
   if (key === 'Escape') { event.preventDefault(); return soon ? soon.end() : back(); }
   if (typing || (!bySecondHand(event) && (event.altKey || (isMac ? event.ctrlKey : event.metaKey)))) return;
-  // An answer that has not begun yet: what is typed goes into it, until somebody goes on to a button.
-  if (soon && event.key === 'Tab') soon.end();
-  else if (soon) {
+  // An answer that has not begun yet: what is typed goes into it.
+  if (soon) {
     const { key: sign } = event, { typed } = soon;
     if (sign === 'Backspace') soon.typed = typed.slice(0, -1); else if (sign === 'Enter') soon.typed += '\n'; else if (sign.length < 2 && !key.startsWith('mod+')) soon.typed += sign; else return;
     return event.preventDefault();
