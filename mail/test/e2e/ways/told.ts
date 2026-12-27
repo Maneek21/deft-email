@@ -46,7 +46,7 @@ export class Told {
   worker(): Promise<Worker> { return until(() => this.context.serviceWorkers().find((one) => one.url().startsWith(this.url)), 'there is no worker'); }
   /** Somebody looks at another tab, and the worker knows it. Before that it takes the page for looked at and says nothing. It asks as web/worker.ts does: some browsers only take the keyboard away, others hide the page. */
   async behind(other: Page): Promise<void> {
-    await expect.poll(async () => { await other.bringToFront(); return (await this.worker()).evaluate(async () => (await (self as unknown as ServiceWorkerGlobalScope).clients.matchAll({ type: 'window', includeUncontrolled: true })).some((one) => one.focused && one.visibilityState === 'visible')); }).toBe(false);
+    await expect.poll(async () => { await other.bringToFront(); return (await this.worker()).evaluate(async (other) => (await (self as unknown as ServiceWorkerGlobalScope).clients.matchAll({ type: 'window', includeUncontrolled: true })).some((one) => one.url !== other && one.focused && one.visibilityState === 'visible'), other.url()); }).toBe(false);
   }
   /** What stands on the screen of the device now. */
   async notices(): Promise<Shown[]> { return (await this.worker()).evaluate(async () => { const { registration } = self as unknown as ServiceWorkerGlobalScope; return (await registration.getNotifications()).map(({ title, body, tag }) => ({ title, body, tag })); }); }
@@ -72,7 +72,7 @@ export class Told {
     }, title);
   }
 }
-interface ServiceWorkerGlobalScope { registration: ServiceWorkerRegistration; clients: { matchAll(which: object): Promise<{ focused: boolean; visibilityState: string }[]> } }
+interface ServiceWorkerGlobalScope { registration: ServiceWorkerRegistration; clients: { matchAll(which: object): Promise<{ url: string; focused: boolean; visibilityState: string }[]> } }
 declare class NotificationEvent extends Event { constructor(type: string, init: { notification: Notification }) }
 
 /** The worker is there with all of its files. */
