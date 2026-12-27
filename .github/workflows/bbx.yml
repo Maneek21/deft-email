@@ -1,0 +1,13 @@
+name: Lines in the image
+on:
+  push:
+    branches: ['check/lines-in-the-image']
+permissions:
+  contents: read
+jobs:
+  lines:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - run: node t.cjs && docker run --rm -v "$PWD/t.sh:/t.sh" -v "$PWD/lines.sh:/lines.sh" alpine:3.24.2@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6 sh /t.sh
