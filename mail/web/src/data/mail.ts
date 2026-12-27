@@ -835,7 +835,8 @@ export class Mail {
   }
   /** `tried`: an earlier press for the same may have been done. */
   private wait_(what: Pressed, tried = false): Waiting {
-    const last = this.waiting.at(-1)?.n ?? 0, at = this.world.now();
+    // Above every line too: a wish that is tried again never takes the number of its own line, also when the clock was put back.
+    const last = Math.max(0, ...[...this.waiting, ...this.unsure].map((x) => x.n)), at = this.world.now();
     const one: Waiting = { n: Math.max(at * 1000 + Math.floor(Math.random() * 1000), last + 1), by: this.name, server: this.me?.server ?? '', at, offline: !this.line.up, what, ...(tried ? { tried } : {}) };
     this.waiting = [...this.waiting, one];
     this.keepWaiting(one);

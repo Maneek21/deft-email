@@ -241,7 +241,7 @@ test('Deft refuses a card in one window and takes the same card with other words
   await until(async () => (await it.waits(one)).length === 1);
   expect(await give(two, 'Ask the mill', key)).toMatchObject({ is: 'made', link: { title: 'Ask the mill' } });
   await until(() => stands(one, key)[0]?.[3]);
-  expect(stands(one, key)).toEqual([['Ask the mill about the grey', true, 'One from another window is there already. What you typed here can be missing in it.', true]]);
+  expect(stands(one, key)).toEqual([['Ask the mill about the grey', true, EARLIER, true]]);
   await until(async () => { const [row, ...more] = await it.waits(one); return more.length === 0 && row?.what.is === 'ask' && (row.what.ask.in as { key: string }).key === keyOf(one); });
   // A window that has read it since sees to it: then it is over in the first one too.
   const three = await it.open(), now = keyOf(one);
@@ -282,7 +282,7 @@ test('a refusal after an answer that was lost is a refusal too: what was typed s
   expect(await give(two, 'Ask the mill', key)).toMatchObject({ is: 'made' });
   await until(() => stands(one, key)[0]?.[3]);
   expect(stands(one, key)[0]![0]).toBe('Ask the mill about the grey');
-  await until(async () => { const all = await it.waits(one); return all.length === 1 && all[0]!.open?.text.startsWith('One from another window'); });
+  await until(async () => { const all = await it.waits(one); return all.length === 1 && all[0]!.open?.text === EARLIER; });
 });
 /** Nobody knows what became of the next press for Deft, and it has made nothing. */
 const loseNext = () => { it.server.loseDeft = 'not made'; };
@@ -399,6 +399,60 @@ test('a line of a closed window about something that this one knows to be in Def
   await settle();
   expect([one.mail.unsure, one.mail.waiting, inDeft()]).toEqual([[], [], ['Ask the mill']]);
 });
+test('a line that two windows show is tried again in one of them, which is closed before it has left: the other one takes it over, once', async () => {
+  const one = await it.open(), key = crypto.randomUUID();
+  await one.mail.open('proof');
+  loseNext();
+  expect(await give(one, 'Ask the mill', key)).toEqual({ is: 'open' });
+  await until(async () => (await it.waits(one)).length === 1);
+  const two = await it.open({ fetch: (url, init) => (/\/task$/.test(String(url)) ? new Promise(() => {}) : it.server.fetch(url, init)) });
+  await until(() => two.mail.unsure.length === 1);
+  void tryAgainFor(two.mail, two.mail.unsure[0]!);
+  await until(async () => { const [row, ...more] = await it.waits(one); return more.length === 0 && row && !row.open; });
+  await settle();
+  // While that window is there it is its own press.
+  expect([one.mail.unsure.length, one.mail.waiting, inDeft()]).toEqual([1, [], []]);
+  it.kill(two);
+  await until(async () => inDeft().length === 1 && !one.mail.unsure.length && !one.mail.waiting.length && (await it.waits(one)).length === 0);
+  await settle();
+  expect([one.mail.unsure, one.mail.waiting, inDeft()]).toEqual([[], [], ['Ask the mill']]);
+});
+test('a refused card that two windows show is refused once more in one and then saved in the other one with the very same words: nothing is left to say', async () => {
+  const one = await it.open(), key = crypto.randomUUID(), text = 'Ask the mill';
+  await one.mail.open('proof');
+  it.server.refuseNext = { text: 'This project is closed.', fix: '', of: 'makeTask' };
+  expect(await give(one, text, key)).toEqual({ is: 'not' });
+  await until(async () => (await it.waits(one)).length === 1);
+  const two = await it.open();
+  await two.mail.open('proof');
+  await until(() => two.mail.unsure.length === 1);
+  it.clock += 1000;
+  it.server.refuseNext = { text: 'This project is closed.', fix: '', of: 'makeTask' };
+  expect(await give(one, text, key)).toEqual({ is: 'not' });
+  expect(await give(two, text, key)).toMatchObject({ is: 'made' });
+  await until(async () => !one.mail.unsure.length && !two.mail.unsure.length && (await it.waits(one)).length === 0);
+  await settle();
+  expect([one.mail.unsure, one.mail.waiting, two.mail.unsure, inDeft()]).toEqual([[], [], [], [text]]);
+});
+test('a line that is tried again never takes its own number, also when the clock was put back: what was typed lies in the store until it is in Deft', async () => {
+  const one = await it.open();
+  await one.mail.open('proof');
+  vi.spyOn(Math, 'random').mockReturnValue(0.5);
+  for (const back of [0, 60_000]) {
+    loseNext();
+    expect(await give(one, `Ask the mill ${back}`, crypto.randomUUID())).toEqual({ is: 'open' });
+    await until(async () => (await it.waits(one)).length === 1);
+    const old = one.mail.unsure[0]!, late = it.hold(/\/task$/);
+    it.clock -= back;
+    const again = tryAgainFor(one.mail, old);
+    await until(() => late.held === 1);
+    expect((await it.waits(one)).map((x) => [x.open, x.n > old.n])).toEqual([[undefined, true]]);
+    late.go();
+    expect(await again).toMatchObject({ is: 'made' });
+    await until(async () => (await it.waits(one)).length === 0);
+  }
+  expect(inDeft()).toEqual(['Ask the mill 0', 'Ask the mill 60000']);
+});
 test('what is typed for Deft is in this window alone until it lies in the store, and a line that is tried again never leaves the store without it', async () => {
   const one = await it.open(), key = crypto.randomUUID(), copy = inside(one.mail).copy!, { storing } = one.mail.uploads;
   await one.mail.open('proof');
@@ -440,7 +494,7 @@ test('two windows hold the line of the same refused card when the thing of a thi
   await settle();
   const four = await it.reload(two);
   await until(() => four.mail.unsure.length === 1);
-  expect([all().length, stands(four, key), (await it.waits(four)).length]).toEqual([1, [[text, true, 'One from another window is there already. What you typed here can be missing in it.', true]], 1]);
+  expect([all().length, stands(four, key), (await it.waits(four)).length]).toEqual([1, [[text, true, EARLIER, true]], 1]);
 });
 test('a refused card that the store has no room for is in this window alone, so nobody else has seen to it', async () => {
   const one = await it.open(), two = await it.open(), key = crypto.randomUUID();

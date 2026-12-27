@@ -243,17 +243,21 @@ export function sameAgain(m: Mail, one: Waiting): Promise<Became> {
   return work;
 }
 /**
- * Deft has the thing of this card now. When it had refused this one, the thing came from another window. When nobody knew what became of this one, only the server can say whether it was made with these words: it is asked once more, and makes nothing twice.
+ * Deft has the thing of this card now, by this press or by another window. Only the server can say whether it was made with these words: it is asked once more, and makes nothing twice. The same where Deft had refused this one: it can be there since with the very same words.
  * Where another window has seen to this one, it took it out of the store, and nothing is left to do.
  */
 export async function elsewhere(m: Mail, one: Waiting) {
-  const { life } = m;
+  const { life } = m, { storing } = m.uploads;
   // What the store had no room for is not there either, and nobody else can have seen to it.
-  const kept = await (m.keeping.get(one.n) ?? true), now = m.unsure.find((x) => pressOf(x.what) === pressOf(one.what)), left = now && life === m.life && kept ? await m.copy?.withdraw(now.n, pressOf(now.what)) : null;
+  const kept = await (m.keeping.get(one.n) ?? true), now = m.unsure.find((x) => pressOf(x.what) === pressOf(one.what));
+  // Between the old row and the new one it lies nowhere but here.
+  storing.add(one);
+  const left = now && life === m.life && kept ? await m.copy?.withdraw(now.n, pressOf(now.what)) : null;
+  storing.delete(one);
   if (!now || life !== m.life || !m.unsure.includes(now)) return;
   // Another window with the same line can have been quicker, and has the words under the same number. That row is not touched.
   m.unsure = m.unsure.filter((x) => x !== now);
-  if (left !== false) { if (now.open?.no) apart(m, now, FROM_ANOTHER); else void sameAgain(m, now); }
+  if (left !== false) void sameAgain(m, now);
   m.changed();
 }
 /** The server said no: what was shown goes back, and the person hears why. */
