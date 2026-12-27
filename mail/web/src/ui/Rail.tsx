@@ -66,7 +66,7 @@ function Notes({ id, shared }: { id: string; shared: boolean }) {
   const write = (next: string) => { setText(next); noting(mail, id, next); };
   // Asked for before the field was here. Whoever types somewhere else by now stays there.
   const field = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => { if (into.note !== id) return; into.note = null; if (!document.activeElement?.matches('input, textarea, [contenteditable="true"]')) field.current?.focus(); }, [id]);
+  useEffect(() => { if (into.note !== id) return; into.note = null; const one = field.current; if (!one || document.activeElement?.matches('input, textarea, [contenteditable="true"]')) return; one.focus(); one.setSelectionRange(one.value.length, one.value.length); }, [id]);
   // A note that was not taken comes back into the field.
   useEffect(() => { if (back.trim()) setText(back); }, [back]);
   const say = () => { const words = text.trim(); if (!words) return; write(''); void addNote(id, words, shared); };
