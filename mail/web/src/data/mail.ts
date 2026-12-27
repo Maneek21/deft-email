@@ -915,7 +915,7 @@ export class Mail {
     return ask.name === 'keepFile' ? this.make({ ...ask, in: { ...ask.in, key: uuid(), sure: true } }, thread ?? '') : this.make(ask, thread ?? '', card, true);
   }
   /** Found, or the person has seen to it. */
-  settled(one: Waiting) { this.unsure = this.unsure.filter((x) => x.n !== one.n); void this.copy?.dropWaiting(one.n); this.changed(); }
+  settled(one: Waiting) { this.unsure = this.unsure.filter((x) => x.n !== one.n); this.unkept.delete(one.n); void this.copy?.dropWaiting(one.n); this.changed(); }
   /** What stands in the editor of this draft: with its files, also those that still go up, the signature that goes along, and the warning over it. */
   sees({ body, draft, id, mayHaveGone }: Writing): Saw {
     return { body, files: [...body.files ?? [], ...this.uploads.of(id)].map(({ id, name, inline }) => ({ id, name, inline })), signature: body.signature === false ? null : this.mailbox(body.mailbox)?.signature ?? null, revision: draft?.revision ?? null, warning: mayHaveGone };

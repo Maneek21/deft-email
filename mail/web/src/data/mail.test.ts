@@ -916,6 +916,63 @@ test('a server that never gave a clear answer leaves it open, and a clear no of 
   expect(said.map((one) => one.text)).toEqual(['No.']);
 });
 
+/** A press with its card, so that it can be opened again. The answers of the server come from here, one after the other. */
+const withCard = (title: string, more: object = {}) => { const ask = wish(title); return [ask, 'proof', { kind: 'task' as const, kept: { key: ask.in.key, title, who: '', due: '', project: 'studio', text: '', quote: false, found: [], ...more } }] as const; };
+const no = (code: string, status: number) => Response.json({ error: { code, text: 'No.', fix: null } }, { status });
+test('without a permission nobody looks whether an earlier press has made it: that stays open, and the permission is offered', async () => {
+  const mail = await start(), real = server.fetch, answers = [no('broken', 502), no('needs-events', 403)];
+  await read(mail);
+  await until(() => mail.deft);
+  server.fetch = async (url, init) => (String(url).endsWith('/event') ? answers.shift()! : real(url, init));
+  const kept = { key: crypto.randomUUID(), title: 'Proof', start: '', end: '', place: '' };
+  expect(await mail.make({ name: 'makeEvent', at: { id: 'proof' }, in: { key: kept.key, title: 'Proof', start: 1, end: 2, place: '' } }, 'proof', { kind: 'event', kept })).toEqual({ is: 'open' });
+  expect(mail.unsure[0]!.open).toMatchObject({ text: 'Email gave no clear answer, so nobody knows whether this was saved in Deft.' });
+  expect([mail.unsure[0]!.open!.no, mail.unsure[0]!.open!.anew, mail.deft!.eventsAsk]).toEqual([undefined, undefined, true]);
+  expect(said).toMatchObject([{ text: 'No.', needs: { for: 'events', thread: 'proof', ask: { in: { key: kept.key } } } }]);
+  // The first press is refused in the same way, and that is certain.
+  answers.push(no('needs-events', 403));
+  expect(await mail.make({ name: 'makeEvent', at: { id: 'proof' }, in: { key: crypto.randomUUID(), title: 'Two', start: 1, end: 2, place: '' } }, 'proof', { kind: 'event', kept: { ...kept, title: 'Two' } })).toEqual({ is: 'not' });
+  expect([mail.unsure.at(-1)!.open!.no, said.at(-1)]).toMatchObject([true, { text: '“Two” was not saved in Deft. No.', needs: { for: 'events' } }]);
+});
+
+test('what the stream has brought is there, whatever the answer to the press says', async () => {
+  const mail = await start(), real = server.fetch;
+  await read(mail);
+  server.fetch = async (url, init) => { if (!/\/task$/.test(String(url))) return real(url, init); await real(url, init); await until(() => mail.came.some((one) => one.link)); return no('deft-said-no', 409); };
+  expect(await mail.make(...withCard('Ask the mill'))).toMatchObject({ is: 'made', link: { title: 'Ask the mill' } });
+  expect([mail.unsure, mail.waiting, said]).toEqual([[], [], []]);
+});
+
+test('one that was made anew and is refused says that nobody knows of the first one, also after a reload', async () => {
+  let mail = await start();
+  const real = server.fetch;
+  await read(mail);
+  server.fetch = async (url, init) => (/\/task$/.test(String(url)) ? no('deft-said-no', 409) : real(url, init));
+  expect(await mail.make(...withCard('Ask the mill', { instead: crypto.randomUUID() }))).toEqual({ is: 'open' });
+  expect(said.at(-1)!.text).toBe('The new “Ask the mill” was not saved in Deft. No.');
+  await settle(mail);
+  mail = await reload(mail);
+  expect(mail.unsureFor('proof').map((one) => one.open)).toEqual([{ text: 'Email can not ask Deft for the first one any more.', fix: 'Look there. If it is missing, make it anew.', anew: true, again: 'No.' }]);
+});
+
+test('when its thread is joined with another one while it is on its way, what was typed stands there', async () => {
+  const mail = await start(), real = server.fetch;
+  await read(mail);
+  mail.current = 'proof';
+  await mail.open('proof');
+  let go = () => {}, asked = false;
+  const held = new Promise<void>((done) => { go = done; });
+  server.fetch = async (url, init) => { if (!/\/task$/.test(String(url))) return real(url, init); asked = true; await held; return no('deft-said-no', 409); };
+  const made = mail.make(...withCard('Ask the mill'));
+  await until(() => asked);
+  server.turn('join', 'lead', 'proof');
+  await mail.open('proof');
+  await until(() => { const what = mail.waiting[0]?.what; return what?.is === 'ask' && what.thread === 'lead'; });
+  go();
+  expect(await made).toEqual({ is: 'not' });
+  expect([mail.unsureFor('lead').length, mail.unsureFor('proof').length]).toEqual([1, 0]);
+});
+
 test('after a restore the lines go on, and what waited for Deft is not known, not undone', async () => {
   const mail = await start(), told: { lost: string }[] = [];
   mail.onRestored = (one) => told.push(one);

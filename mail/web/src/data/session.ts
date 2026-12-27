@@ -31,8 +31,8 @@ export class Keeper {
   private write(key: string, value: unknown) {
     const text = JSON.stringify(value), put = (place: Storage | null, keep: boolean) => { try { if (!place) return !keep; if (keep) place.setItem(key, text); else place.removeItem(key); return true; } catch { return false; } };
     this.here.delete(key);
-    // What stands there from before is not true any more, also where nothing new goes in.
-    if (value === null || !put(this.storage, true)) { if (!put(this.storage, false)) this.here.set(key, value); }
+    // What stands there from before is not true any more, also where nothing new goes in. Notes are words of a person: the older ones stay for good, and the new ones for this tab.
+    if (value === null || !put(this.storage, true)) { if ((value === null || key !== NOTES) && !put(this.storage, false)) this.here.set(key, value); }
     else { put(this.second, false); return; }
     if (value === null) put(this.second, false); else if (!put(this.second, true)) this.here.set(key, value);
   }
@@ -65,9 +65,11 @@ export class Keeper {
     if (all.length || others.length < were.length) this.write(WORDS, left.length ? Object.fromEntries(left) : null);
   }
   words<T>(who: string): [tab: string, all: T[]][] { return this.words_().flatMap(([tab, one]): [string, T[]][] => (one.who === who ? [[tab, one.all as T[]]] : [])); }
-  /** Notes that somebody has begun, by thread. Each stays here until they say it, throw it away or sign out by hand (`noting` in deft/notes.ts). */
+  /** Notes and questions to Defty that somebody has begun, by thread. Each stays here until they say it, throw it away or sign out by hand (`noting` in deft/notes.ts). */
   notes(who: string): Record<string, string> { return this.read<Record<string, Record<string, string>>>(NOTES)?.[who] ?? {}; }
   keepNotes(who: string, all: Record<string, string>) { const { [who]: _, ...others } = this.read<Record<string, typeof all>>(NOTES) ?? {}, next = Object.keys(all).length ? { ...others, [who]: all } : others; this.write(NOTES, Object.keys(next).length ? next : null); }
+  /** Some of them go with this tab. */
+  notesHere(): boolean { try { return this.here.has(NOTES) || Boolean(this.second?.getItem(NOTES)); } catch { return false; } }
   forgetWords(who: string) { this.keepNotes(who, {}); const all = this.words_(), left = all.filter(([, one]) => one.who !== who); if (left.length < all.length) this.write(WORDS, left.length ? Object.fromEntries(left) : null); }
   /** Where somebody was when they went to Deft, by the state they went with. */
   private places(now: number): Record<string, { at: number; place: unknown }> { return Object.fromEntries(Object.entries(this.read<Record<string, { at: number; place: unknown }>>(PLACES) ?? {}).filter(([, one]) => now - one.at < 3_600_000)); }

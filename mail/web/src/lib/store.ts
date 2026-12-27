@@ -50,8 +50,6 @@ export type State = {
   unsaved: number;
   /** In so many of them the person has typed or changed something that is not saved. */
   typed?: number;
-  /** Something was typed for Defty, and it was not asked yet. */
-  wish?: boolean;
   /** They have just said that it may go. */
   sure?: boolean;
   /** Mail that came in above what is seen. */

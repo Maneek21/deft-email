@@ -3,8 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import { BookOpen, CalendarDays, CircleCheck, Circle, CircleDotDashed, CircleSlash, Lock, Mail, Plus, type LucideIcon } from 'lucide-react';
 import type { DeftLink } from '../../../shared/types.ts';
 import { GONE, goneTip, isDone, linkTo, localDay, useBeside, useWaiting } from '../deft/links.tsx';
-import { NOTES } from '../data/session.ts';
-import { hear, notesOf, noting, waitingNotes } from '../deft/notes.ts';
+import { useBegun } from '../deft/begun.ts';
+import { notesOf, waitingNotes } from '../deft/notes.ts';
 import { show } from '../lib/actions.ts';
 import { into, intoThread } from '../lib/commands.ts';
 import { addNote } from '../lib/deeds.ts';
@@ -64,15 +64,10 @@ export function Rail() {
 /** Beside the mail and never in it. In a mailbox of one's own nobody else sees them. */
 function Notes({ id, shared }: { id: string; shared: boolean }) {
   useMail((m) => m.notes.get(id)); useMail((m) => m.came);
-  const notes = notesOf(mail, id), waiting = JSON.parse(useMail((m) => JSON.stringify(waitingNotes(m, id)))) as ReturnType<typeof waitingNotes>, me = useMail((m) => m.me?.person), [text, setText] = useState(() => hear(mail).get(id) ?? ''), back = useMail((m) => m.begun().get(id) ?? '');
-  const write = (next: string) => setText(noting(mail, id, next));
-  // It is one note in all windows of this browser.
-  useEffect(() => { const heard = ({ key }: StorageEvent) => { if (key === NOTES) { hear(mail); mail.changed(); } }; addEventListener('storage', heard); return () => removeEventListener('storage', heard); }, []);
+  const notes = notesOf(mail, id), waiting = JSON.parse(useMail((m) => JSON.stringify(waitingNotes(m, id)))) as ReturnType<typeof waitingNotes>, me = useMail((m) => m.me?.person), [text, write] = useBegun(id);
   // Asked for before the field was here. Whoever types somewhere else by now stays there.
   const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { if (into.note !== id) return; into.note = null; if (!document.activeElement?.matches('input, textarea, [contenteditable="true"]')) field.current?.focus(); }, [id]);
-  // A note that was not taken comes back into the field, and so does what was typed or said in another window. Spaces alone are kept nowhere.
-  useEffect(() => { setText((now) => (back || now.trim() ? back : now)); }, [back]);
   const say = () => { const words = text.trim(); if (!words) return; write(''); void addNote(id, words, shared); };
   const line = (key: string, who: string, at: string, words: string, own = false) => { const one = mail.person(who); return <div key={key} className="note"><Avatar who={one ?? { name: '?', email: '' }} size={24} /><div className="grow"><p className="note-head"><strong>{one?.name ?? 'A colleague'}</strong>{own && <Lock size={11} className="quiet" role="img" aria-label="Only you see it" />}<span className="note-at">{at}</span></p><p className="note-text">{words}</p></div></div>; };
   return <section aria-label="Private notes" className="notes">

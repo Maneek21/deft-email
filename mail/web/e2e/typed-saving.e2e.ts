@@ -3,7 +3,8 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { command, openSettings, reply, toasts } from './hand.ts';
 import { openReplies } from './habit-states.ts';
 import { ALWAYS, fromThread, openAway, ruleWindow, tried } from './rule-states.ts';
-import { isPhone, open, standInOnly, test } from './page.ts';
+import { newTask } from './deft-states.ts';
+import { isPhone, open, openRow, standInOnly, test } from './page.ts';
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
 /** The next request to this waits until `go`, and then it is done, or refused with these words. */
@@ -22,7 +23,7 @@ async function hold(page: Page, what: RegExp): Promise<{ held: () => Promise<voi
   return { held: () => expect.poll(() => page.evaluate(() => (window as unknown as Held).hold.held)).toBe(1), go: (no) => page.evaluate((no) => (window as unknown as Held).hold.go(no ?? null), no) };
 }
 /** Enter in the field saves it. What is typed after that goes nowhere, and after a no the keyboard is in the field again, at the same place. */
-async function rests(page: Page, what: RegExp, field: Locator, words: string, press: () => Promise<void> = () => page.keyboard.press('Enter')) {
+async function rests(page: Page, what: RegExp, field: Locator, words: string, press: () => Promise<void> = () => page.keyboard.press('Enter'), says = page.getByRole('alert').filter({ hasText: 'This is closed for a moment.' })) {
   await field.fill(words);
   const one = await hold(page, what);
   await press();
@@ -34,7 +35,7 @@ async function rests(page: Page, what: RegExp, field: Locator, words: string, pr
   await page.keyboard.type('xyz');
   await expect(field).toHaveValue(words);
   await one.go('This is closed for a moment.');
-  await expect(page.getByRole('alert').filter({ hasText: 'This is closed for a moment.' })).toBeVisible();
+  await expect(says).toBeVisible();
   await expect(field).toHaveValue(words);
 }
 const inField = async (page: Page, field: Locator, words: string) => { await expect(field).toBeFocused(); await page.keyboard.press('End'); await page.keyboard.type('!'); await expect(field).toHaveValue(`${words}!`); };
@@ -108,6 +109,44 @@ test('a new label and another name for one rest while they are saved', async ({ 
   await one.go();
   await expect(mine.getByRole('alert')).toContainText('Delete the label Printers!?');
   await expect(button(page, 'Keep it')).toBeVisible();
+});
+
+test('a label that is made for a mail takes nothing from what was opened since', async ({ page }) => {
+  standInOnly(page, 'an answer that is held back');
+  await open(page);
+  await openRow(page, 'proof');
+  if (isPhone(page)) { await button(page, 'More').last().click(); await page.getByRole('menuitem', { name: 'Label' }).click(); } else await page.keyboard.press('l');
+  await page.getByRole('menuitem', { name: 'New label' }).click();
+  const window_ = page.getByRole('dialog', { name: 'New label' }), task = page.getByRole('dialog', { name: 'New task' });
+  await window_.getByLabel('Name').fill('Travel');
+  const one = await hold(page, /^POST .*labels$/);
+  await page.keyboard.press('Enter');
+  await one.held();
+  await page.keyboard.press('Escape'); await page.getByRole('button', { name: 'Throw it away' }).click();
+  await expect(window_).toHaveCount(0);
+  await newTask(page);
+  await task.locator('#task-title').fill('Ask for a cooler grey');
+  await one.go();
+  await expect(toasts(page)).toContainText('Label Travel added.');
+  await expect(task.locator('#task-title')).toHaveValue('Ask for a cooler grey');
+});
+
+test('an event rests while Deft is asked for the permission, and whoever closes it meanwhile stays here', async ({ page }) => {
+  standInOnly(page, 'an answer that is held back');
+  await open(page, 'asks');
+  await openRow(page, 'proof');
+  const window_ = page.getByRole('dialog', { name: 'New event' }), title = window_.locator('#event-title'), allow = window_.getByRole('button', { name: 'Allow in Deft' }), begin = async () => { await button(page, 'More').last().click(); await page.getByRole('menuitem', { name: 'Make an event' }).click(); };
+  await begin();
+  await rests(page, /^POST .*auth\/start$/, title, 'Look at the proof', () => allow.click(), toasts(page).getByText('This is closed for a moment.'));
+  const one = await hold(page, /^POST .*auth\/start$/);
+  await allow.click();
+  await one.held();
+  await page.keyboard.press('Escape'); await page.getByRole('button', { name: 'Throw it away' }).click();
+  await expect(window_).toHaveCount(0);
+  await page.evaluate(() => { Object.assign(window, { stayed: true }); });
+  await one.go();
+  await page.clock.runFor(3000);
+  expect(await page.evaluate(() => (window as unknown as { stayed?: boolean }).stayed)).toBe(true);
 });
 
 test('"Save as reply" rests while it is saved, and closes only itself', async ({ page }) => {

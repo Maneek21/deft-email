@@ -137,7 +137,7 @@ test('when the one that was made anew is refused, the line about the first one s
   await anew.click();
   await refuse(page, 'makeTask');
   await task.getByRole('button', { name: /^Create task/ }).click();
-  await expect(line(page)).toContainText('The new one was not saved: This project is closed. Ask Tomás for another one. So much was made in Deft since');
+  await expect(line(page)).toContainText('The new one was not saved: This project is closed. Ask Tomás for another one. Email can not ask Deft for the first one any more. Look there.');
   await expect(line(page)).toHaveCount(1);
   await settled(page);
   await page.reload();
@@ -147,4 +147,42 @@ test('when the one that was made anew is refused, the line about the first one s
   await task.getByRole('button', { name: /^Create task/ }).click();
   await expect(page.locator('a.chip')).toHaveCount(1);
   await expect(line(page)).toHaveCount(0);
+});
+
+test('the one that was made anew is refused after the page was loaded anew: the line still says that nobody knows of the first one', async ({ page }) => {
+  standInOnly(page, 'Deft refuses with words of our own');
+  await open(page);
+  await openRow(page, 'proof');
+  await put(page, { loseDeft: 'too much since' });
+  await newTask(page);
+  const task = card(page, 'New task');
+  await task.getByRole('button', { name: /^Create task/ }).click();
+  await line(page).getByRole('button', { name: 'It is missing, make it anew' }).click();
+  await task.locator('#task-title').fill('Ask for a cooler grey');
+  await turn(page, 'offline', true);
+  await task.getByRole('button', { name: /^Create task/ }).click();
+  await expect(page.locator('.links')).toContainText('Saving in Deft');
+  await page.waitForTimeout(300);
+  await page.reload();
+  await refuse(page, 'makeTask');
+  await turn(page, 'offline', false);
+  await expect.poll(async () => { await page.clock.runFor(500); return toasts(page).innerText(); }).toContain('The new “Ask for a cooler grey” was not saved in Deft. This project is closed.');
+  await openRow(page, 'proof');
+  await expect(line(page)).toContainText('Nobody knows whether “Ask for a cooler grey” was saved in Deft. The new one was not saved: This project is closed.');
+  await line(page).getByRole('button', { name: 'It is missing, make it anew' }).click();
+  await expect(task.locator('#task-title')).toHaveValue('Ask for a cooler grey');
+});
+
+test('a permission that Deft wants after an answer was lost leaves it open what was done, and both can be seen to', async ({ page }) => {
+  standInOnly(page, 'an answer that is lost, and a permission that is taken back');
+  await open(page, 'asks');
+  await page.evaluate(() => { const one = window.standIn as unknown as { options: { asks: boolean }; fetch: typeof fetch }, real = one.fetch; one.options.asks = false; let first = true; one.fetch = async (url, init) => { if (first && /\/event$/.test(String(url))) { first = false; one.options.asks = true; await real(url, init); return Response.json({ error: { code: 'broken', text: 'No.', fix: null } }, { status: 502 }); } return real(url, init); }; });
+  await openRow(page, 'proof');
+  await more(page, 'Make an event');
+  const event = card(page, 'New event');
+  await event.locator('#event-title').fill('Look at the proof');
+  await event.getByRole('button', { name: /^(Save|Allow in Deft)/ }).click();
+  await expect.poll(async () => { await page.clock.runFor(500); return toasts(page).innerText(); }).toContain('Deft must first allow Email to make events.');
+  await expect(line(page)).toContainText('Nobody knows whether “Look at the proof” was saved in Deft.');
+  await expect(toasts(page)).not.toContainText('was not saved in Deft');
 });

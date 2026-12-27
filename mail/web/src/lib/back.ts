@@ -14,15 +14,14 @@ export const leaveSetup = (): unknown => asks(get().typed, leaveSetup) || set(({
 /** The editor puts itself away when it is there: it takes in what stands in its fields. */
 export const editor: { close: (() => void) | null; /** What can be done with what is written. Ctrl K shows it first. */ commands: (() => Command[]) | null; /** Puts plain words where the cursor stood last. */ put: ((text: string) => void) | null } = { close: null, commands: null, put: null };
 /** On a phone: back to the list, whatever stands under the thread. */
-export const leaveThread = (): unknown => asks(get().wish, leaveThread) || (mail.current = null, set({ opened: false, writing: null, asking: null }));
-const leaveDefty = (): unknown => asks(get().wish, leaveDefty) || set({ asking: null });
+export const leaveThread = (): void => { mail.current = null; set({ opened: false, writing: null, asking: null }); };
 /** From the bottom to the top. The windows come over all of them. */
 const LAYERS: { on: (s: State) => boolean; away: () => unknown }[] = [
   { on: (s) => s.search !== null, away: () => set({ search: null }) },
   { on: (s) => s.selected.size > 0, away: () => set({ selected: new Set() }) },
   // Beside the list a thread covers nothing.
   { on: (s) => isPhone() && s.opened && !s.alone, away: leaveThread },
-  { on: (s) => s.asking !== null, away: leaveDefty },
+  { on: (s) => s.asking !== null, away: () => set({ asking: null }) },
   { on: (s) => s.writing !== null, away: () => (editor.close ?? putAway)() },
   { on: (s) => s.setup !== null, away: leaveSetup },
   // A window that was asked for and is not there yet.
