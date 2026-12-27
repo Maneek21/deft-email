@@ -167,13 +167,15 @@ const NEARS = { names: 50, copy: 1000, topic: 2000 };
 const RANK = "(m.remote_place <> 'sent'), m.at, m.name";
 const paired = (row: Row): Paired => ({ ...JSON.parse(row.head) as Head, sent: row.remote_place === 'sent', mine: row.mine === 1 });
 
+/** SQL over the table `outgoing`: an answer that archives its thread has been pressed and is about to go, or has gone and the rest follows in a moment. One for a later hour takes the thread along when it goes. */
+const LEAVES = "((closed_at IS NULL AND (state IN ('held', 'sending') OR (state = 'queued' AND goes_at <= made_at + 30000))) OR state = 'accepted')";
 /** So many of the newest mails say who we wrote to, when nobody has answered. */
 const WENT = 50;
 const PLACES: Place[] = ['inbox', 'snoozed', 'archive', 'sent', 'spam', 'bin'];
 
 /** What people did with a thread, as the workspace file has it. */
 type Ours = {
-  snoozes: Map<string, { until: number; back_at: number | null }>; chosen: Guess | undefined; owner: string | null; drafts: { id: string; person: string }[];
+  snoozes: Map<string, { until: number; back_at: number | null }>; chosen: Guess | undefined; owner: string | null; muted: boolean; /** An answer is on its way that takes the mail along that was here by then. */ leaves: number; drafts: { id: string; person: string }[];
   sending: SendState | null; /** One of its mails waits for its hour. */ scheduled: boolean; links: ForEach; notes: ForEach; waits: Record<string, Waiting>; asks: Record<string, Asked>;
 };
 /** What a name rests on in the workspace file: the thread it belongs to, a mark of the text, and whether the provider has this copy in Sent. */
@@ -186,7 +188,7 @@ const fits = (pin: Pin, mail: Looks): number => {
   return text && text + Number((pin.sent === 1) === mail.sent);
 };
 const looks = (row: Row): Looks => ({ body: row.body_mark, sent: row.remote_place === 'sent' });
-const NOTHING: Ours = { snoozes: new Map(), chosen: undefined, owner: null, drafts: [], sending: null, scheduled: false, links: {}, notes: {}, waits: {}, asks: {} };
+const NOTHING: Ours = { snoozes: new Map(), chosen: undefined, owner: null, muted: false, leaves: -1, drafts: [], sending: null, scheduled: false, links: {}, notes: {}, waits: {}, asks: {} };
 
 const pack = (value: unknown): Buffer => {
   const bytes = value instanceof Uint8Array;
@@ -773,13 +775,13 @@ export class MailFile {
   #anything(thread: string): boolean {
     return this.#there(`SELECT 1 FROM snoozes WHERE thread = @thread UNION ALL SELECT 1 FROM groups WHERE thread = @thread UNION ALL SELECT 1 FROM owners WHERE thread = @thread
       UNION ALL SELECT 1 FROM drafts WHERE thread = @thread UNION ALL SELECT 1 FROM outgoing WHERE thread = @thread UNION ALL SELECT 1 FROM links WHERE thread = @thread
-      UNION ALL SELECT 1 FROM notes WHERE thread = @thread UNION ALL SELECT 1 FROM reminders WHERE thread = @thread LIMIT 1`).get({ thread }) !== undefined;
+      UNION ALL SELECT 1 FROM notes WHERE thread = @thread UNION ALL SELECT 1 FROM reminders WHERE thread = @thread UNION ALL SELECT 1 FROM mutes WHERE thread = @thread LIMIT 1`).get({ thread }) !== undefined;
   }
   /** The row of a thread. It is made out of what its mails add up to and of a few of them, so that a mail that comes costs the same in a thread of two and in one of two thousand. */
   #build(thread: string, own: Set<string>, waiting: Map<string, Place | null>, unsaid: Row[]): StoredRow {
     const ours = this.#anything(thread) ? this.#ours(thread) : NOTHING;
     this.#pin(thread, ours !== NOTHING ? this.#here('SELECT * FROM messages INDEXED BY messages_unpinned WHERE thread = ? AND pinned = 0').all(thread) as Row[] : unsaid, waiting);
-    const { snoozes, chosen, owner, drafts, sending, scheduled, links, notes, waits, asks } = ours;
+    const { snoozes, chosen, owner, muted, leaves, drafts, sending, scheduled, links, notes, waits, asks } = ours;
 
     const first = this.#here('SELECT * FROM messages WHERE thread = ? ORDER BY at, name LIMIT 1').get(thread) as Row, last = this.#here('SELECT * FROM messages WHERE thread = ? ORDER BY at DESC, name DESC LIMIT 1').get(thread) as Row;
     let at = last.at, snoozedUntil: number | null = null;
@@ -793,12 +795,16 @@ export class MailFile {
       if (mail.place !== 'snoozed') stands(mail.id, 'snoozed');
       snoozedUntil = Math.min(snoozedUntil ?? Infinity, until);
     }
+    // The answer is on its way: what it takes out of the inbox is out of it here already. The provider hears of it when it has gone.
+    if (leaves >= 0) for (const { id } of this.#here("SELECT id FROM messages WHERE thread = ? AND since <= ? AND place IN ('inbox', 'snoozed')").all(thread, leaves) as { id: number }[]) { stands(id, 'archive'); snoozedUntil = null; }
 
     const sums = new Map((this.#here('SELECT what, n, unread FROM sums WHERE thread = ? AND n > 0').all(thread) as { what: string; n: number; unread: number }[]).map((one) => [one.what, one])), under = (kind: string) => [...sums.keys()].flatMap((what) => (what.startsWith(kind) ? [what.slice(kind.length)] : []));
     const lists = new Map([...sums.values()].flatMap(({ what, unread }): [string, number][] => (what.startsWith('.') ? [] : [[what, Number(unread > 0)]]))), stand = (list: string, unread: number) => lists.set(list, Math.max(lists.get(list) ?? 0, unread));
     const people = this.#people(thread, own, under('.from:'), !sums.has('.theirs')), places = PLACES.filter((place) => sums.has(place)), labels = under('.label:');
     for (const draft of drafts) stand(`drafts:${draft.person}`, 0);
     if (scheduled) stand('scheduled', 0);
+    // For the search alone: no place of its own.
+    if (muted) stand('muted', 0);
     // What came back for one person alone lies over the inbox in a list of their own (`listPage`), at the top of what needs them.
     const back = new Map(Object.entries(waits).flatMap(([person, one]): [string, number][] => (isBack(one, places) ? [[`back:${person}`, Math.max(at, one.back)]] : [])));
     if (isHere(places)) for (const [person, one] of Object.entries(asks)) back.set(`back:${person}`, Math.max(back.get(`back:${person}`) ?? at, one.at));
@@ -820,7 +826,7 @@ export class MailFile {
     return {
       id: thread, mailbox: this.mailbox, subject: (JSON.parse(first.head) as Head).subject, snippet: (JSON.parse(last.head) as Head).snippet, at, people, count: mails.n,
       unread: mails.unread > 0, starred: sums.has('starred'), files: sums.get('.files')?.n ?? 0, places, labels,
-      group, why, due, snoozedUntil, owner, drafts, sending, links, notes, ...(Object.keys(waits).length ? { waits } : {}), ...(Object.keys(asks).length ? { asks } : {}), version: this.#nextVersion(thread),
+      group, why, due, snoozedUntil, owner, ...(muted ? { muted } : {}), drafts, sending, links, notes, ...(Object.keys(waits).length ? { waits } : {}), ...(Object.keys(asks).length ? { asks } : {}), version: this.#nextVersion(thread),
     };
   }
   /** Who is in a thread, the latest writer last. Only we have written: then it says who that went to, from the newest mails. */
@@ -841,6 +847,8 @@ export class MailFile {
       snoozes: new Map((this.#there('SELECT message, until, back_at FROM snoozes WHERE thread = ?').all(thread) as { message: string; until: number; back_at: number | null }[]).map((one) => [one.message, one])),
       chosen: this.#there('SELECT grp AS "group", why, due FROM groups WHERE thread = ? AND ended_at IS NULL').get(thread) as Guess | undefined,
       owner: (this.#there('SELECT p.person FROM owners o JOIN people p ON p.id = o.person WHERE o.thread = ?').get(thread) as { person: string } | undefined)?.person ?? null,
+      muted: this.#there('SELECT 1 FROM mutes WHERE thread = ?').get(thread) !== undefined,
+      leaves: this.#there(`SELECT max(archive) FROM outgoing WHERE thread = ? AND archive IS NOT NULL AND ${LEAVES}`).pluck().get(thread) as number | null ?? -1,
       drafts: this.#there('SELECT id, person FROM drafts WHERE thread = ? AND sent_at IS NULL ORDER BY saved_at DESC').all(thread) as { id: string; person: string }[],
       sending: (this.#there("SELECT state FROM outgoing WHERE thread = ? AND closed_at IS NULL AND state <> 'accepted' ORDER BY made_at DESC LIMIT 1").get(thread) as { state: SendState } | undefined)?.state ?? null,
       scheduled: this.#there("SELECT 1 FROM outgoing WHERE thread = ? AND closed_at IS NULL AND state = 'scheduled' LIMIT 1").get(thread) !== undefined,
@@ -880,7 +888,7 @@ export function moveThread(workspace: Db, from: string, to: string): void {
     // Of two that one person has now, the later mail counts.
     workspace.prepare('DELETE FROM reminders WHERE since IS NOT NULL AND thread IN (@from, @to) AND EXISTS (SELECT 1 FROM reminders r WHERE r.since IS NOT NULL AND r.thread IN (@from, @to) AND r.person = reminders.person AND (r.since, r.id) > (reminders.since, reminders.id))').run({ from, to });
     workspace.prepare('UPDATE reminders SET thread = ? WHERE thread = ?').run(to, from);
-    for (const table of ['groups', 'owners']) {
+    for (const table of ['groups', 'owners', 'mutes']) {
       workspace.prepare(`UPDATE OR IGNORE ${table} SET thread = ? WHERE thread = ?`).run(to, from);
       workspace.prepare(`DELETE FROM ${table} WHERE thread = ?`).run(from);
     }

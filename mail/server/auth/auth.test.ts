@@ -17,7 +17,7 @@ describe('signing in with Deft', () => {
     expect(me.status).toBe(200);
     expect(me.body).toMatchObject({
       person: { id: 'u_maya', name: 'Maya Lindqvist', email: 'maya@studio.example' }, workspace: { id: 'w_studio', name: 'Studio', url: one.deft.url }, role: 'member', mailboxes: [], labels: [],
-      settings: { undoSeconds: 10, pictures: 'ask', theme: 'system', notify: 'needs' },
+      settings: { undoSeconds: 10, pictures: 'ask', theme: 'system', notify: 'needs', archive: false },
     });
     expect(me.headers.has('set-cookie')).toBe(false);
   });

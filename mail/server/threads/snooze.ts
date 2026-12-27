@@ -5,6 +5,7 @@ import type { Changed } from '../store/mailbox.ts';
 import { tellPages, together } from '../sync/changes.ts';
 import { fileOf, whole } from '../sync/file.ts';
 import { lay, wish } from '../sync/wishes.ts';
+import { hush, isMuted } from './mute.ts';
 import { nextToRemind } from './remind.ts';
 
 const NOTHING: Changed = { threads: [], gone: [], arrived: [] };
@@ -25,13 +26,15 @@ export function wake(deps: Pick<Deps, 'store' | 'events' | 'access'>, mailbox: s
   // One that is not here yet wakes as soon as it comes.
   for (const thread of threads ?? []) db.prepare('UPDATE snoozes SET until = min(until, ?) WHERE mailbox = ? AND thread = ? AND back_at IS NULL').run(at, mailbox, thread);
   const all = (threads ? threads.flatMap((thread) => db.prepare('SELECT message, thread, person, until, restored FROM snoozes WHERE mailbox = ? AND thread = ? AND back_at IS NULL').all(mailbox, thread))
-    : db.prepare('SELECT message, thread, person, until, restored FROM snoozes WHERE mailbox = ? AND back_at IS NULL AND until <= ?').all(mailbox, at)) as (Back & { restored: number })[], due = all.filter(({ message }) => file.hasMessage(message)), told: Back[] = [];
+    : db.prepare('SELECT message, thread, person, until, restored FROM snoozes WHERE mailbox = ? AND back_at IS NULL AND until <= ?').all(mailbox, at)) as (Back & { restored: number })[], due = all.filter(({ message }) => file.hasMessage(message)), told: Back[] = [], quiet: string[] = [];
   if (threads) cameBack(deps, mailbox, 'snooze', all, true);
   if (!due.length) return NOTHING;
   for (const one of due) {
     const { message, restored } = one, place = file.message(message)!.remotePlace;
     // Whoever put it into the bin or into spam in another program is done with it. While the mailbox is filled anew nobody sees that happen, so it is known only from where it lies now.
     if (place === 'bin' || place === 'spam') { drop.run(message); continue; }
+    // What an agent puts to sleep in a muted thread ends in the archive.
+    if (isMuted(deps, one.thread)) { drop.run(message); quiet.push(message); continue; }
     back.run(at, message);
     told.push(one);
     // It was asleep outside of the inbox: then its place is made sure of. What slept before a restore stands where the provider has it: nobody knows what was done with it since.
@@ -39,7 +42,8 @@ export function wake(deps: Pick<Deps, 'store' | 'events' | 'access'>, mailbox: s
   }
   // The newest of its mails speaks for a thread.
   if (!threads) cameBack(deps, mailbox, 'snooze', told.sort((a, b) => file.message(b.message)!.at - file.message(a.message)!.at));
-  return together([file.refresh([...new Set(due.map((one) => one.thread))].filter((thread) => file.hasThread(thread))), lay(deps, mailbox)]);
+  const awake = file.refresh([...new Set(due.map((one) => one.thread))].filter((thread) => file.hasThread(thread)));
+  return together([awake, hush(deps, mailbox, quiet.flatMap((name) => { const mail = file.message(name); return mail?.place === 'inbox' ? [mail] : []; })), lay(deps, mailbox)]);
 }
 
 /** The same with its own transaction, and told to the pages. */

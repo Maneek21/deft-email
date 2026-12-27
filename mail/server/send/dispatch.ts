@@ -7,6 +7,7 @@ import { needsUtf8 } from '../content/index.ts';
 import { Refusal, type Deps } from '../http.ts';
 import { SignedOut, SlowDown, type FrozenMail, type MailProvider, type SendResult } from '../providers/provider.ts';
 import { readKept, sweepFiles } from '../store/files.ts';
+import { archiveAllAnswered } from '../threads/mute.ts';
 import { hanging } from '../threads/remind.ts';
 import { wayOf } from '../mailboxes/way.ts';
 import { showAnswer } from './answers.ts';
@@ -42,6 +43,7 @@ export function start(deps: Deps): () => Promise<void> {
   // The server ended while these were leaving. The answer is lost, so nobody can say what became of them.
   for (const id of db.prepare("SELECT id FROM outgoing WHERE state = 'sending' AND closed_at IS NULL").pluck().all() as string[]) unsure(deps, id, 'The server stopped while this was going out.');
   for (const id of hanging(deps)) tellOutgoing(deps, id);
+  archiveAllAnswered(deps);
   tidy(deps);
 
   /** The clock of the machine was set back: what was counted from the old one would wait for as long as the difference. A mail for a later hour keeps its hour. */
@@ -82,7 +84,7 @@ export function start(deps: Deps): () => Promise<void> {
   /** Connected again: whatever was in the way before does not count any more. */
   const fresh = (mailbox: string) => { rests.delete(mailbox); db.prepare("UPDATE outgoing SET next_at = NULL WHERE mailbox = ? AND ((closed_at IS NULL AND state = 'queued') OR state IN ('accepted', 'partly'))").run(mailbox); look(); };
   inside.on('outgoing', look).on('allowed', allowed).on('mailbox', fresh);
-  const tidying = setInterval(() => { noticed(deps); tidy(deps); }, 5 * MINUTE), stopLooking = startLooking(deps);
+  const tidying = setInterval(() => { noticed(deps); archiveAllAnswered(deps); tidy(deps); }, 5 * MINUTE), stopLooking = startLooking(deps);
   look();
   return async () => {
     over = true; clearTimeout(timer); clearInterval(tidying); inside.off('outgoing', look).off('allowed', allowed).off('mailbox', fresh);
@@ -288,7 +290,7 @@ async function file(deps: Deps, row: OutgoingRow, rests: Rests): Promise<void> {
 }
 
 /** A copy that nobody could put there, or that the provider did not name, lies in Sent after all. */
-export function noticed(deps: Pick<Deps, 'store' | 'events'>): void {
+export function noticed(deps: Deps): void {
   const { store } = deps, rows = store.db.prepare("SELECT * FROM outgoing WHERE state IN ('accepted', 'partly') AND copy <> 'filed' AND mail IS NOT NULL").all() as OutgoingRow[];
   for (const row of rows) {
     const { id } = row, there = copyInSent(deps, row);

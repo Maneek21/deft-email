@@ -81,5 +81,7 @@ export function sort(deps: Pick<Deps, 'store'>, mailbox: string, threads: Iterab
 /** A mail of ours has gone at this time: whoever waited for our word in this thread has it, and "needs you" that a person chose before is over. Call it inside `whole`. */
 export function gone(deps: Pick<Deps, 'store'>, mailbox: string, thread: string, at: number): Changed {
   deps.store.db.prepare("UPDATE groups SET ended_at = ? WHERE thread = ? AND ended_at IS NULL AND grp = 'needs' AND at < ?").run(at, thread, at);
+  // Whoever writes in a muted thread wants to hear what comes back.
+  deps.store.db.prepare('DELETE FROM mutes WHERE thread = ? AND at < ?').run(thread, at);
   return sort(deps, mailbox, [thread]);
 }

@@ -7,6 +7,7 @@ import type { Deps } from '../http.ts';
 import { total, type MailFile, type StoredMessage } from '../store/mailbox.ts';
 import { turns } from '../store/turns.ts';
 import { fileOf, sql } from '../sync/file.ts';
+import { isMuted } from '../threads/mute.ts';
 import { ownOf } from '../threads/sort.ts';
 import type { Term } from './query.ts';
 import { excerpt, fold, tokens, type Wanted } from './words.ts';
@@ -41,7 +42,7 @@ export async function find(deps: Pick<Deps, 'store'>, mailbox: string, terms: Te
   const wanted = words.filter((one) => !one.not).map(match), text = wanted.length ? inIndex(file, wanted.join(' AND ')) : null;
   const open = terms.some((one) => one.is === 'place' && !one.not);
   // A place or a label with few threads in it says quicker where to look than the time does.
-  const here = [text?.few ?? null, ...terms.filter((one) => !one.not).map((one) => (one.is === 'place' && one.place !== 'anywhere' ? inList(file, [one.place]) : one.is === 'label' && !open ? inList(file, labels.get(one.name)!.map((id) => `label:${id}`)) : null))]
+  const here = [text?.few ?? null, ...terms.filter((one) => !one.not).map((one) => (one.is === 'place' && one.place !== 'anywhere' ? inList(file, [one.place]) : one.is === 'muted' ? inList(file, ['muted']) : one.is === 'label' && !open ? inList(file, labels.get(one.name)!.map((id) => `label:${id}`)) : null))]
     .filter((one) => one !== null).reduce<Set<number> | null>((all, one) => (all ? new Set([...all].filter((id) => one.has(id))) : one), null);
   if (here && !here.size) return NOTHING;
   const not = words.filter((one) => one.not && (one.is === 'words' || one.is === 'subject')).map((one) => inIndex(file, match(one)));
@@ -67,6 +68,7 @@ export async function find(deps: Pick<Deps, 'store'>, mailbox: string, terms: Te
         case 'from': case 'to': case 'cc': return people(message, term) !== term.not;
         case 'unread': return message.unread === (term.on !== term.not);
         case 'starred': return message.starred !== term.not;
+        case 'muted': return isMuted(deps, message.thread) !== term.not;
         default: return true;
       }
     });

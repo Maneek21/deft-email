@@ -7,6 +7,7 @@ import { notAllowed, Refusal, type Deps, type Routes } from '../http.ts';
 import { digest, newId } from '../store/cipher.ts';
 import { mailboxOf } from '../store/names.ts';
 import { tellPages } from '../sync/changes.ts';
+import { unmute } from '../threads/mute.ts';
 
 type NoteRow = { id: string; thread: string; who: string; at: number; text: string; mentions: string; own: number; key: string; /** Our own id of its writer. */ writer: string };
 const NOTES = 'SELECT n.id, n.thread, p.person AS who, n.at, n.text, n.mentions, n.own, n.key, n.person AS writer FROM notes n JOIN people p ON p.id = n.person';
@@ -50,7 +51,10 @@ export const routes = (deps: Deps): Routes<'team'> => {
       if (!words) throw new Refusal(400, 'no-text', 'This note is empty.', 'Write something first.');
       // Only somebody who can read the note can be named in it, and only by somebody who knows of them.
       const readers = people(deps, mailbox).filter((one) => !own || one.mine === who.person.id), shown = shownTo(deps, who.person), ids = new Set(readers.map((one) => one.id).filter((one) => !shown || shown.has(one)));
-      db.prepare('INSERT INTO notes (id, mailbox, thread, person, key, text, mentions, at, own) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(newId('n'), mailbox, params.id, who.person.id, key, words, JSON.stringify([...new Set(mentions)].filter((one) => ids.has(one))), now(), Number(own));
+      const named = [...new Set(mentions)].filter((one) => ids.has(one));
+      db.prepare('INSERT INTO notes (id, mailbox, thread, person, key, text, mentions, at, own) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(newId('n'), mailbox, params.id, who.person.id, key, words, JSON.stringify(named), now(), Number(own));
+      // Whoever is named has something to do with it, so what comes next is for them to see.
+      if (named.length) unmute(deps, params.id);
       const note = known()!;
       tellPages(deps, mailbox, store.mail(mailbox).refresh([params.id]));
       for (const { mine: reader, role } of readers) events.say({ is: 'note', note: noteFor(deps, { id: reader, role })(note) }, { mailbox, person: reader });

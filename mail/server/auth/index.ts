@@ -636,7 +636,7 @@ type SignInParts = {
   out(who: Who): void;
 };
 
-const DEFAULTS: Settings = { undoSeconds: 10, pictures: 'ask', theme: 'system', notify: 'needs' };
+const DEFAULTS: Settings = { undoSeconds: 10, pictures: 'ask', theme: 'system', notify: 'needs', archive: false };
 
 /** The page gives the code of the address in the log here, and nowhere else. */
 const DOOR = 'x-email-door';

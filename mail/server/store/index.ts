@@ -145,7 +145,7 @@ function storeOver(db: Db, keys: Vault, data: string, now: () => number, say: (l
     open.set(mailbox, made);
     if (behind.has(mailbox)) {
       // A thread that has nothing any more stands in `pins`: its row may not know yet that the last thing was taken away.
-      const ours = db.prepare(['pins', 'snoozes', 'groups', 'owners', 'notes', 'links', 'drafts', 'outgoing', 'reminders'].map((table) => `SELECT thread FROM ${table} WHERE mailbox = @mailbox AND thread IS NOT NULL`).join(' UNION ')).all({ mailbox }) as { thread: string }[];
+      const ours = db.prepare(['pins', 'snoozes', 'groups', 'owners', 'notes', 'links', 'drafts', 'outgoing', 'reminders', 'mutes'].map((table) => `SELECT thread FROM ${table} WHERE mailbox = @mailbox AND thread IS NOT NULL`).join(' UNION ')).all({ mailbox }) as { thread: string }[];
       made.refresh(ours.map((one) => one.thread));
       behind.delete(mailbox);
     }

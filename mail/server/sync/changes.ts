@@ -5,7 +5,8 @@ import { wayOf } from '../mailboxes/way.ts';
 import { arrived } from '../push/index.ts';
 import { NotNow, type MailProvider, type Ref, type RemoteChange, type RemoteMessage } from '../providers/provider.ts';
 import { total, type Changed, type MailFile, type NewMail, type RemoteState } from '../store/mailbox.ts';
-import { isHeadless, marksOf, messageName, type Marks } from '../store/names.ts';
+import { isHeadless, marksOf, messageName, plainName, type Marks } from '../store/names.ts';
+import { hush, isMuted, unmute } from '../threads/mute.ts';
 import { answered, found } from '../threads/remind.ts';
 import { wake } from '../threads/snooze.ts';
 import { isNew, keepWaiting, onArrival, waiting } from '../rules/run.ts';
@@ -223,7 +224,7 @@ function store(here: Here, some: Ready[], old: boolean): Changed {
     // Without its head there is nothing to say of it, and that comes when somebody opens the thread.
     // It was told of nobody while it waited, so that is made up for now.
     const late = remote.raw !== null && later.has(plain), tells = (just || (late && remote.at > now() - DAY)) && !shut && !mine && remote.unread && remote.place === 'inbox' && !marks.headless;
-    return [{ remote, read, plain, names: marks.names, mine, news, just, shut, late, ruled: ((!old && was === null) || later.has(plain)) && !mine && !shut && remote.place === 'inbox' && !marks.headless, told: tells ? marks : null, ends: news && remote.place !== 'spam' && remote.place !== 'bin' && (mine || !blocked.has(sender)) }];
+    return [{ remote, read, plain, names: marks.names, mine, news, just, shut, late, first: !old && !here && !mine && !shut, ruled: ((!old && was === null) || later.has(plain)) && !mine && !shut && remote.place === 'inbox' && !marks.headless, told: tells ? marks : null, ends: news && remote.place !== 'spam' && remote.place !== 'bin' && (mine || !blocked.has(sender)) }];
   });
   if (fresh.length) all.push(file.put(fresh.map(({ remote, read, news, just, shut }): NewMail => ({ remote, read, filling: !news, quiet: !just || shut }))));
   if (awake.length) all.push(file.refresh(awake.filter((thread) => file.hasThread(thread))));
@@ -237,6 +238,8 @@ function store(here: Here, some: Ready[], old: boolean): Changed {
     // One that went from here has ended it in that moment (`gone`), and what a person chose since then stays.
     if (ends && (mine || !said.robot) && over.run(now(), at.name, at.thread, Number(mine), (mine ? wentAt(deps, at.thread, at.name) : null) ?? Number.MAX_SAFE_INTEGER).changes) ended.add(at.thread);
     if (ends && mine) named.run(at.name, at.thread);
+    // Somebody has written in it after it was muted, here or in another program. The copy of what went before says nothing new.
+    if (remote.place === 'sent' && isMuted(deps, at.thread) && unmute(deps, at.thread, wentAt(deps, at.thread, at.name) ?? remote.at)) ended.add(at.thread);
   }
   // Our own mail may be the one that somebody waits for an answer to.
   const sent = fresh.length ? found(deps, mailbox) : [];
@@ -246,6 +249,8 @@ function store(here: Here, some: Ready[], old: boolean): Changed {
   for (const { late, plain } of fresh) if (late) later.delete(plain);
   if (JSON.stringify([...later]) !== waits) keepWaiting(file, later);
   if (deeds.length) all.push(byRules(deps, mailbox, deps.store.mailbox(mailbox)!.person, deeds));
+  const quieted = fresh.flatMap(({ first, remote }) => (first ? isNew(file, remote.ref) ?? [] : [])), hushed = hush(deps, mailbox, quieted);
+  if (hushed.threads.length) { all.push(hushed); for (const one of quieted) if (hushed.threads.includes(one.thread)) here.ruled.add(plainName(one.id)); }
   all.push(lay(deps, mailbox));
   // What has left the inbox by then wakes nobody and is told to nobody, and neither is what counts as read. One that a rule may still take away is told when its text is here.
   const come = fresh.map((one) => ({ ...one, at: row.get(one.remote.ref) as At })), loud = come.filter(({ at, plain }) => at.stays && at.unread && !later.has(plain)), quiet = new Set(come.filter((one) => !loud.includes(one)).map(({ at }) => at.thread));
@@ -289,9 +294,11 @@ export function told({ deps, mailbox }: Here, all: Changed[]): Changed {
  * While the provider has not heard what a person did here, its answer is older than that and says nothing about the sleep.
  */
 function leftElsewhere({ deps, file }: Here, states: ({ ref: Ref } & Pick<RemoteState, 'place'>)[]): string[] {
-  const { db, now } = deps.store, still = 'WHERE message = @id AND back_at IS NULL AND NOT EXISTS (SELECT 1 FROM wishes WHERE message = @id)', drop = db.prepare(`DELETE FROM snoozes ${still}`), awake = db.prepare(`UPDATE snoozes SET back_at = @now ${still}`), threads: string[] = [];
+  const { db, now } = deps.store, still = 'WHERE message = @id AND back_at IS NULL AND NOT EXISTS (SELECT 1 FROM wishes WHERE message = @id)', drop = db.prepare(`DELETE FROM snoozes ${still}`), awake = db.prepare(`UPDATE snoozes SET back_at = @now ${still}`), waits = db.prepare('SELECT 1 FROM wishes WHERE message = ?'), threads: string[] = [];
   for (const { ref, place } of states) {
     const mail = file.byRef(ref);
+    // And whoever puts mail of a muted thread back into the inbox there wants to see that thread again.
+    if (mail && place === 'inbox' && mail.remotePlace !== 'inbox' && !waits.get(mail.id) && unmute(deps, mail.thread)) threads.push(mail.thread);
     if (mail && mail.place === 'snoozed' && mail.remotePlace !== place && (place === 'inbox' ? awake.run({ id: mail.id, now: now() }) : drop.run({ id: mail.id })).changes) threads.push(mail.thread);
   }
   return threads;

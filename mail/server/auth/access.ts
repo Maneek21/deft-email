@@ -81,7 +81,7 @@ export const guards: { [K in keyof Api]: 'open' | Check<K> } = {
     if (asked.in.ids.length === 0) throw notFound();
   },
   act: (asked, access, who) => {
-    if (who.is === 'agent' && ((asked.in.do === 'move' && (asked.in.to === 'bin' || asked.in.to === 'spam')) || asked.in.do === 'own' || asked.in.do === 'remind')) throw notAllowed('An agent may not do that.', 'Ask the person to do it.');
+    if (who.is === 'agent' && ((asked.in.do === 'move' && (asked.in.to === 'bin' || asked.in.to === 'spam')) || asked.in.do === 'own' || asked.in.do === 'remind' || asked.in.do === 'mute')) throw notAllowed('An agent may not do that.', 'Ask the person to do it.');
     asked.missing = asked.in.threads.map((one) => one.id).filter((thread) => !access.may(who, asked.in.do === 'remind' ? 'read' : 'sort', { thread }));
     asked.in.threads = asked.in.threads.filter((one) => !asked.missing.includes(one.id));
     if (asked.in.threads.length === 0) throw notFound();
