@@ -6,7 +6,6 @@
 import type { Mailbox } from '../../../shared/types.ts';
 import { fetched } from '../data/client.ts';
 import type { Body } from '../data/versions.ts';
-import type { Waiting } from '../data/waiting.ts';
 import { show } from '../lib/actions.ts';
 import { isTyping } from '../lib/commands.ts';
 import { calledBefore, get, isPhone, mail, sends, set, subscribe, toast } from '../lib/store.ts';
@@ -78,14 +77,14 @@ export function typeAhead(sign: string): boolean {
     openDraft(draft);
   }
   const { ahead } = begins, one = mail.drafts.all.get(get().writing ?? '');
-  if (!ahead || ahead.over || one?.key !== ahead.key) return false;
-  // As in the line itself: Tab finishes an address, and goes on when there is none.
-  const ends = ahead.to && /[^ ]$/.test(ahead.text);
-  if (sign === 'Tab' && !ends) ahead.over = true;
-  if (!letter && sign !== 'Enter' && sign !== 'Backspace' && !(sign === 'Tab' && ends)) return false;
+  if (!ahead || one?.key !== ahead.key) return false;
+  // As in the line itself: Tab and Enter finish an address. Where there is none, Tab goes on.
+  const ends = !ahead.to ? '\n' : /[^ ]$/.test(ahead.text) ? ', ' : '';
+  if (sign === 'Tab' && !(ahead.to && ends)) ahead.over = true;
+  if (ahead.over || !(letter || /^(Enter|Tab|Backspace)$/.test(sign))) return false;
   // Another tab has written in it: that stays, and this goes on below it.
   if (one.body.html !== ahead.now && !ahead.to) { ahead.before = one.body.html ?? ''; ahead.text = ''; }
-  ahead.text = letter ? ahead.text + sign : sign === 'Backspace' ? ahead.text.slice(0, -1) : ahead.text + (!ahead.to ? '\n' : ends ? ', ' : '');
+  ahead.text = letter ? ahead.text + sign : sign === 'Backspace' ? ahead.text.slice(0, -1) : ahead.text + ends;
   mail.drafts.write(one.id, ahead.to ? { to: ahead.text.split(', ').filter(Boolean).map((email) => ({ name: '', email })) } : { html: ahead.now = ahead.before + asHtml(ahead.text) });
   // The store of this browser can need a moment longer than the next reload.
   mail.leaveWords();
@@ -119,4 +118,4 @@ export function putAway(one = mail.drafts.all.get(get().writing ?? '')): void {
 // ── Sending, for screens that are there before the editor ────────
 type Going = Omit<typeof import('./going.ts'), 'goes'>;
 const going = <K extends keyof Going>(name: K) => async (...all: Parameters<Going[K]>): Promise<Awaited<ReturnType<Going[K]>> | undefined> => { const how = await fetched(() => import('./going.ts')).catch(away); return how ? await (how[name] as (...all: unknown[]) => ReturnType<Going[K]>)(...all) as Awaited<ReturnType<Going[K]>> : undefined; };
-export const sendDraft = going('sendDraft'), stopSending = going('stopSending'), stopPress: (one: Waiting) => Promise<void> = going('stopPress'), answerInvite = going('answerInvite'), leaveList = going('leaveList');
+export const sendDraft = going('sendDraft'), stopSending = going('stopSending'), leaveList = going('leaveList');
