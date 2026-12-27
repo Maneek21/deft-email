@@ -114,6 +114,7 @@ export function startCopies(deps: Deps): () => Promise<void> {
           rests.delete(id);
         } catch (error) {
           if (stopping.aborted) return;
+          console.log('REST', id, now(), (rests.get(id)?.tries ?? 0) + 1, (error as Error)?.stack?.split('\n').slice(0, 5).join(' | '));
           // What came by the old way in was not written down. It is looked for by the new one, now.
           if (wayOf(store, mailbox) !== way) continue;
           // Once is nothing: after a new sign-in the line of before is closed, for instance.
