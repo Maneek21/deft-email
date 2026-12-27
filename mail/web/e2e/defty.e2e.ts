@@ -361,7 +361,7 @@ test('an answer that comes while the person has a card open closes nothing', asy
   await page.waitForTimeout(300);
   await expect(title).toHaveValue('Call the printer');
   await expect(title).toBeFocused();
-  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape'); await page.getByRole('button', { name: 'Throw it away' }).click();
   await expect(panel(page)).toContainText('Your draft is below. Nothing was sent.');
   await expect(composer(page)).toHaveCount(0);
   await page.getByRole('button', { name: isPhone(page) ? 'Go on' : 'Go on with your reply' }).click();
@@ -429,7 +429,7 @@ test('Stop, closing the panel and going to another mail end the question, and no
   await expect(field(page)).toBeFocused();
   await expect.poll(cut).toBe(1);
   await button(page, 'Draft a reply').click();
-  await button(page, 'Close Defty').click();
+  await button(page, 'Close Defty').click(); await page.getByRole('button', { name: 'Throw it away' }).click();
   await expect.poll(cut).toBe(2);
   await page.getByRole('button', { name: 'Ask Defty' }).click();
   await button(page, 'What was agreed?').click();

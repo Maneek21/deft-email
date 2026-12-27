@@ -5,14 +5,14 @@ import { Plus } from 'lucide-react';
 import type { Label, Mailbox, Rule, RuleThen, RuleWhen } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
 import type { Out } from '../data/routes.ts';
-import { closeOverlay, mail, toast, useMail, type Overlay } from '../lib/store.ts';
+import { asks, closeOverlay, mail, toast, useMail, type Overlay } from '../lib/store.ts';
 import { many, nameOf } from '../lib/text.ts';
 import { when as whenWas } from '../lib/time.ts';
 import type { MenuItem } from '../ui/bits.tsx';
 import { Dialog } from '../ui/Dialog.tsx';
 import { Menu } from '../ui/Floating.tsx';
 import { LabelMark } from '../ui/Shell.tsx';
-import { closeWindow, fields, useSaving } from '../setup/unsaved.ts';
+import { closeWindow, fields, useLeave, useSaving } from '../setup/unsaved.ts';
 import { back, drop, remove, rulesOf, startOf, why } from './do.ts';
 import { domainOf, isWhole, namedIn, NEEDS, REST, sentence, typedFrom, without, type Part, type Words } from './words.ts';
 
@@ -35,6 +35,7 @@ function Form({ title, box, words: first, rule, boxes, onBox, close }: { title: 
   const [words, setWords] = useState(first), [open, setOpen] = useState<{ what: Part | 'some' | 'more'; anchor: DOMRect } | null>(null), [also, setAlso] = useState(false), form = useRef<HTMLFormElement>(null), { busy, setBusy } = useSaving(form), [wrong, setWrong] = useState(''), [old, setOld] = useState(rule), says = useRef<HTMLParagraphElement>(null);
   const labels = useMail((m) => m.me?.labels ?? NONE).filter((one) => one.mailbox === box.id), { when, then } = words, label = labels.find((one) => one.id === then.label) ?? (old && old.then.label === then.label ? namedIn(labels, old, box) : null), gone = then.label !== undefined && !labels.some((one) => one.id === then.label);
   const ready = isWhole(words) && !gone, asked = useTried(box.id, words, ready), tried = asked?.is ?? null, press = useRef({ of: '', key: '', now: '' });
+  const changed = also || JSON.stringify(words) !== JSON.stringify(first), leave = useLeave(changed, close);
   // The word that had the keyboard can be gone with what was chosen.
   useLayoutEffect(() => { if (document.activeElement === document.body) says.current?.querySelector<HTMLElement>('button')?.focus(); });
   // Whoever wanted the same for what lies here meant those mails, and other words are for others.
@@ -98,14 +99,14 @@ function Form({ title, box, words: first, rule, boxes, onBox, close }: { title: 
         { custom: <NewLabel box={box} onMade={(id, isFolder) => { setOpen(null); change({ then: { ...(isFolder ? without(then, 'place') : then), label: id } }); }} /> }];
     }
   };
-  return <Dialog title={title} onClose={closeOverlay} width={520} first=".btn.primary"><form ref={form} className="card-form rule-form" onSubmit={(event) => void save(event)}><div {...fields(busy)}>
-    {boxes.length > 0 && <label>Mailbox<select className="input" value={box.id} onChange={(event) => onBox(event.target.value)}>{boxes.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}</select></label>}
+  return <Dialog title={title} onClose={leave} width={520} first=".btn.primary"><form ref={form} className="card-form rule-form" onSubmit={(event) => void save(event)}><div {...fields(busy)}>
+    {boxes.length > 0 && <label>Mailbox<select className="input" value={box.id} onChange={({ target: { value } }) => asks(changed, () => onBox(value)) || onBox(value)}>{boxes.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}</select></label>}
     <p ref={says} className="rule-says" id="rule-says">{sentence(words, label).map((one, i) => (one.part ? <button key={one.part} type="button" className="rule-word" aria-haspopup="menu" aria-label={`${ASKS[one.part]}: ${one.text}`} aria-expanded={open?.what === one.part} data-wrong={(one.part === 'label' && gone) || undefined} onClick={at(one.part)}>{one.text}</button> : <span key={i}>{one.text}</span>))}</p>
     <div className="rule-more">{some.length > 0 && <button type="button" className="btn ghost small" aria-haspopup="menu" onClick={at('some')}><Plus size={13} aria-hidden="true" />Only some of it</button>}{more.length > 0 && <button type="button" className="btn ghost small" aria-haspopup="menu" onClick={at('more')}><Plus size={13} aria-hidden="true" />Do more with it</button>}</div>
     {gone ? <p className="wrong" role="alert">{label ? `${label.name} is not there any more. Choose another one.` : 'This label is not there any more. Choose another one.'}</p> : <Fits tried={tried} words={words} />}
     {ready && tried && 'count' in tried && tried.inbox > 0 && <label className="check"><input type="checkbox" checked={also} disabled={!asked!.now} onChange={(event) => setAlso(event.target.checked)} />{tried.inbox === 1 ? 'Do the same with the one that lies in the inbox now' : `Do the same with the ${tried.inbox.toLocaleString('en-US')} that lie in the inbox now`}</label>}</div>
     {wrong && <p className="wrong" role="alert">{wrong}</p>}
-    <div className="card-foot">{old && <button type="button" className="btn ghost rule-remove tone-blocked" disabled={busy} onClick={() => { setBusy(true); void take(old, close, (text) => { setWrong(text); setBusy(false); }); }}>Remove</button>}<button type="button" className="btn ghost" onClick={closeOverlay}>Cancel</button><button type="submit" className="btn primary" disabled={!ready || busy} aria-busy={busy} aria-describedby="rule-says">{old ? 'Save' : 'Always do this'}</button></div></form>
+    <div className="card-foot">{old && <button type="button" className="btn ghost rule-remove tone-blocked" disabled={busy} onClick={() => { setBusy(true); void take(old, close, (text) => { setWrong(text); setBusy(false); }); }}>Remove</button>}<button type="button" className="btn ghost" onClick={leave}>Cancel</button><button type="submit" className="btn primary" disabled={!ready || busy} aria-busy={busy} aria-describedby="rule-says">{old ? 'Save' : 'Always do this'}</button></div></form>
     {open && <Menu key={open.what} label={ASKS[open.what]} anchor={open.anchor} items={items(open.what)} onClose={() => setOpen(null)} />}</Dialog>;
 }
 async function take(rule: Rule, close: () => void, wrong: (text: string) => void) {

@@ -54,6 +54,7 @@ export const STATES: State[] = [
   { name: '20-more', go: thread('proof', async (page) => { await page.getByRole('button', { name: 'More', exact: true }).last().click(); }) },
   { name: '21-undo', go: async (page) => { if (isPhone(page)) { await openRow(page, 'proof'); await page.getByRole('button', { name: 'Archive' }).click(); } else await press('j', 'e')(page); await expect(page.locator('.toast')).toBeVisible(); } },
   { name: '22-task', go: thread('home', async (page) => { await page.getByRole('button', { name: isPhone(page) ? 'Task' : 'Make a task' }).first().click(); }) },
+  { name: '22b-throw-away', go: thread('home', async (page) => { await page.getByRole('button', { name: isPhone(page) ? 'Task' : 'Make a task' }).first().click(); await page.locator('#task-title').fill('Ask for a cooler grey'); await page.keyboard.press('Escape'); await expect(page.getByRole('dialog', { name: 'Throw it away?' })).toBeVisible(); }) },
   { name: '23-save', go: thread('home', async (page) => { if (isPhone(page)) await more('Save to Knowledge')(page); else await press('Shift+S')(page); }) },
   { name: '24-commands', on: 'desk', go: async (page) => { await command(page, ''); } },
   { name: '25-commands-typed', on: 'desk', go: async (page) => { await command(page, 'in'); } },

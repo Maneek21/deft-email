@@ -1,0 +1,293 @@
+/** Whatever was typed in a form goes only after a question, the same one everywhere. Without a word of the person nothing is asked. */
+import { expect, type Locator, type Page } from '@playwright/test';
+import { newTask } from './deft-states.ts';
+import { command, openSettings, reply, toasts } from './hand.ts';
+import { openReplies } from './habit-states.ts';
+import { ALWAYS, fromThread, openAway, ruleWindow, tried } from './rule-states.ts';
+import { isPhone, open, openRow, row, standInOnly, test } from './page.ts';
+
+const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
+const question = (page: Page) => page.getByRole('dialog', { name: 'Throw it away?' }), keep = (page: Page) => question(page).getByRole('button', { name: 'Keep it' }), away = (page: Page) => question(page).getByRole('button', { name: 'Throw it away' });
+const more = async (page: Page, name: string) => { await button(page, 'More').last().click(); await page.getByRole('menuitem', { name }).click(); };
+/** Every way out of a window that this device has. */
+const ways = (page: Page, window_: Locator, cancel: string | null = 'Cancel'): [string, () => Promise<unknown>][] => [
+  ['Escape', () => page.keyboard.press('Escape')],
+  ...(cancel ? [[cancel, () => window_.getByRole('button', { name: cancel, exact: true }).click()] as [string, () => Promise<unknown>]] : []),
+  ['the cross', () => window_.getByRole('button', { name: 'Close', exact: true }).click()],
+  ['beside it', () => page.mouse.click(5, 5)],
+  ...(isPhone(page) ? [['back', () => page.goBack()] as [string, () => Promise<unknown>]] : []),
+];
+/** Nothing typed: it closes. Something typed: it asks, whichever way, and stays with a no. `field` holds what was typed. */
+async function asksFirst(page: Page, begin: () => Promise<unknown>, window_: Locator, field: Locator, words: string, cancel: string | null = 'Cancel') {
+  const all = ways(page, window_, cancel);
+  for (const [name, go] of all) { await begin(); await expect(window_).toBeVisible(); await go(); await expect(window_, `${name}, untouched`).toHaveCount(0); await expect(question(page)).toHaveCount(0); }
+  await begin();
+  await field.fill(words);
+  for (const [name, go] of all) {
+    await go();
+    await expect(question(page), name).toBeVisible();
+    await expect(keep(page)).toBeFocused();
+    // Escape means stay, and so does Enter on what has the keyboard.
+    await page.keyboard.press(name === 'Escape' ? 'Enter' : 'Escape');
+    await expect(question(page)).toHaveCount(0);
+    await expect(field, name).toHaveValue(words);
+  }
+  // Once more after a no, and then yes, with the keyboard alone.
+  await page.keyboard.press('Escape');
+  await expect(keep(page)).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(away(page)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(window_).toHaveCount(0);
+  await expect(question(page)).toHaveCount(0);
+}
+
+test('a new task', async ({ page }) => {
+  await open(page); await openRow(page, 'proof');
+  const window_ = page.getByRole('dialog', { name: 'New task' });
+  await asksFirst(page, () => newTask(page), window_, window_.locator('#task-title'), 'Ask for a cooler grey');
+  await expect(page.locator('.thread')).toBeVisible();
+  // Typed and put back to what stood there is nothing typed.
+  await newTask(page);
+  const title = window_.locator('#task-title'), first = await title.inputValue();
+  await title.fill('Something else'); await title.fill(first);
+  await page.keyboard.press('Escape');
+  await expect(window_).toHaveCount(0);
+  // One that was given closes without a word.
+  await newTask(page);
+  await title.fill('Ask for a cooler grey');
+  await page.keyboard.press('Enter');
+  await expect(window_).toHaveCount(0);
+  await expect(question(page)).toHaveCount(0);
+  await expect(toasts(page)).toContainText('The task is in Deft.');
+});
+test('a page', async ({ page }) => {
+  await open(page); await openRow(page, 'proof');
+  const window_ = page.getByRole('dialog', { name: 'Save to Knowledge' });
+  await asksFirst(page, () => (isPhone(page) ? more(page, 'Save to Knowledge') : page.keyboard.press('Shift+S')), window_, window_.getByLabel('What to keep'), 'Uncoated, 120 g.');
+});
+test('an event', async ({ page }) => {
+  await open(page); await openRow(page, 'proof');
+  const window_ = page.getByRole('dialog', { name: 'New event' });
+  await asksFirst(page, () => more(page, 'Make an event'), window_, window_.getByLabel('Place'), 'Studio 2');
+});
+test('an event that comes back from Deft with what was typed in it still asks', async ({ page }) => {
+  await open(page, 'asks'); await openRow(page, 'proof');
+  const window_ = page.getByRole('dialog', { name: 'New event' });
+  for (const typed of [false, true]) {
+    await more(page, 'Make an event');
+    if (typed) await window_.getByLabel('Place').fill('Studio 2');
+    // Deft says no, and the window is there again.
+    await page.route(/[?&]code=code-/, (route) => { const url = new URL(route.request().url()); url.searchParams.delete('code'); url.searchParams.set('error', 'access_denied'); return route.fulfill({ status: 302, headers: { location: url.href } }); });
+    await window_.getByRole('button', { name: 'Allow in Deft' }).click();
+    await expect(window_.getByRole('alert')).toContainText('Deft did not give the permission.');
+    await page.keyboard.press('Escape');
+    if (typed) { await expect(question(page)).toBeVisible(); await away(page).click(); }
+    await expect(window_).toHaveCount(0);
+  }
+});
+test('out of office', async ({ page }) => {
+  await open(page);
+  const window_ = page.getByRole('dialog', { name: 'Out of office' }), words = window_.getByRole('textbox', { name: 'Your words' });
+  await asksFirst(page, async () => { await openAway(page); await expect(words).toBeVisible(); }, window_, words, 'I am away until Monday.');
+  // Another mailbox has words of its own.
+  await openAway(page);
+  await words.fill('I am away until Monday.');
+  const box = window_.getByRole('combobox', { name: 'Mailbox' }), was = await box.inputValue();
+  await box.selectOption('hello');
+  await keep(page).click();
+  await expect(box).toHaveValue(was);
+  await expect(words).toHaveValue('I am away until Monday.');
+  await box.selectOption('hello');
+  await away(page).click();
+  await expect(box).toHaveValue('hello');
+  await page.keyboard.press('Escape');
+  await expect(window_).toHaveCount(0);
+});
+test('a rule', async ({ page }) => {
+  await open(page);
+  const window_ = ruleWindow(page), begin = async () => { await fromThread(page, 'lena'); await tried(page); }, says = page.locator('.rule-says');
+  for (const [name, go] of ways(page, window_)) { await begin(); await go(); await expect(window_, name).toHaveCount(0); if (isPhone(page)) await button(page, 'Back to the list').click(); }
+  await begin();
+  await button(page, 'Only some of it').click(); await page.getByRole('menuitem', { name: 'With a file' }).click();
+  const words = await says.innerText();
+  for (const [name, go] of ways(page, window_)) { await go(); await expect(question(page), name).toBeVisible(); await page.keyboard.press('Escape'); await expect(question(page)).toHaveCount(0); await expect(says).toHaveText(words); }
+  await page.keyboard.press('Escape');
+  await away(page).click();
+  await expect(page.getByRole('dialog', { name: ALWAYS })).toHaveCount(0);
+});
+test('"Save as reply"', async ({ page }) => {
+  await open(page); await reply(page);
+  await page.keyboard.type('We are open from nine to five.');
+  const window_ = page.getByRole('dialog', { name: 'Save as reply' });
+  await asksFirst(page, async () => { await openReplies(page); await page.getByRole('menuitem', { name: 'Save as reply' }).click(); }, window_, window_.getByRole('textbox', { name: 'Name', exact: true }), 'Hours');
+  await expect(page.locator('.composer')).toBeVisible();
+});
+test('what was typed for Defty', async ({ page }) => {
+  await open(page, 'defty'); await openRow(page, 'proof');
+  const panel = page.locator('.defty'), field = panel.getByRole('textbox'), begin = () => page.locator('.thread-bar').getByRole('button', { name: 'Ask Defty' }).click();
+  const ways_: [string, () => Promise<unknown>][] = [['Escape', async () => { await field.focus(); await page.keyboard.press('Escape'); }], ['the cross', () => button(page, 'Close Defty').click()], ...(isPhone(page) ? [['back', () => page.goBack()], ['to the list', () => button(page, 'Back to the list').click()]] as [string, () => Promise<unknown>][] : [['another mail', () => row(page, 'ravi').locator('[data-main]').click()]] as [string, () => Promise<unknown>][])];
+  await begin();
+  await expect(field).toBeVisible();
+  await button(page, 'Close Defty').click();
+  await expect(panel).toHaveCount(0);
+  await begin();
+  await field.fill('Say yes, and propose Friday');
+  for (const [name, go] of ways_) { await go(); await expect(question(page), name).toBeVisible(); await page.keyboard.press('Escape'); await expect(question(page)).toHaveCount(0); await expect(field).toHaveValue('Say yes, and propose Friday'); }
+  await button(page, 'Close Defty').click();
+  await away(page).click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.locator('.thread')).toHaveAttribute('aria-label', /proof/);
+  // What was asked and answered has done its work.
+  await begin();
+  await field.fill('When does she need it?');
+  await panel.getByRole('button', { name: 'Ask', exact: true }).click();
+  await expect(panel.locator('.defty-says')).toBeVisible();
+  await button(page, 'Close Defty').click();
+  await expect(panel).toHaveCount(0);
+});
+
+const leave = (page: Page) => button(page, isPhone(page) ? 'Back to your mail' : 'Close the settings').click();
+const settings = (page: Page) => page.getByRole('heading', { name: 'Settings', level: 1 });
+for (const what of ['Signature', 'Name in the menu', 'a new saved reply'] as const) test(`the settings, with something typed: ${what}`, async ({ page }) => {
+  await open(page);
+  await openSettings(page);
+  await leave(page);
+  await expect(settings(page)).toHaveCount(0);
+  await openSettings(page);
+  const box = page.locator('.set-box').first(), field = what === 'a new saved reply' ? page.getByRole('form', { name: 'New saved reply' }).getByRole('textbox', { name: 'Text' }) : box.getByRole('textbox', { name: what }), holds = () => expect.poll(() => field.evaluate((one) => (one as HTMLInputElement).value ?? one.textContent)).toContain('Until five');
+  if (what === 'a new saved reply') await button(page, 'New saved reply').click(); else await box.getByRole('button').first().click();
+  await field.click();
+  await page.keyboard.type('Until five');
+  for (const [name, go] of [['the button', () => leave(page)], ...(isPhone(page) ? [['back', () => page.goBack()]] : [['Escape', async () => { await page.locator('#set-ways').focus(); await page.keyboard.press('Escape'); }], ['a mail', () => row(page, 'ravi').locator('[data-main]').click()], ['a place', () => page.locator('.sidebar').getByRole('button', { name: /^Sent/ }).click()]]), ['connecting another one', () => button(page, 'Connect a mailbox').click()]] as [string, () => Promise<unknown>][]) {
+    await go();
+    await expect(question(page), name).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(question(page)).toHaveCount(0);
+    await expect(settings(page)).toBeVisible();
+    await holds();
+  }
+  if (what !== 'a new saved reply') {
+    // Folded and unfolded it is still there.
+    await box.getByRole('button').first().click();
+    await expect(field).toBeHidden();
+    await leave(page);
+    await keep(page).click();
+    await box.getByRole('button').first().click();
+    await holds();
+  }
+  if (isPhone(page)) await page.goBack(); else await row(page, 'ravi').locator('[data-main]').click();
+  await away(page).click();
+  await expect(settings(page)).toHaveCount(0);
+  await expect(question(page)).toHaveCount(0);
+  if (!isPhone(page)) await expect(page.locator('.thread')).toHaveAttribute('aria-label', /museum drawings/);
+});
+test('a form in the settings asks at its own Cancel and Escape, and what was saved goes without a question', async ({ page }) => {
+  await open(page);
+  await openSettings(page);
+  await button(page, 'New saved reply').click();
+  const form = page.getByRole('form', { name: 'New saved reply' });
+  await page.keyboard.press('Escape');
+  await expect(form).toHaveCount(0);
+  await button(page, 'New saved reply').click();
+  await form.getByRole('textbox', { name: 'Name', exact: true }).fill('Hours');
+  await page.keyboard.press('Escape');
+  await expect(keep(page)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(form.getByRole('textbox', { name: 'Name', exact: true })).toBeFocused();
+  await form.getByRole('button', { name: 'Cancel' }).click();
+  await keep(page).click();
+  await form.getByRole('textbox', { name: 'Text' }).click(); await page.keyboard.type('From nine to five.');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(form).toHaveCount(0);
+  // An address of a mailbox.
+  const box = page.locator('.set-box').first();
+  await box.getByRole('button').first().click();
+  await button(page, 'Add an address').click();
+  await box.getByLabel('Email address').fill('studio@');
+  await box.getByRole('button', { name: 'Cancel' }).click();
+  await away(page).click();
+  await expect(box.getByLabel('Email address')).toHaveCount(0);
+  await box.getByRole('textbox', { name: 'Name in the menu' }).fill('Studio');
+  await page.keyboard.press('Enter');
+  await expect(toasts(page)).toContainText('Saved.');
+  await leave(page);
+  await expect(settings(page)).toHaveCount(0);
+  await expect(question(page)).toHaveCount(0);
+});
+test('a mailbox that somebody else gives another name is nothing that was typed here', async ({ page }) => {
+  standInOnly(page, 'somebody else gives it another name');
+  await open(page);
+  await openSettings(page);
+  const box = page.locator('.set-box').first();
+  await box.getByRole('button').first().click();
+  await expect(box.getByRole('textbox', { name: 'Name in the menu' })).toHaveValue('Ines');
+  await page.evaluate(() => { const one = window.standIn as unknown as { boxes: { id: string; name: string }[]; turn: (...all: unknown[]) => void }; one.boxes.find((it) => it.id === 'ines')!.name = 'Studio'; one.turn('may', 'ines', 'manage'); });
+  await expect(box.getByRole('textbox', { name: 'Name in the menu' })).toHaveValue('Studio');
+  await leave(page);
+  await expect(settings(page)).toHaveCount(0);
+});
+test('while a form is saved the question can still be asked, and it goes with the form when the answer comes', async ({ page }) => {
+  test.skip(isPhone(page));
+  await open(page);
+  await openAway(page);
+  const window_ = page.getByRole('dialog', { name: 'Out of office' });
+  await window_.getByRole('textbox', { name: 'Your words' }).fill('I am away until Monday.');
+  await page.evaluate(() => { window.standIn.slow = 1500; });
+  await window_.getByRole('button', { name: 'Switch it on' }).click();
+  await page.keyboard.press('Escape');
+  await expect(question(page)).toBeVisible();
+  await expect(toasts(page)).toContainText('answers by itself');
+  await expect(window_).toHaveCount(0);
+  await expect(question(page)).toHaveCount(0);
+});
+test('the question about the settings goes too when what was typed there is saved meanwhile', async ({ page }) => {
+  standInOnly(page, 'an answer that takes its time');
+  await open(page);
+  await openSettings(page);
+  const box = page.locator('.set-box').first();
+  await box.getByRole('button').first().click();
+  await box.getByRole('textbox', { name: 'Name in the menu' }).fill('Studio');
+  await page.evaluate(() => { window.standIn.slow = 1500; });
+  await page.keyboard.press('Enter');
+  await leave(page);
+  await expect(question(page)).toBeVisible();
+  await expect(toasts(page)).toContainText('Saved.');
+  await expect(question(page)).toHaveCount(0);
+  await expect(settings(page)).toBeVisible();
+  await leave(page);
+  await expect(settings(page)).toHaveCount(0);
+});
+test('a command over a window with something typed in it asks too', async ({ page }) => {
+  test.skip(isPhone(page), 'There is no Ctrl K on a phone.');
+  await open(page); await openRow(page, 'proof');
+  await newTask(page);
+  const window_ = page.getByRole('dialog', { name: 'New task' });
+  await window_.locator('#task-title').fill('Ask for a cooler grey');
+  await command(page, 'sent'); await page.keyboard.press('Enter');
+  await expect(question(page)).toBeVisible();
+  await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+  await expect(window_.locator('#task-title')).toHaveValue('Ask for a cooler grey');
+  await command(page, 'sent'); await page.keyboard.press('Enter');
+  await away(page).click();
+  await expect(page.getByRole('heading', { name: 'Sent', level: 1 })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  // The settings: whatever leads away from them.
+  await openSettings(page);
+  const box = page.locator('.set-box').first(), name = box.getByRole('textbox', { name: 'Name in the menu' });
+  await box.getByRole('button').first().click();
+  await name.fill('Studio');
+  for (const words of ['Search mail', 'Connect a mailbox', 'drafts']) {
+    await command(page, words); await page.keyboard.press('Enter');
+    await expect(question(page), words).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(question(page)).toHaveCount(0);
+    if (await page.getByRole('combobox', { name: 'Search commands and mail' }).count()) await page.keyboard.press('Escape');
+    await expect(name).toHaveValue('Studio');
+  }
+  // One that leads nowhere asks nothing.
+  await command(page, 'dark'); await page.keyboard.press('Enter');
+  await expect(page.locator('html')).toHaveClass('dark');
+  await expect(question(page)).toHaveCount(0);
+  await expect(name).toHaveValue('Studio');
+});

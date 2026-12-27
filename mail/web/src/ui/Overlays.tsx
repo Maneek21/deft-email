@@ -10,7 +10,7 @@ import { editor } from '../lib/back.ts';
 import { boxCommands, COMMANDS, searchFor, type Command, type CommandGroup } from '../lib/commands.ts';
 import { GROUPS, placeOf } from '../lib/lists.ts';
 import { printThread } from '../lib/print.ts';
-import { closeOverlay, get, isPhone, mail, maySend, maySort, set, useApp, useMail, type Overlay } from '../lib/store.ts';
+import { asks, closeOverlay, get, isPhone, mail, maySend, maySort, set, useApp, useMail, type Overlay } from '../lib/store.ts';
 import { clockFor, now, toField, twice, whenFull } from '../lib/time.ts';
 import { at, fromField } from '../lib/dates.ts';
 import { fileKind, size } from '../lib/files.ts';
@@ -21,7 +21,7 @@ import { AwayWindow } from '../rules/Away.tsx';
 import { mayRule } from '../rules/do.ts';
 import '../rules/early.ts';
 import { RuleWindow } from '../rules/Window.tsx';
-import { nameOfWindow } from '../setup/unsaved.ts';
+import { closeWindow, nameOfWindow } from '../setup/unsaved.ts';
 import { FAR } from '../setup/words.ts';
 import { compose, leaveList } from '../write/index.tsx';
 import { IconButton, Kbd, type MenuItem } from './bits.tsx';
@@ -98,7 +98,9 @@ function Palette() {
   const rows = useMemo(() => { const words = q.split(/\s+/); return q.length < 2 ? [] : [...mail.book.base.values()].filter((row) => { const all = `${row.subject} ${row.people.map((one) => `${one.name} ${one.email}`).join(' ')}`.toLowerCase(); return words.every((word) => all.includes(word)); }).sort((a, b) => b.at - a.at).slice(0, 5); }, [q]);
   // Whatever was typed can be a word in a mail too. Over another window or the settings it is not offered: what was typed there would be lost by a word that is no command.
   const alone = useMemo(() => !get().overlay?.under && !get().setup, []), total = commands.length + rows.length + Number(q !== '' && alone);
-  const run = (i: number) => {
+  // Over a window with something typed in it, that goes too. Most commands that lead away from the settings ask by themselves.
+  const leads = (i: number) => get().overlay?.under || i >= commands.length || (get().setup && /^(search|connect)$/.test(commands[i]!.id));
+  const run = (i: number): unknown => asks(get().typed && leads(i), () => run(i)) || start(i), start = (i: number) => {
     // Whatever was open under it goes too: the command is for the mail.
     set({ overlay: null });
     // The window gives the keyboard back first, then the command may take it.
@@ -143,6 +145,15 @@ function SignOut() {
     {unsent > 0 && <div className="notice unsent" data-tone="blocked" role="alert"><p><strong>There {unsent === 1 ? 'is' : 'are'} {what}.</strong> {mail.line.up && !notes ? `Wait a moment, or ${unsent === 1 ? 'it is' : 'they are'} lost.` : `${mail.line.up ? '' : 'Email cannot be reached. '}If you sign out now, ${unsent === 1 ? 'it is' : 'they are'} lost.`}</p></div>}
     <p>Your mail is deleted from this device. It stays with your mail provider.</p><p className="quiet small-text">{FAR}</p>
     <div className="card-foot"><button type="button" className="btn ghost" onClick={close}>Stay signed in</button><button type="button" className={unsent ? 'btn danger' : 'btn primary'} aria-busy={busy} disabled={busy} onClick={() => { setBusy(true); void mail.signOut().finally(close); }}>{unsent ? `Sign out and lose ${unsent === 1 ? 'it' : 'them'}` : 'Sign out'}</button></div></div></Dialog>;
+}
+
+/** Something was typed under it. Escape means that it stays. */
+function ThrowAway({ overlay }: { overlay: Extract<Overlay, { kind: 'throw' }> }) {
+  // It was on its way, and is saved by now: there is nothing left to ask about.
+  const { go } = overlay, some = useApp((s) => Boolean(s.typed || s.wish));
+  useEffect(() => { if (!some) closeWindow(overlay); }, [some, overlay]);
+  return <Dialog title="Throw it away?" onClose={close} width={360} first=".btn.ghost"><div className="card-form"><p>What you typed is not saved.</p>
+    <div className="card-foot"><button type="button" className="btn ghost" onClick={close}>Keep it</button><button type="button" className="btn danger" onClick={() => { close(); set({ sure: true }); try { go(); } finally { set({ sure: false }); } }}>Throw it away</button></div></div></Dialog>;
 }
 
 // ── Menus for threads ───────────────────────────────────────────
@@ -244,6 +255,7 @@ function Over({ overlay }: { overlay: Overlay }) {
     case 'labels': return <Labels overlay={overlay} />;
     case 'leave-list': return <LeaveList overlay={overlay} />;
     case 'sign-out': return <SignOut />;
+    case 'throw': return <ThrowAway overlay={overlay} />;
     case 'rule': return <RuleWindow overlay={overlay} />;
     case 'away': return <AwayWindow overlay={overlay} />;
     default: return <MenuFor key={overlay.kind + overlay.ids.join()} overlay={overlay} />;

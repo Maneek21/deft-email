@@ -144,7 +144,7 @@ test('the address of a mailbox rests while it is asked for, and an answer that c
   await page.keyboard.press('Enter');
   await one.held();
   // They have thought better of it, and type another one.
-  await box.getByRole('button', { name: 'Cancel' }).click();
+  await box.getByRole('button', { name: 'Cancel' }).click(); await button(page, 'Throw it away').click();
   await button(page, 'Add an address').click();
   await email.fill('print@saltmarsh.example');
   await one.go();
