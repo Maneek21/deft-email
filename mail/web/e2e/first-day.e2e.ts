@@ -1,6 +1,6 @@
 /** What somebody expects who comes from another mail program and opens this one for the first time. */
 import { expect, type Page } from '@playwright/test';
-import { isPhone, open, test } from './page.ts';
+import { isPhone, open, openRow, test } from './page.ts';
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
 const wider = async (page: Page) => { await page.setViewportSize({ width: 1440, height: 900 }); await button(page, 'Wide menu').click(); };
@@ -38,4 +38,18 @@ test('a large screen begins with a menu that has names, and what somebody has ch
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.reload();
   await expect(button(page, 'Wide menu')).toBeVisible();
+});
+test('what is written is as wide as what is read, however large the screen is', async ({ page }) => {
+  test.skip(isPhone(page));
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  await openRow(page, 'proof');
+  const wide = async (what: string) => { const { x, width } = (await page.locator(what).boundingBox())!; return [x, x + width]; }, [from = 0, to = 0] = await wide('.messages');
+  await page.keyboard.press('r');
+  const [left = 0, right = 0] = await wide('.composer');
+  expect([from - left, right - to]).toEqual([8, 8]);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('c');
+  await expect(page.locator('.composer.fresh .subject')).toBeVisible();
+  expect((await wide('.composer.fresh .split'))[1]).toBeLessThan(to + 30);
 });

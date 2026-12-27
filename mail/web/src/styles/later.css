@@ -201,6 +201,8 @@ textarea.input { display: block; padding-block: 7px; resize: none; }
 /* The names of the buttons over a thread go when they have no room beside each other, whatever took it. The one of Defty goes last. */
 @media (min-width: 45.0625em) {
   .thread-bar { container: bar / inline-size; }
+  /* What is written is as wide as what is read. */
+  .thread-foot > :not(.reply-row) { max-width: 48.5rem; }
   @container bar (max-width: 35.75em) { .pill:not(:has(.defty-mark)) { font-size: 0; gap: 0; padding: 0 8px; } }
   @container bar (max-width: 30em) { .pill { font-size: 0; gap: 0; padding: 0 8px; } }
 }
