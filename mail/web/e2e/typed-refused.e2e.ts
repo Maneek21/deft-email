@@ -285,7 +285,7 @@ test('"Open it again" in an old message opens nothing once nobody knows whether 
   await expect(old).toBeVisible();
   await again(page).click();
   await expect(task.locator('#task-title')).toHaveValue('Ask for a cooler grey');
-  await put(page, { loseDeft: 'made' });
+  await put(page, { loseDeft: 'not made' });
   await save.click();
   await expect(line(page)).toContainText('Nobody knows whether');
   await old.click();
