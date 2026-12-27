@@ -21,8 +21,8 @@ export const Results = part(() => import('../search/index.tsx'), (it) => it.Resu
 // Drafts, what is on its way, and the bar over chosen rows come after the first list.
 /** What is wrong, and the automatic reply for as long as it is on. */
 const Notices = part(() => import('./Notices.tsx'), (it) => it.Notices, { say: () => null });
-/** On its way while the mail is read. The first rows are drawn together with it, so it pushes nothing down. */
-const notices = { here: false, come: Notices.ahead().then(() => { notices.here = true; }) };
+/** On its way while the mail is read. The first rows are drawn together with it, so it pushes nothing down. They do not wait for it longer than a moment. */
+const notices = { here: false, come: Promise.race([Notices.ahead(), new Promise((go) => { setTimeout(go, 3000); })]).then(() => { notices.here = true; }) };
 /** What a place is for, while there is nothing in it. */
 export const Nothing = part(() => import('./Empty.tsx'), (it) => it.Nothing, { say: () => null });
 /** Whether there is anything of that to say. */
