@@ -21,7 +21,7 @@
 .list-top { display: flex; flex: none; align-items: center; gap: 8px; min-height: 4.25rem; padding: 6px 12px 0 18px; }
 .list-top .btn .long-word { margin-left: -2px; } .list-top .place-title { padding-bottom: 4px; margin-bottom: -4px; } .title-button { position: relative; display: flex; align-items: center; gap: 4px; border-radius: 8px; } .title-button > svg { color: var(--outline); }
 .list-note { display: flex; align-items: center; gap: 5px; min-height: 1.25rem; font-size: .75rem; line-height: 1rem; color: var(--outline); } .list-note .keep { flex: 0 0 auto; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .list-note .tiny { width: 20px; height: 20px; }
-@media (min-width: 45.0625em) and (max-width: 62.5em) { .list-note [data-all], .list-note [data-all] + span { display: none; } }
+@media (min-width: 45.0625em) and (max-width: 68em) { .list-note [data-all], .list-note [data-all] + span { display: none; } }
 .chosen-bar { gap: 2px; padding-left: 10px; font-size: .8125rem; } .chosen-bar p { padding-left: 4px; }
 .search-wrap { flex: none; padding: 4px 12px 10px; }
 .search { position: relative; display: flex; align-items: center; gap: 9px; min-height: 2.25rem; padding: 0 8px 0 11px; border: 1px solid var(--outline-variant); border-radius: var(--radius-md); background: var(--surface-container); color: var(--on-surface-variant); transition: border-color var(--transition-snappy); }
@@ -75,7 +75,7 @@
 .first-run { display: flex; flex: 1; overflow-y: auto; padding: 32px 16px; } .first-box { display: grid; gap: 18px; width: min(26.25rem, 100%); margin: auto; } .first-box.center { justify-items: center; text-align: center; }
 /* ── Between a phone and a desk ── */
 @media (max-width: 73.75em) { .app { --side: 13.25rem; } .sidebar:not([data-narrow]) { width: 13.25rem; } }
-@media (max-width: 77.5em) and (min-width: 45.0625em) { .list-top .btn .long-word { display: none; } } @media (max-width: 73.75em) and (min-width: 45.0625em) { .long-word { display: none; } }
+@media (max-width: 79em) and (min-width: 45.0625em) { .list-top .btn .long-word { display: none; } } @media (max-width: 73.75em) and (min-width: 45.0625em) { .long-word { display: none; } }
 @media (max-width: 62.5em) { .app { --list: 18.75rem; } }
 
 /* ── Phone: one thing at a time, thumbs below, 44 px under every finger ── */

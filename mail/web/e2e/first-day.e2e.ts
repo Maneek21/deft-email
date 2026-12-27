@@ -279,3 +279,14 @@ test('Escape out of a private note, and folding all messages, leave the keyboard
   await page.keyboard.press(':');
   expect(await at()).toBe(here);
 });
+
+test('when mail was last looked for is never cut off, however wide the window is', async ({ page }) => {
+  test.skip(isPhone(page), 'a phone has the whole width');
+  await open(page);
+  const cut: number[] = [];
+  for (let width = 760; width <= 1640; width += 20) {
+    await page.setViewportSize({ width, height: 800 });
+    if (await page.locator('.list-note [role="status"]').evaluate((el) => el.scrollWidth > el.clientWidth)) cut.push(width);
+  }
+  expect(cut).toEqual([]);
+});
