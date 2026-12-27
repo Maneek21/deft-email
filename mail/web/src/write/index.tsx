@@ -41,7 +41,7 @@ export function compose(mode: Mode, more: Partial<Body> = {}): void {
 }
 type Answer = Exclude<Mode, 'new'>;
 /** `answer` comes from answer.ts, when the editor is loaded. `soon`: an answer was asked for and has not begun yet, so what is typed belongs to it. `ahead`: a draft that was begun by typing, and what was typed, until its editor is there. `now` is what stands in the draft by that. `to`: it is for the line To, where a new message begins. */
-export const begins: { answer?: (thread: string, mode: Answer) => void; soon: { id: string; mode: Answer; end: () => void } | null; ahead: { key: string; before: string; text: string; now: string; to?: boolean } | null } = { soon: null, ahead: null };
+export const begins: { answer?: (thread: string, mode: Answer) => void; soon: { id: string; mode: Answer; row?: ReturnType<typeof mail.book.row>; end: () => void } | null; ahead: { key: string; before: string; text: string; now: string; to?: boolean } | null } = { soon: null, ahead: null };
 const unsaved = () => get().unsaved && (toast('Save what you changed here first.'), true);
 const first = (id: string) => calledBefore.get(id) ?? id;
 /** The name a thread has now: the server can have joined the open one with another. */
@@ -53,7 +53,7 @@ const fresh = (box: Mailbox, change: Partial<Body>) => mail.drafts.write(null, {
 export function soon(id: string, mode: Answer, begins_: () => void) {
   begins.soon?.end();
   const was = get(), field = (event: Event) => { if (isTyping(event.target)) one.end(); };
-  const one = { id, mode, end: () => { off(); removeEventListener('focusin', field); if (begins.soon === one) begins.soon = null; }, begin: () => { if (begins.soon === one) { one.end(); begins_(); } } };
+  const one = { id, mode, row: mail.book.row(id), end: () => { off(); removeEventListener('focusin', field); if (begins.soon === one) begins.soon = null; }, begin: () => { if (begins.soon === one) { one.end(); begins_(); } } };
   const off = subscribe(() => { const now = get(); if (now.current !== named(id) || (was.opened && !now.opened) || (['writing', 'overlay', 'setup', 'search', 'asking'] as const).some((what) => now[what] !== null && now[what] !== was[what])) one.end(); });
   addEventListener('focusin', field);
   return begins.soon = one;
@@ -68,9 +68,9 @@ export function typeAhead(sign: string): boolean {
   if (soon) {
     if (!letter || !sign.trim()) return false;
     soon.end();
-    const thread = named(soon.id), row = mail.book.row(thread), box = home(row?.mailbox), there = mail.drafts.ofThread(thread), on = there?.body.mode === soon.mode && !mail.sending(there.id) ? there : null;
+    const thread = named(soon.id), here = mail.book.row(thread), row = here ?? soon.row, box = home(row?.mailbox), there = mail.drafts.ofThread(thread), on = there?.body.mode === soon.mode && !mail.sending(there.id) ? there : null;
     if (!box) return true;
-    const draft = on?.id ?? fresh(box, { subject: row?.subject ?? '', ...(row?.mailbox === box.id && !there ? { mode: soon.mode, thread } : {}) });
+    const draft = on?.id ?? fresh(box, { subject: row?.subject ?? '', ...(here?.mailbox === box.id && !there ? { mode: soon.mode, thread } : {}) });
     const now = on?.body.html ?? '';
     begins.ahead = { key: on?.key ?? draft, before: now, text: '', now };
     openDraft(draft);

@@ -432,6 +432,34 @@ test('send later: a sensible time, the list, another time, and back to writing',
   await expect(editor(page)).toHaveText('Good morning.');
 });
 
+test('an hour that was chosen stays chosen while something is put right, and can be taken off', async ({ page }) => {
+  await open(page);
+  await fresh(page);
+  await page.getByLabel('Subject').fill('Monday');
+  await editor(page).click();
+  await page.keyboard.type('See you.');
+  await page.getByRole('button', { name: 'Send later' }).click();
+  await page.getByRole('button', { name: /Monday morning/ }).click();
+  await expect(page.locator('.composer .stop')).toContainText('Add someone to send this to.');
+  const hour = page.locator('.composer .remind-line', { hasText: 'Goes out' });
+  await expect(hour).toContainText('Mon, Dec 14, 8:00 AM, once you press Send.');
+  // The keyboard is in To already.
+  await page.keyboard.type('felix@northgatecycles.example');
+  await page.keyboard.press('Enter');
+  await expect(hour).toBeVisible();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(toasts(page)).toContainText('Goes out Mon, Dec 14, 8:00 AM.');
+  expect((await asked(page, /\/send$/)).map((one) => one.body!.at)).toEqual([Date.parse('2026-12-14T08:00+01:00')]);
+  // Begun again, with the hour taken off: it goes now.
+  await fresh(page);
+  await editor(page).click();
+  await page.keyboard.type('Now.');
+  await page.getByRole('button', { name: 'Send later' }).click();
+  await page.getByRole('button', { name: /Monday morning/ }).click();
+  await page.getByRole('button', { name: 'Do not wait until then' }).click();
+  await expect(hour).toHaveCount(0);
+});
+
 test('a new message for later has no thread yet, and is found in Scheduled all the same', async ({ page }) => {
   await open(page);
   await fresh(page);
