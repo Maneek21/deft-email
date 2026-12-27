@@ -43,6 +43,9 @@ CREATE TABLE push_ended (mark TEXT PRIMARY KEY, person TEXT NOT NULL REFERENCES 
 `, `
 -- A thread that came back by itself, because its snooze was over ('snooze') or because nobody has answered ('nobody'). \`same\` is then a mark of that moment, and \`mail\` the one it is about, with the moment behind it. Null: mail that has come.
 ALTER TABLE push_mail ADD COLUMN back TEXT CHECK (back IN ('snooze', 'nobody'));
+`, `
+-- Who has given the thread to the person of this device. \`same\` is then a mark of that moment, and \`mail\` the last one in it, with the moment behind it.
+ALTER TABLE push_mail ADD COLUMN given TEXT REFERENCES people ON DELETE CASCADE;
 `];
 
 /** So many devices one person can have. */

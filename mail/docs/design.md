@@ -82,6 +82,8 @@ Some mail stays in the inbox although a rule fits, because somebody waits for it
 
 **Each thing is done once.** What rules did with a mail is written down in the same step as the mail, by the name of the mail, and that name comes from its Message-ID. So a mailbox that is told twice, filled anew after a restore or a new way in, or that has the same mail in two folders does nothing twice, and what a person has put back stays. What a killed server had not told the provider it tells after the start. It is kept for 91 days, and a mail that is older than that is never new to a rule. A mailbox that is filled runs no rules; mail that came while the server was off does run them. A rule is for mail that came after it was made, changed or switched on. For what lies in the inbox already the person is asked, and that is one action with one undo.
 
+In a shared mailbox a rule can give a thread to somebody. One that somebody has already is left alone. When the person may not answer there any more the rule gives it to nobody, does the rest, and says so in the settings.
+
 A rule names its label by id and remembers what it was called. It goes along when the label gets another name, and finds it by name when the mailbox changes its way in. When it is gone the rule does nothing at all, and says so in the settings.
 
 After somebody has filed mail of one sender in the same way by hand for the third time in two weeks, the answer to that press offers a rule, once for each sender. Nothing else suggests anything.
@@ -97,6 +99,17 @@ The provider answers, not this server, so it goes on while this server is off. N
 | A mailbox with a password | IMAP has no way for it. The page says where it is set, for the providers the setup knows |
 
 The permission is asked for when somebody first needs it, on the page of the provider, and what was written stands in the window again after that. Whoever says no there keeps the mailbox as it was. What is set somewhere else shows when the window opens, and over the list with the next sign-in to the mailbox, at the latest after an hour. When the last day is over the line goes by itself.
+
+## Whose is a thread
+
+A thread in a shared mailbox is somebody's or nobody's. That is one row in `owners` (`store/owners.ts`), with the person and the time, and there are no other states. It is asked for in one place who may have a thread: somebody who is in the workspace and may answer in this mailbox now (`mayHave`). Giving asks for the right to sort, taking back too, and the later press counts. An undo gives nothing back to somebody who may not have it any more.
+
+- **Whoever answers has it.** The row is written in the step that writes down that the provider has taken the mail (`answeredBy`), so nothing lies between the two, whenever the server stops. It is written only when there is none, for the person who pressed Send, and for an answer: a new mail, one that is passed on, an answer to an invitation and an automatic reply are none.
+- **It stays** whatever becomes of the mail. Of two threads that become one the later row stays.
+- **Whoever may not answer there any more has nothing there** (`letGo`): when somebody is taken out or may only read or sort, when Deft refuses them or its list of members lacks them, and once at the start, also with a backup.
+- **The lists** lie in the file of the mailbox: `with:<person>` for what they have in the inbox, `kept:<person>` for what they have elsewhere, but not in spam or in the bin, and `had` for what anybody has. What nobody has is the inbox without `had`.
+- **Who hears of it.** Whoever is given something gets the event `given` after the rows, and a quiet notice on their devices; what comes together is one. New mail in a thread that somebody has is told to that person alone, when it is of the kind that they chose.
+- **Who may know.** The list of those who use a mailbox (`Mailbox.people`) goes only to those who read it. A guest sees nobody in it but themselves, and `somebody` in place of a colleague whom Deft does not show them.
 
 ## Whose name others see
 

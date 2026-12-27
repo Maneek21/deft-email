@@ -65,6 +65,13 @@ export async function fill(m: Mail) {
   } catch { /* the next event starts it again */ } finally { m.filling = false; }
 }
 
+/** Something of Deft beside this thread is another now. */
+export function lookAgain(m: Mail, thread: string) {
+  const has = (id: string) => id === thread || m.beside_(id).some((one) => one.thread === thread);
+  // What is kept beside other threads may be what Deft does not show any more. It is asked for when they are opened.
+  for (const id of new Set([...m.links.keys(), ...m.panels.keys()])) if (id !== m.current && has(id)) { m.links.delete(id); m.panels.delete(id); }
+  if (m.current && has(m.current)) void m.beside(m.current);
+}
 export async function beside(m: Mail, id: string) {
   const { life, beat } = m, turn = (m.asks.get(id) ?? 0) + 1;
   m.asks.set(id, turn); m.unasked.delete(id);

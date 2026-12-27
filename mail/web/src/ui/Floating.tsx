@@ -28,7 +28,7 @@ export function useFocusInside(ref: RefObject<HTMLElement | null>, onClose: () =
 }
 
 /** A list of things to do, beside what opened it. On a phone it comes from below. */
-export function Menu({ items: given, onClose, anchor, label, align = 'start', first }: { items: MenuItem[] | 'person'; onClose: () => void; anchor?: DOMRect | null; label: string; align?: 'start' | 'end'; /** What has the keyboard first. */ first?: string }) {
+export function Menu({ items: given, onClose, anchor, label, align = 'start', first }: { items: MenuItem[] | 'person'; onClose: () => void; anchor?: DOMRect | null; label: string; align?: 'start' | 'end'; /** What gets the keyboard, when it is not what comes first. */ first?: string }) {
   const dark = useApp((s) => s.dark), items = given === 'person' ? personItems(dark) : given, box = useRef<HTMLDivElement>(null), phone = usePhone(), form = items.some((one) => 'custom' in one), marked = items.some((one) => 'label' in one && (one.mark || one.icon)), over = Boolean(document.querySelector('.dialog'));
   const [place, setPlace] = useState<CSSProperties>({ opacity: 0 });
   useFocusInside(box, onClose, first);

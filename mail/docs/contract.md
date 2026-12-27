@@ -75,6 +75,7 @@ What a part gives to the others. Call these, do not write them again.
 | `team/sender.ts` | `sentBy(deps, outgoing, reader)`: who pressed Send, for `Message.sentBy` |
 | `send/written.ts` | `textFrom` and `htmlOf`: words that a program wrote for a person, without anything they would not see, and as the editor writes them |
 | `threads/index.ts` | `copiesOf`: the mails of a thread, the true copies of one together |
+| `store/owners.ts` | Whose a thread is: `takerOf` before somebody is given one, `ownerOf`, `putOwner`, `answeredBy` where a mail has gone, `letGo` after everything that takes a right away |
 | `store/outgoing.ts` | `outgoingWhere`, `outgoingOf`: mail on its way, as the page knows it. `bccOf`, `lastAnswerTo`: what only we know of a mail that went, and of an invitation |
 | `content/index.ts` | into and out of the store, building a mail, files, invitations, ways out of a list: the list is at its top |
 | `push/index.ts` | `arrived(deps, mailbox, marks)`: this mail has just come into an inbox. Called in the step that stores it. It is told once to each device of whoever may read the mailbox, a moment later, and only when it still lies there unread. The marks (`store/names.ts`) say which mail it is, also when it comes a second time or lies in two mailboxes. `cameBack(deps, mailbox, why, all)`: the same for threads that come back by themselves, once for each time |
@@ -238,6 +239,11 @@ What a part gives to the others. Call these, do not write them again.
 - The event `rules` says only that those of this mailbox are others now: ask again. Whoever changes the words of one or removes one names the `version` they were looking at in `seen`, as with replies. `half-a-rule` (400) says what is missing in one, `no-label` (409) that its label is not there, `too-many` (409) that there are 200, `nothing-left` (409, from `putBack`) that the mail stands otherwise by now.
 - `Done.offer` comes with the answer to `act`, once for each sender and mailbox. The page asks, and the server never offers it again, whatever the person says.
 - `Mailbox.names` is `address` for a mailbox that was shared before anybody could choose. Sharing it for the first time sets it. `Message.sentBy` comes for every mail that this server knows of; the page shows it in a shared mailbox.
+- `act` with `own` gives threads to somebody who may `reply` in their mailbox, or to nobody. It asks for the right to sort. Anybody else is refused with 409, and then nothing of the press is done. The event `threads` with the rows comes first, and `given` after it, only to the one who has them now.
+- `Mailbox.people` is there when the mailbox is shared, in the order in which "Give to" shows them. `ThreadRow.owner` is an id of Deft, or `somebody` for a guest whom Deft does not show who that is.
+- `mine`, `mine-elsewhere` and `nobody` in `Where` are lists over all shared mailboxes. `mine` and `nobody` stand in the order of the inbox.
+- `RuleThen.give` names somebody who may answer there when the rule is made or gets other words. `Rule.gives.gone`: they may not any more.
+- Whoever stands in `mentions` of a note hears of it. The page puts in those whose names stand in it with an `@`.
 - An agent's key: a person needs `manage` to open a mailbox to an agent. It is shown once, by `newAgent`; the server keeps its hash.
 - In a shared mailbox colleagues see what an agent did to a thread (`why`, `draftedBy`), with its name beside that of its person. Its key, its log, its drafts and its questions are for its person alone.
 - A draft that comes back, because its mail was taken back or refused, has a higher `revision`. Send it with that one: an older press gets `newer-draft`.

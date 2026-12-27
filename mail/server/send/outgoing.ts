@@ -18,6 +18,7 @@ import { keepFile, readKept } from '../store/files.ts';
 import type { Store } from '../store/index.ts';
 import { mailboxOf } from '../store/names.ts';
 import { outgoingOf, outgoingWhere } from '../store/outgoing.ts';
+import { answeredBy } from '../store/owners.ts';
 import { tellPages, together } from '../sync/changes.ts';
 import { isFilling, whole } from '../sync/file.ts';
 import { sentBy } from '../team/sender.ts';
@@ -308,8 +309,12 @@ export async function settle(deps: Deps, who: Who, id: string, { say, key }: z.o
     else if (row.closed_at !== null || !['scheduled', 'queued', 'sending', 'accepted'].includes(row.state)) throw no();
   } else {
     // The person says that it went. What the server answered about each one stays as it was, and somebody with a clear no still did not get it. For a mail that went to some, the word means: leave it so.
-    const went = db.prepare(`UPDATE outgoing SET closed_at = @now, settled_at = coalesce(settled_at, @now), text = NULL, fix = NULL, hold = NULL, tries = 0, next_at = NULL, state = CASE WHEN EXISTS (SELECT 1 FROM outgoing_people WHERE outgoing = @id AND state = 'refused') THEN 'partly' ELSE 'accepted' END
-      WHERE id = @id AND closed_at IS NULL AND (state IN ('unsure', 'partly') OR hold = 'restored')`).run({ id, now: now() }).changes;
+    const went = db.transaction(() => {
+      const { changes } = db.prepare(`UPDATE outgoing SET closed_at = @now, settled_at = coalesce(settled_at, @now), text = NULL, fix = NULL, hold = NULL, tries = 0, next_at = NULL, state = CASE WHEN EXISTS (SELECT 1 FROM outgoing_people WHERE outgoing = @id AND state = 'refused') THEN 'partly' ELSE 'accepted' END
+      WHERE id = @id AND closed_at IS NULL AND (state IN ('unsure', 'partly') OR hold = 'restored')`).run({ id, now: now() });
+      if (changes && row.state !== 'partly') answeredBy(db, id, now());
+      return changes;
+    }).immediate();
     // The copy for Sent is still to come.
     if (went) { tellOutgoing(deps, id); deps.inside.emit('outgoing', row.mailbox); }
     else if (row.closed_at === null || !['accepted', 'partly'].includes(row.state)) throw no();

@@ -68,7 +68,7 @@ export class RealSite {
   lost: RegExp | null = null; lostNow = 0;
   /** And with it the line goes, so that no event tells of it either. */
   cut = false;
-  private person!: Caller; private away = false; private begun = false; private came = 0;
+  private person!: Caller; /** The colleagues, each at a page of their own. */ private readonly others = new Map<string, Caller>(); private away = false; private begun = false; private came = 0;
   private constructor(one: Rig, shop: Server, page: Page, day: Date) {
     this.rig = one; this.shop = shop; this.page = page;
     this.at = (days, clock) => { const [h = 0, m = 0] = clock.split(':').map(Number); return Date.parse(`${new Date(day.getTime() + days * 86_400_000).toISOString().slice(0, 10)}T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00+01:00`); };
@@ -91,7 +91,7 @@ export class RealSite {
     if (this.begun) return;
     const { rig: one, at } = this, port = String((this.shop.address() as AddressInfo).port);
     this.person = await one.signIn(`s_${ME}`);
-    for (const { id } of TEAM) if (id !== ME) await one.signIn(`s_${id}`);
+    for (const { id } of TEAM) if (id !== ME) this.others.set(id, await one.signIn(`s_${id}`));
     const all = [...seeds(at).filter((seed) => seed.id !== 'sched'), ...many(at, rows)];
     for (const box of BOXES) {
       const made = one.connect(`s_${ME}`, box.email, { style: box.folders ? 'folders' : 'labels', name: 'Ines Marlow', now: one.now, labels: LABELS.filter((label) => label.mailbox === box.id).map(({ id, name, color }) => ({ ref: id, name, color })) });
@@ -273,6 +273,11 @@ export class RealSite {
         const seed = seeds(this.at).find((x) => x.id === args[0])!, from = person(seed.m.find(([who]) => who !== 'me')![0]), { id, box: world } = box(seed.box ?? 'ines'), messageId = `${seed.id}-more-${one.now()}@made-up.example`, last = [...one.store.mail(id).byMessageId(`${seed.id}-1@made-up.example`)][0]!;
         world.deliver({ from: { name: from.name, email: from.email }, to: [{ name: '', email: BOXES.find((x) => x.id === (seed.box ?? 'ines'))!.email }], subject: `Re: ${last.subject}`, text: args[1] as string, messageId, answers: [`${seed.id}-1@made-up.example`], at: one.now(), unread: true });
         await until(() => sql(one.store.mail(id), 'SELECT 1 FROM messages WHERE message_id = ?').get(messageId), 'the mail did not come in');
+        return true;
+      }
+      case 'gives': {
+        const [by, ids, to] = args as [string, string[], string | null], { status, body } = await this.others.get(by)!.ask('act', { in: { id: randomUUID(), threads: ids.map((id) => ({ id: this.ours(id), seen: one.now() })), do: 'own', person: to && `s_${to}` } });
+        if (status !== 200) throw new Error(JSON.stringify(body));
         return true;
       }
       case 'answers': { const { id, box: world } = box(args[0]); world.away = { on: args[1] !== null, from: null, until: null, text: 'I am away and answer when I am back.', outside: null, who: 'everybody', ...args[1] as object }; await this.look(id); return true; }

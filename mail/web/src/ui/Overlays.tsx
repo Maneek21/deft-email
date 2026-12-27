@@ -1,6 +1,6 @@
 import '../styles/later.css';
 import { createElement, useEffect, useMemo, useRef, useState } from 'react';
-import { Archive, Ban, Bell, BellOff, BookmarkPlus, BookPlus, CalendarPlus, ChevronLeft, ChevronRight, Clock, CornerUpLeft, Download, FileCode, FolderPlus, Forward, ListFilter, Mail, MailOpen, Mails, MessageSquareText, MoveRight, Pencil, Plus, Printer, ReplyAll, Search, ShieldAlert, SquareCheck, Star, Tag, Trash2 } from 'lucide-react';
+import { Archive, Ban, Bell, BellOff, BookmarkPlus, BookPlus, CalendarPlus, ChevronLeft, ChevronRight, Clock, CornerUpLeft, Download, FileCode, FolderPlus, Forward, ListFilter, Mail, MailOpen, Mails, MessageSquareText, MoveRight, Pencil, Plus, Printer, ReplyAll, Search, ShieldAlert, SquareCheck, Star, Tag, Trash2, UserRoundPlus } from 'lucide-react';
 import type { Attachment, ThreadRow } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
 import { archive, archiveWord, goTo, lacksStar, markRead, moveTo, show, toggleStar, toInbox, waitsFor } from '../lib/actions.ts';
@@ -11,7 +11,7 @@ import { boxCommands, caps, COMMANDS, searchFor, type Command, type CommandGroup
 import { GROUPS, placeOf } from '../lib/lists.ts';
 import { mute, muteWord } from '../lib/mute.ts';
 import { printThread } from '../lib/print.ts';
-import { closeOverlay, get, isPhone, mail, maySend, maySort, set, useApp, useMail, type Overlay } from '../lib/store.ts';
+import { closeOverlay, get, inTeam, isPhone, mail, maySend, maySort, set, useApp, useMail, type Overlay } from '../lib/store.ts';
 import { at } from '../lib/dates.ts';
 import { fileKind, size } from '../lib/files.ts';
 import { many, nameOf, names } from '../lib/text.ts';
@@ -21,6 +21,9 @@ import { forBox } from '../replies/words.ts';
 import { AwayWindow } from '../rules/Away.tsx';
 import { mayRule } from '../rules/do.ts';
 import '../rules/early.ts';
+import { forTeams } from '../team/early.ts';
+import { givable } from '../team/give.ts';
+import { Give } from '../team/Give.tsx';
 import { RuleWindow } from '../rules/Window.tsx';
 import { FAR } from '../setup/words.ts';
 import { compose, leaveList } from '../write/index.tsx';
@@ -98,8 +101,8 @@ function Palette() {
     </div></Dialog>;
 }
 function Help() {
-  const groups: CommandGroup[] = ['Move', 'Choose', 'Sort', 'Write', 'With Deft', 'Go to'], can = useMail((m) => Boolean(m.deft?.defty)), boxes = useMail((m) => m.me?.mailboxes.length ?? 0);
-  const all = COMMANDS.filter((one) => one.keys.length && (one.id !== 'defty' || can));
+  const groups: CommandGroup[] = ['Move', 'Choose', 'Sort', 'Write', 'With Deft', 'Go to'], can = useMail((m) => Boolean(m.deft?.defty)), team = useMail(inTeam), boxes = useMail((m) => m.me?.mailboxes.length ?? 0);
+  const all = COMMANDS.filter((one) => one.keys.length && (one.id !== 'defty' || can) && (team || !forTeams(one.id)));
   return <Dialog title="Keyboard shortcuts" onClose={close} width={860}><div className="help" tabIndex={0} role="region" aria-label="All shortcuts">{groups.map((group) => <section key={group}><h3>{group}</h3><ul>{all.filter((one) => one.group === group).map((one) => <li key={one.id}><span>{one.name}</span><span className="either">{one.keys.map((key, i) => <span key={key}>{i > 0 && <span className="quiet"> or </span>}<Kbd keys={caps(key)} /></span>)}</span></li>)}
     {group === 'Write' && <li><span>Add Cc, or Bcc</span><span className="either"><Kbd keys={caps('mod+shift+c')} /><span className="quiet"> or </span><Kbd keys={caps('mod+shift+b')} /></span></li>}{group === 'Go to' && boxes > 0 && <li><span>A mailbox</span><Kbd keys={['1', '…', String(Math.min(9, boxes + 1))]} /></li>}</ul></section>)}</div><p className="help-note quiet">Most are the keys of Gmail. They rest while you type.</p></Dialog>;
 }
@@ -128,9 +131,9 @@ function MenuFor({ overlay }: { overlay: Extract<Overlay, { ids: string[] }> }) 
   const { ids, kind, at: here } = overlay, rev = useMail((m) => (kind === 'label' ? m.rev : 0)), away = () => set((s) => (s.overlay === overlay ? { overlay: null } : {}));
   const anchor = useMemo(() => {
     if (here) return here;
-    const chip = kind === 'remind' && !get().selected.size ? document.querySelector('.thread .wait-chip') : null;
+    const chip = (kind === 'remind' || kind === 'give') && !get().selected.size ? document.querySelector(kind === 'give' ? '.thread .has-chip' : '.thread .wait-chip') : null;
     if (chip) return chip.getBoundingClientRect();
-    const names_ = { snooze: ['Snooze'], label: ['Label', 'More'], move: ['Move to', 'More'], more: ['More'], remind: ['Remind me if nobody answers', 'More'] }[kind], bar = document.querySelector(get().selected.size ? '.chosen-bar' : '.thread-bar');
+    const names_ = { snooze: ['Snooze'], label: ['Label', 'More'], move: ['Move to', 'More'], more: ['More'], remind: ['Remind me if nobody answers', 'More'], give: ['Give to', 'More'] }[kind], bar = document.querySelector(get().selected.size ? '.chosen-bar' : '.thread-bar');
     return names_.map((name) => bar?.querySelector(`[aria-label="${name}"]`)).find(Boolean)?.getBoundingClientRect() ?? null;
   }, [kind, here]);
   const rows = ids.flatMap((id) => mail.book.row(id) ?? []), [first] = rows, boxes = new Set(rows.map((one) => one.mailbox)), labels = (mail.me?.labels ?? []).filter((one) => boxes.size === 1 && boxes.has(one.mailbox));
@@ -138,6 +141,7 @@ function MenuFor({ overlay }: { overlay: Extract<Overlay, { ids: string[] }> }) 
   if (!first) return null;
   if (kind === 'snooze') { const run = (t: number) => snooze(ids, t); return <TimeMenu label="Snooze until" verb="Snooze" anchor={anchor} onClose={away} ready={readyTimes(run)} run={run} />; }
   if (kind === 'remind') return <RemindMenu anchor={anchor} onClose={away} run={(when) => remind(ids, when && ('at' in when ? when.at : at(when.days, 8)))} on={rows.some((one) => one.waits) ? { at: 0 } : null} />;
+  if (kind === 'give') return <Give ids={ids} anchor={anchor} onClose={away} />;
   if (kind === 'label') {
     const mine = labels.filter((one) => one.kind === 'label'), folders = labels.filter((one) => one.kind === 'folder');
     const items: MenuItem[] = [...mine.map((one): MenuItem => { const on = rows.every((row) => row.labels.includes(one.id)); return { label: one.name, mark: <LabelMark label={one} />, on, many: true, run: () => toggleLabel(ids, one.id, !on) }; }), ...(folders.length ? [{ heading: 'Move to a folder' }, ...folders.map((one): MenuItem => ({ label: one.name, mark: <LabelMark label={one} />, on: rows.every((row) => row.labels.includes(one.id)), run: () => putLabel(ids, one.id) }))] : [])];
@@ -163,7 +167,7 @@ const always = (ids: string[]): MenuItem[] => (mayRule(ids) ? [{ label: 'Always 
 /** `at`: it was opened in the list, where the buttons over a thread are not beside it. */
 function moreItems(ids: string[], first: ThreadRow, at?: DOMRect): MenuItem[] {
   const may = ids.some((id) => maySort(id)), box = mail.mailbox(first.mailbox), unread = hasUnread(ids), starred = !lacksStar(ids), back = toInbox(ids);
-  const phone = isPhone(), one = ids.length === 1 ? mail.threads.get(ids[0]!) : undefined, them = one && lastFrom(one.messages), over = (kind: 'move' | 'label' | 'snooze') => () => setTimeout(() => set({ overlay: { kind, ids, ...(at ? { at } : {}) } }), 0);
+  const phone = isPhone(), one = ids.length === 1 ? mail.threads.get(ids[0]!) : undefined, them = one && lastFrom(one.messages), over = (kind: 'move' | 'label' | 'snooze' | 'give') => () => setTimeout(() => set({ overlay: { kind, ids, ...(at ? { at } : {}) } }), 0);
   const save: MenuItem[] = one ? [{ label: 'Save to Knowledge', icon: BookPlus, keys: caps('shift+s'), run: () => setTimeout(() => set({ overlay: { kind: 'save', id: one.id } }), 0) }] : [];
   return [
     ...(at && ids.length === 1 && maySend(first.id) ? [{ label: 'Reply', icon: CornerUpLeft, run: () => { show(first.id, true); compose('reply'); } }, { label: 'Forward', icon: Forward, run: () => { show(first.id, true); compose('forward'); } }] as MenuItem[] : []),
@@ -174,6 +178,7 @@ function moreItems(ids: string[], first: ThreadRow, at?: DOMRect): MenuItem[] {
     ...(may ? [{ label: unread ? 'Mark read' : 'Mark unread', icon: unread ? MailOpen : Mail, keys: caps(unread ? 'shift+i' : 'shift+u'), run: () => { markRead(ids, Boolean(unread)); if (phone) set({ opened: false }); } },
     ...(phone ? [] : [{ label: starred ? 'Remove the star' : 'Star', icon: Star, keys: ['S'], run: () => toggleStar(ids) }]),
     { label: 'Label', icon: Tag, keys: ['L'], run: over('label') }, { label: 'Move to', icon: MoveRight, keys: ['V'], run: over('move') },
+    ...(givable(ids).length ? [{ label: 'Give to', icon: UserRoundPlus, keys: ['H'], run: over('give') }] : []),
     { label: muteWord(ids.filter((id) => maySort(id))), icon: BellOff, keys: ['M'], run: () => mute(ids) },
     ...(first.places.includes('inbox') || (at && back) ? [] : [{ label: 'Back to the inbox', icon: CornerUpLeft, run: () => moveTo(ids, 'inbox') }])] as MenuItem[] : []),
     ...always(ids),

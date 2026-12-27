@@ -8,6 +8,7 @@ import { Refusal, type Deps } from '../http.ts';
 import { SignedOut, SlowDown, type FrozenMail, type MailProvider, type SendResult } from '../providers/provider.ts';
 import { readKept, sweepFiles } from '../store/files.ts';
 import { archiveAllAnswered } from '../threads/mute.ts';
+import { answeredBy } from '../store/owners.ts';
 import { hanging } from '../threads/remind.ts';
 import { wayOf } from '../mailboxes/way.ts';
 import { showAnswer } from './answers.ts';
@@ -234,6 +235,7 @@ function write(deps: Deps, id: string, provider: MailProvider, result: SendResul
     // A provider that files by itself says where. When it does not, it is looked for (`file`).
     db.prepare("UPDATE outgoing SET state = ?, settled_at = ?, tries = 0, copy = ?, copy_ref = ?, text = ?, fix = ? WHERE id = ? AND state = 'sending'").run(state, now(), state !== 'unsure' && provider.filesSent && ref !== null ? 'filed' : 'waiting', ref,
       state !== 'unsure' ? null : !result.others ? 'The line was cut while it went out.' : ref === null ? WHOM_CHANGED : NOT_TO_WHOM, state !== 'unsure' ? null : result.others && ref !== null ? ASK_THEM : SAY, id);
+    answeredBy(db, id, now());
   }).immediate();
   tellOutgoing(deps, id);
   // The copy in Sent takes the place of ours in the thread as soon as it is here. An unsure one may lie there too.

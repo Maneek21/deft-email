@@ -50,6 +50,8 @@ export const Mailbox = z.object({
   names: z.enum(['address', 'mailbox', 'writer']).optional(),
   /** Its provider answers by itself from then until then, as it said last. Null in `until`: until somebody switches it off. A time that is over says that it answers no more. */
   away: z.object({ from: Time.nullable(), until: Time.nullable() }).nullable().optional(),
+  /** Set when it is shared: who uses it, by the ids Deft has for them. First those whom this person gave a thread to last, then the others by name. Whoever may `reply` can be given one. A guest is told of nobody else. */
+  people: z.array(z.object({ id: Id, name: z.string(), email: z.string(), may: May })).optional(),
 });
 export type Mailbox = z.infer<typeof Mailbox>;
 
@@ -171,7 +173,7 @@ export const ThreadRow = z.object({
   group: Group,
   /** Why it is in its group, in a few words. */
   why: z.string().nullable(), due: Time.nullable(), snoozedUntil: Time.nullable(),
-  /** Who has taken it, in a shared mailbox. A Deft person's id. */
+  /** Who has it, in a shared mailbox. A Deft person's id. Nobody has it: null. For a guest it is `somebody` when Deft does not show them who that is. */
   owner: Id.nullable(), draft: Id.nullable(), sending: SendState.nullable(),
   /** New mail in it stays out of the inbox and makes no notice, for everybody who reads the mailbox. */
   muted: z.literal(true).optional(),
@@ -204,7 +206,7 @@ export const RuleWhen = z.object({
 });
 export type RuleWhen = z.infer<typeof RuleWhen>;
 /** What it does. `place`: where the mail stands, out of the inbox, or in it under "Needs you" or not. `label`: a label is put on, a folder takes the mail out of the inbox. */
-export const RuleThen = z.object({ place: z.enum(['out', 'needs', 'rest']).optional(), label: Id.optional(), star: z.literal(true).optional(), read: z.literal(true).optional() });
+export const RuleThen = z.object({ place: z.enum(['out', 'needs', 'rest']).optional(), label: Id.optional(), star: z.literal(true).optional(), read: z.literal(true).optional(), /** Who has the thread from then on, when nobody has it yet: somebody who may answer in this shared mailbox, by the id Deft has for them. */ give: Id.optional() });
 export type RuleThen = z.infer<typeof RuleThen>;
 /** One sentence that new mail in the inbox is held against. Of two that want different things the upper one wins. */
 export const Rule = z.object({
@@ -213,6 +215,8 @@ export const Rule = z.object({
   key: z.string(),
   /** The name of its label or folder. `gone`: that is not there any more, and until it is changed the rule does nothing. */
   labelName: z.string().nullable(), gone: z.boolean(),
+  /** Whom it gives threads to. `gone`: they may not answer in the mailbox any more. Then it gives them nothing, and does the rest. */
+  gives: z.object({ name: z.string(), gone: z.boolean() }).nullable(),
   /** How many mails it has filed since the time that was asked for. */
   filed: z.number().int(),
   /** Whoever changes its words names the one they were looking at. */
@@ -226,7 +230,8 @@ export type Ruled = z.infer<typeof Ruled>;
 export const Thread = ThreadRow.extend({ messages: z.array(Message), ruled: Ruled.optional() });
 export type Thread = z.infer<typeof Thread>;
 
-export const Where = z.enum(['inbox', 'snoozed', 'archive', 'spam', 'bin', 'sent', 'starred', 'all', 'drafts', 'scheduled', /** Where this person waits for an answer. */ 'waiting']);
+export const Where = z.enum(['inbox', 'snoozed', 'archive', 'spam', 'bin', 'sent', 'starred', 'all', 'drafts', 'scheduled', /** Where this person waits for an answer. */ 'waiting',
+  /** Over all shared mailboxes: what this person has and lies in their inbox, what they have and lies elsewhere, but not in spam or in the bin, and what lies in the inbox and nobody has. */ 'mine', 'mine-elsewhere', 'nobody']);
 export type Where = z.infer<typeof Where>;
 
 // ── Changes to threads ──────────────────────────────────────────
@@ -241,6 +246,7 @@ export const Action = z.object({ id: z.uuid(), threads: z.array(z.object({ id: I
   z.object({ do: z.literal('star'), star: z.boolean() }),
   z.object({ do: z.literal('label'), label: Id, on: z.boolean() }),
   z.object({ do: z.literal('group'), group: Group }),
+  /** Gives them to somebody who may answer in their mailbox, or to nobody. The later one counts. */
   z.object({ do: z.literal('own'), person: Id.nullable() }),
   /** Tells this person at that time that nobody has answered their last mail in the thread, or null: not any more. Reading the thread is enough for it. */
   z.object({ do: z.literal('remind'), at: Time.nullable() }),

@@ -7,9 +7,10 @@ import type { Address, Draft } from '../../shared/types.ts';
 import type { Who } from '../auth/access.ts';
 import { Refusal, type Deps } from '../http.ts';
 import { digest, newId } from '../store/cipher.ts';
-import { listPage, overInbox, rowFor } from '../store/lists.ts';
+import { calledTo, listPage, overInbox, rowFor, shownTo } from '../store/lists.ts';
 import { isBack } from '../store/mailbox.ts';
 import { messageName, plainName, type Marks } from '../store/names.ts';
+import { ownerOf, SOMEBODY } from '../store/owners.ts';
 import { isFilling, sql } from '../sync/file.ts';
 import { deviceBy, devicesOf, drop, ownKeys, personOf, sweep, wayTo, type DeviceRow } from './devices.ts';
 import { push } from './door.ts';
@@ -31,9 +32,9 @@ const THREADS = 40, TITLE = 120, BODY = 240;
 /** For whoever runs a push service, when this server has no address of its own on the internet. */
 const HOME = 'https://github.com/Maneek21/deft-email';
 
-/** What goes to the browser. `needs`: how many threads need the person now, for the icon. `back`: those of the threads that came back by themselves. They can have been read long ago. `where`: there is nothing but new mails that an agent asks the person to send. They stand in no thread, but on top of the drafts. `drafts`: those of them that stand in no thread, by their ids. */
-export type Notice = { tag: string; title: string; body: string; threads: string[]; back?: string[]; where?: 'drafts'; drafts?: string[]; needs: number } | { clear: string[]; needs: number };
-type Row = { device: string; same: string; mail: string; /** Null: its mailbox is not here any more. */ mailbox: string | null; at: number; state: 'waits' | 'going' | 'told'; notice: string | null; back: 'snooze' | 'nobody' | null };
+/** What goes to the browser. `needs`: how many threads need the person now, for the icon. `back`: those of the threads that came back by themselves, or that somebody has given to this person. They can have been read long ago. `quiet`: it makes no sound. `where`: there is nothing but new mails that an agent asks the person to send. They stand in no thread, but on top of the drafts. `drafts`: those of them that stand in no thread, by their ids. */
+export type Notice = { tag: string; title: string; body: string; threads: string[]; back?: string[]; where?: 'drafts'; drafts?: string[]; quiet?: true; needs: number } | { clear: string[]; needs: number };
+type Row = { device: string; same: string; mail: string; /** Null: its mailbox is not here any more. */ mailbox: string | null; at: number; state: 'waits' | 'going' | 'told'; notice: string | null; back: 'snooze' | 'nobody' | null; /** Who has given it to them. */ given: string | null };
 
 /** Mail that has just come into an inbox. Call it in the step that stores it. */
 export function arrived({ store, access }: Pick<Deps, 'store' | 'access'>, mailbox: string, mails: Marks[]): void {
@@ -54,6 +55,14 @@ export function cameBack({ store, access }: Pick<Deps, 'store' | 'access'>, mail
   if (!some.length) return;
   const put = store.db.prepare('INSERT OR IGNORE INTO push_mail (device, same, mail, mailbox, at, state, back) VALUES (?, ?, ?, ?, ?, ?, ?)');
   for (const { id, person } of devicesOf({ store })) if (access.right(person, mailbox)) for (const one of some) if (why === 'snooze' || one.person === person) put.run(id, digest('back', why, one.thread, String(one.until)), `${plainName(one.message)} ${one.until}`, mailbox, at, silent ? 'over' : 'waits', why);
+}
+
+/** Somebody has given these threads to this person. Call it in the step that writes that down. Whoever takes something hears nothing of it. The open pages of this person are told at once, and their devices a moment later, with whatever else has come. */
+export function given({ store, events }: Pick<Deps, 'store' | 'events'>, mailbox: string, to: string, by: Pick<Who['person'], 'id'>, threads: string[]): void {
+  if (to === by.id || !threads.length) return;
+  const { db } = store, at = store.now(), file = store.mail(mailbox), last = sql(file, 'SELECT plain FROM messages WHERE thread = ? ORDER BY at DESC, name DESC LIMIT 1').pluck(), put = db.prepare('INSERT OR IGNORE INTO push_mail (device, same, mail, mailbox, at, given) VALUES (?, ?, ?, ?, ?, ?)');
+  for (const { id } of devicesOf({ store }, to)) for (const thread of threads) { const mail = last.get(thread) as string | undefined; if (mail !== undefined) put.run(id, digest('given', thread, String(at)), `${mail} given ${at}`, mailbox, at, by.id); }
+  events.say({ is: 'given', by: db.prepare('SELECT person FROM people WHERE id = ?').pluck().get(by.id) as string, threads }, { mailbox, person: to });
 }
 
 /** An agent asks this person to send a draft. It is told once for each draft, however often it asks. The row names the draft in place of a mail. When the question was taken back before anybody was told of it, the next one is told. */
@@ -98,15 +107,19 @@ const nameOf = ({ name, email }: Address): string => name || email;
 type Stands = { open: boolean; thread: string; /** When it came, or came back. `own`: the time of the mail itself. */ at: number; own: number; from: Address; subject: string; /** They asked for it themselves, or somebody who works for them asks them. */ asked: boolean; /** The draft that waits for them. */ draft?: string };
 const NOWHERE: Stands = { open: false, thread: '', at: 0, own: 0, from: { name: '', email: '' }, subject: '', asked: false }, NOBODY = 'Nobody has answered yet';
 /** How it stands for this person: a mail is still unread in the inbox, and what came back is still back. Null: it is not here now, because its mailbox is being filled. */
-function stands({ store }: Pick<Deps, 'store'>, mailbox: string, { mail, back, at: told }: Row, person: string): Stands | null {
+function stands({ store }: Pick<Deps, 'store'>, mailbox: string, { mail, back, given, at: told }: Row, person: string): Stands | null {
   if (mail.startsWith(DRAFT)) {
     const row = store.db.prepare('SELECT thread, body, asked_to_send AS says FROM drafts WHERE id = ? AND person = ? AND sent_at IS NULL AND asked_to_send IS NOT NULL').get(mail.slice(DRAFT.length), person) as { thread: string | null; body: string; says: string } | undefined, { by } = JSON.parse(row?.says ?? '{}') as NonNullable<Draft['askedToSend']>;
     return row ? { open: true, thread: row.thread ?? '', at: told, own: told, from: { name: `${by} asks you to send a mail`, email: '' }, subject: (JSON.parse(row.body) as { subject?: string }).subject ?? '', asked: true, draft: mail } : NOWHERE;
   }
-  const file = store.mail(mailbox), one = sql(file, "SELECT name, thread, at, place = 'inbox' AND (unread = 1 OR ?) AS open, head FROM messages WHERE plain = ? ORDER BY open DESC, id LIMIT 1").get(Number(back !== null), mail.split(' ', 1)[0]) as { name: string; thread: string; at: number; open: number; head: string } | undefined;
+  const file = store.mail(mailbox), one = sql(file, "SELECT name, thread, at, (? OR (place = 'inbox' AND (unread = 1 OR ?))) AS open, head FROM messages WHERE plain = ? ORDER BY open DESC, id LIMIT 1").get(Number(given !== null), Number(back !== null), mail.split(' ', 1)[0]) as { name: string; thread: string; at: number; open: number; head: string } | undefined;
   if (!one) return isFilling(store, mailbox) ? null : NOWHERE;
   const { from, subject } = JSON.parse(one.head) as { from: Address; subject: string }, mine = { thread: one.thread, own: one.at, from, subject };
-  if (back === null) return { ...mine, open: one.open === 1, at: one.at, asked: false };
+  const has = ownerOf(store.db, one.thread)?.person;
+  // As long as it is theirs, wherever it lies.
+  if (given !== null) return { ...mine, open: has === person, at: told, asked: true };
+  // New mail in a thread that somebody has is for them alone.
+  if (back === null) return { ...mine, open: one.open === 1 && (has === undefined || has === person), at: one.at, asked: false };
   const row = file.row(one.thread);
   if (back === 'nobody') return { ...mine, open: row !== null && isBack(row.waits?.[person], row.places), at: told, asked: true };
   return { ...mine, open: one.open === 1, at: told, asked: store.db.prepare('SELECT person FROM snoozes WHERE message = ?').pluck().get(one.name) === person };
@@ -148,6 +161,8 @@ export function startNotices(deps: Deps): () => Promise<void> {
 
   /** Asks Deft when the last yes is older than five minutes. Without an answer it waits. */
   const letIn = async ({ person }: DeviceRow): Promise<boolean> => { try { await auth.check(person, 'work'); return true; } catch (error) { if (error instanceof Refusal) sweep(deps); return false; } };
+  /** The name of whoever gave it, as this person is told of them. */
+  const nameFor = ({ person }: Who, id: string | null): string | null => { const one = id === null ? null : auth.person(id); return one && calledTo(shownTo(deps, person), one.deftPerson) !== SOMEBODY ? one.name : null; };
   /** Everything that waits for this device, as one notice. */
   const tell = async (one: DeviceRow): Promise<void> => {
     if (!await letIn(one)) return;
@@ -170,18 +185,20 @@ export function startNotices(deps: Deps): () => Promise<void> {
     // The newest last, by its own time, and what came back at that of its coming.
     open.sort((a, b) => a.at - b.at || Number(a.row.back === 'nobody') - Number(b.row.back === 'nobody') || a.own - b.own);
     const rows = open.map((it) => it.row), newest = open.at(-1)!, needs = needsNow(deps, who), name = ({ row, from }: { row: Row; from: Address }) => (row.back === 'nobody' ? NOBODY : nameOf(from));
-    const of = (all: (Stands & { row: Row })[]) => { const threads = [...new Set(all.map((it) => it.thread).reverse())].filter(Boolean).slice(0, THREADS), back = threads.filter((thread) => all.every((it) => it.thread !== thread || it.row.back !== null || it.draft)), drafts = all.flatMap((it) => (it.draft && !it.thread ? it.draft.slice(DRAFT.length) : [])).slice(-THREADS); return { threads, ...(back.length ? { back } : {}), ...(all.every((it) => it.draft && !it.thread) ? { where: 'drafts' as const } : {}), ...(drafts.length ? { drafts } : {}), needs }; };
-    const { threads, ...more } = of(open), only = open.every((it) => it.row.back !== null), drafts = open.every((it) => it.draft), places = new Set(open.map((it) => it.thread || it.draft)).size;
+    const of = (all: (Stands & { row: Row })[]) => { const threads = [...new Set(all.map((it) => it.thread).reverse())].filter(Boolean).slice(0, THREADS), back = threads.filter((thread) => all.every((it) => it.thread !== thread || it.row.back !== null || it.row.given !== null || it.draft)), drafts = all.flatMap((it) => (it.draft && !it.thread ? it.draft.slice(DRAFT.length) : [])).slice(-THREADS); return { threads, ...(back.length ? { back } : {}), ...(all.every((it) => it.draft && !it.thread) ? { where: 'drafts' as const } : {}), ...(drafts.length ? { drafts } : {}), needs }; };
+    const { threads, ...more } = of(open), only = open.every((it) => it.row.back !== null), drafts = open.every((it) => it.draft), gave = open.every((it) => it.row.given !== null), giver = gave && open.every((it) => it.row.given === newest.row.given) ? nameFor(who, newest.row.given) ?? 'A colleague' : null, places = new Set(open.map((it) => it.thread || it.draft)).size;
     let notice: Extract<Notice, { tag: string }>;
     if (one.says === 'that') {
       // One notice stands for all of them, and the next takes its place.
       const before = rowsOf.all('told', one.id).filter((row) => row.notice === 'mail').flatMap((row) => { const it = standsFor(who, row); return it?.open ? [{ row, ...it }] : []; }), all = [...before, ...open];
-      notice = { tag: 'mail', title: all.every((it) => it.draft) ? 'A draft waits for you' : all.every((it) => it.row.back !== null) ? 'Mail is back' : 'New mail', body: 'Open Email to read it.', ...of(all) };
-    } else if (places === 1) notice = { tag: threads[0] ?? newId('n'), title: line(name(newest), TITLE), body: line(newest.subject, BODY) || '(no subject)', threads, ...more };
+      notice = { tag: 'mail', title: all.every((it) => it.draft) ? 'A draft waits for you' : all.every((it) => it.row.given !== null) ? 'A colleague gave you something' : all.every((it) => it.row.back !== null) ? 'Mail is back' : 'New mail', body: 'Open Email to read it.', ...of(all) };
+    } else if (gave) notice = { tag: places === 1 ? threads[0]! : newId('n'), title: places === 1 ? line(`${giver} gave you: ${newest.subject || '(no subject)'}`, TITLE) : `${giver ?? 'Colleagues'} gave you ${places.toLocaleString('en-US')} threads`, body: line(places === 1 ? nameOf(newest.from) : [...new Set(open.map((it) => it.subject || '(no subject)').reverse())].slice(0, 3).join(', '), BODY), threads, ...more };
+    else if (places === 1) notice = { tag: threads[0] ?? newId('n'), title: line(name(newest), TITLE), body: line(newest.subject, BODY) || '(no subject)', threads, ...more };
     else {
       const count = places.toLocaleString('en-US'), names = [...new Set(open.map(name).reverse())].slice(0, 3);
       notice = { tag: newId('n'), title: `${count} ${drafts ? 'drafts wait for you to send them' : only ? 'threads are back' : more.back || open.some((it) => it.draft) ? 'threads in your inbox' : 'new threads'}`, body: line(names.join(', '), BODY), threads, ...more };
     }
+    if (gave) notice.quiet = true;
     // Written down before it leaves. When the server stops in between, nobody knows, and it is not said again.
     turn(rows, 'going', notice.tag);
     let state: 'told' | 'waits' | 'over' = 'waits';

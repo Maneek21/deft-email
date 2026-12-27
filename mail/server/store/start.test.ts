@@ -222,7 +222,7 @@ describe('the form of the files', () => {
       INSERT INTO push_mail (device, same, mail, at, state, notice) VALUES ('v_1', 's', 'mb_1.m', 1, 'told', 'n_1');`);
     const devices = rows('push_devices'), mail = rows('push_mail');
     migrate(db, [...workspaceSteps, ...push]);
-    expect([rows('push_devices'), rows('push_mail')]).toEqual([devices, mail.map((row) => ({ ...row, back: null }))]);
+    expect([rows('push_devices'), rows('push_mail')]).toEqual([devices, mail.map((row) => ({ ...row, back: null, given: null }))]);
     db.close();
   });
   test('a file that had a later step under the number of an earlier one gets the one it missed', () => {

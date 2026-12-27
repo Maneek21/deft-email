@@ -22,16 +22,17 @@ export function fits({ from, to, subject, file, list }: RuleWhen, mail: Mail, is
   return !list || isList();
 }
 
-/** What a rule wants, with the label it means. */
+/** What a rule wants, with the label it means. Without the one it gives to, when they may not have it any more. */
 export type Wants = { id: string; then: RuleThen; label: Label | null };
 /** What becomes of a mail. `held`: it stays in the inbox and is not hidden there either. `rules`: those of which something is done. */
-export type Decided = { place: RuleThen['place'] | null; labels: Label[]; star: boolean; read: boolean; rules: string[] };
+export type Decided = { place: RuleThen['place'] | null; labels: Label[]; star: boolean; read: boolean; give: string | null; rules: string[] };
 /**
  * All that fit, the upper one first. Where the mail stands is one thing: out of the inbox, in a folder, or in the inbox under one of two headings. The first who says it decides. Only a folder goes with "out of the inbox",
  * because a mail in a folder has left it. Labels, the star and "read" do not stand in each other's way.
+ * A thread is given to one person, whom the first names who gives it. `had`: somebody has it already.
  */
-export function decide(all: Wants[], held: boolean): Decided {
-  const done: Decided = { place: null, labels: [], star: false, read: false, rules: [] };
+export function decide(all: Wants[], held: boolean, had = false): Decided {
+  const done: Decided = { place: null, labels: [], star: false, read: false, give: null, rules: [] };
   let folder: Label | null = null;
   for (const { id, then, label } of all) {
     const its = label?.kind === 'folder' ? label : null, place = its ? 'out' : then.place;
@@ -44,6 +45,7 @@ export function decide(all: Wants[], held: boolean): Decided {
     if (label && !its) { if (!done.labels.includes(label)) done.labels.push(label); did = true; }
     if (then.star) done.star = did = true;
     if (then.read && !held) done.read = did = true;
+    if (then.give !== undefined && !had && (done.give ?? then.give) === then.give) { done.give = then.give; did = true; }
     // Whoever wanted something else than an upper one has had no hand in it.
     if (did) done.rules.push(id);
   }

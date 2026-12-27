@@ -34,6 +34,7 @@ export const ThreadShape = z.object({
   thread: z.string(), version: z.number().int().describe('Give it back when you file the thread.'), mailbox: z.string(), at: Time, unread: z.boolean(), starred: z.boolean(), mails: z.number().int(), files: z.number().int(), places: z.array(z.string()),
   group: z.enum(['needs', 'waiting', 'rest']).describe('needs: it needs the person. waiting: they wait for somebody. rest: everything else.'), due: Time.nullable(), snoozed_until: Time.nullable(), labels: z.array(Label),
   waits_for_answer: z.object({ since: Time, until: Time, over: z.boolean().describe('The person was told that nobody has answered.') }).nullable().describe('The person asked to be told if nobody answers. Only they change that.'),
+  who_has_it: z.string().nullable().describe('In a mailbox that is shared: who of the team sees to this thread. "me" is the person. Null: nobody has it. Only a person changes that.'),
   draft: z.object({ draft: z.string().nullable(), yours: z.boolean() }).nullable().describe('An answer is being written: by you, or by the person, and then it has no name here.'),
 });
 const Head = z.object({ subject: z.string(), people: People });
@@ -56,6 +57,13 @@ const WHY: Record<Unseen['why'], (letters: number) => string> = {
   signs: (n) => `${n} signs that nobody sees and that can stand for letters`, some: (n) => `${n} letters that a person sees only in some windows, or after a press. They stand in the text.`, perhaps: () => 'Nothing for certain. But the mail has rules for its looks that can not be checked, so some of the words that stand in the text may be hidden from a person.',
 };
 
+/** A colleague by name, as the person of this agent is told of them. */
+function hasIt({ store }: Pick<Deps, 'store'>, who: Agent, { owner }: ThreadRow): string | null {
+  if (owner === null) return null;
+  const one = store.db.prepare('SELECT id, name FROM people WHERE deft = ? AND workspace = ? AND person = ?').get(who.person.deft, who.person.workspace, owner) as { id: string; name: string } | undefined;
+  return !one ? 'a colleague' : one.id === who.person.id ? 'me' : words(one.name, 300);
+}
+
 // ── Rows ────────────────────────────────────────────────────────
 /** What is in the row of a thread and no word of a stranger. */
 function rowOf(deps: Pick<Deps, 'store'>, who: Agent, row: ThreadRow): z.input<typeof ThreadShape> {
@@ -63,6 +71,7 @@ function rowOf(deps: Pick<Deps, 'store'>, who: Agent, row: ThreadRow): z.input<t
   return {
     thread: row.id, version: row.version, mailbox: row.mailbox, at: time(row.at), unread: row.unread, starred: row.starred, mails: row.count, files: row.files, places: row.places, group: row.group, due: row.due === null ? null : time(row.due), snoozed_until: row.snoozedUntil === null ? null : time(row.snoozedUntil),
     labels: row.labels.map((label) => ({ label, name: words(labels.get(label) ?? '') })), waits_for_answer: row.waits ? { since: time(row.waits.since), until: time(row.waits.until), over: row.waits.back !== null } : null,
+    who_has_it: hasIt(deps, who, row),
     draft: own ? { draft: own, yours: true } : row.draft ? { draft: null, yours: false } : null,
   };
 }

@@ -4,7 +4,7 @@
  */
 import type { Event, Numbered } from '../../shared/events.ts';
 import { Refusal, type Deps, type Routes } from '../http.ts';
-import { rowFor, teamOf } from '../store/lists.ts';
+import { calledTo, rowFor, teamOf, type Team } from '../store/lists.ts';
 import type { StoredRow } from '../store/mailbox.ts';
 import type { Who } from '../auth/access.ts';
 
@@ -113,13 +113,14 @@ async function* conversation(deps: Deps, who: Who, after: number, stop: AbortSig
   }
 }
 
-function read(row: Row, who: Who, { access, store }: Deps, team: Set<string>): Event | null {
+function read(row: Row, who: Who, { access, store }: Deps, team: Team): Event | null {
   if (row.person && row.person !== who.person.id) return null;
   if (row.mailbox && !access.may(who, 'read', { mailbox: row.mailbox })) return null;
   const said = JSON.parse(row.event) as Said;
   if (said.is === 'threads') return { ...said, rows: said.rows.map((one) => rowFor(one, who.person.id, team)) };
   // Whose a mailbox is and who may do what in it is different for each reader.
   if (said.is === 'mailbox') return { ...said, mailbox: { ...said.mailbox, ...store.standsTo(who.person.id, said.mailbox.id) } };
+  if (said.is === 'given') return { ...said, by: calledTo(team.shown, said.by) };
   return said;
 }
 

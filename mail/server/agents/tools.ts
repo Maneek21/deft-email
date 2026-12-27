@@ -128,7 +128,7 @@ export const TOOLS: Tool[] = [
   }),
   tool({
     name: 'search', title: 'Search mail', needs: 'read', hints: READS,
-    description: `Finds threads by words and by the same marks as the search field of the page: from:ana to:me cc: subject:invoice "exactly these words" has:file is:unread is:starred in:archive (inbox, sent, snoozed, spam, bin, anywhere, or a label) label:clients before:2026-03-01 after:2026-01 newer_than:7d older_than:1y, and a minus in front turns one around. All of them must fit. Each thread comes once, with the mail that fits. ${STRANGERS}`,
+    description: `Finds threads by words and by the same marks as the search field of the page: from:ana to:me cc: subject:invoice "exactly these words" has:file is:unread is:starred in:archive (inbox, sent, snoozed, spam, bin, anywhere, or a label) label:clients with:ana (who of the team has it, also with:me and with:nobody) before:2026-03-01 after:2026-01 newer_than:7d older_than:1y, and a minus in front turns one around. All of them must fit. Each thread comes once, with the mail that fits. ${STRANGERS}`,
     given: z.object({ query: z.string().min(1).max(1000), mailbox: z.string().max(200).optional(), cursor: Cursor }),
     gives: z.object({ threads: z.array(FoundShape), note: z.string().nullable(), more: More }),
     async run(call, { query, ...given }) {

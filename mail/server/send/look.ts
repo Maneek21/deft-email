@@ -5,6 +5,7 @@
 import type { Deps } from '../http.ts';
 import type { MailProvider } from '../providers/provider.ts';
 import { headerPart, headersOf } from '../store/names.ts';
+import { answeredBy } from '../store/owners.ts';
 import type { DraftRow } from './drafts.ts';
 import { tellDraft } from './drafts.ts';
 import { wayOf } from '../mailboxes/way.ts';
@@ -89,6 +90,7 @@ export function itWent(deps: Deps, id: string, ref: string | null): void {
     db.prepare("UPDATE outgoing_people SET state = 'accepted', text = NULL WHERE outgoing = ? AND state <> 'refused'").run(id);
     const no = db.prepare("SELECT 1 FROM outgoing_people WHERE outgoing = ? AND state = 'refused'").get(id);
     db.prepare("UPDATE outgoing SET state = ?, hold = NULL, settled_at = coalesce(settled_at, ?), copy = 'filed', copy_ref = ?, text = NULL, fix = NULL WHERE id = ?").run(no ? 'partly' : 'accepted', now(), ref, id);
+    answeredBy(db, id, now());
     return true;
   }).immediate();
   if (done) tellOutgoing(deps, id);

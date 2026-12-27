@@ -128,6 +128,26 @@ test('a folder holds a thread instead of the inbox, a label does not', () => {
   expect(pressed(row('b', 3), { do: 'label', label: 'l1', on: true }, 3, book.labels)).toMatchObject({ labels: ['l1'], places: ['inbox'] });
 });
 
+test('what one has and what nobody has are lists of the shared mailboxes alone, and a press moves a thread from one to the other', () => {
+  book.whose = { me: 'u_ines', shared: new Set(['m1']) };
+  const mine = { where: 'mine' } as const, below = { where: 'mine-elsewhere' } as const, nobody = { where: 'nobody' } as const, ada = row('ada', 5, { owner: 'u_ada' }), a = row('a', 4, { owner: 'u_ines' }), b = row('b', 3), put = row('put', 2, { owner: 'u_ines', places: ['archive'] }), thrown = row('thrown', 2, { owner: 'u_ines', places: ['bin'] }), own = row('own', 1, { mailbox: 'm2' });
+  book.page(inbox, page([ada, a, b, own]), true, book.asking()); book.page(mine, page([a]), true, book.asking()); book.page(below, page([put]), true, book.asking()); book.page(nobody, page([b]), true, book.asking());
+  book.show([thrown]);
+  const now = () => [mine, below, nobody].map((q) => `${ids(book.rows(q))} ${book.total(q).count}`);
+  expect(now()).toEqual(['a 1', 'put 1', 'b 1']);
+  book.setPresses([act('1', { do: 'own', person: 'u_ines' }, b)]);
+  expect(now()).toEqual(['a b 2', 'put 1', ' 0']);
+  book.setPresses([act('1', { do: 'own', person: null }, a), act('2', { do: 'move', to: 'inbox' }, put)]);
+  expect(now()).toEqual(['put 1', ' 0', 'a b 2']);
+  // A refusal takes the press away, and a colleague's press is told by the server.
+  book.setPresses([]);
+  book.tell([{ ...a, owner: 'u_ada', version: 2 }, { ...ada, owner: null, version: 2 }]);
+  expect(now()).toEqual([' 0', 'put 1', 'ada b 2']);
+  // What came back for the person stands at that time, as in the inbox.
+  book.tell([{ ...put, places: ['inbox', 'archive'], waits: { since: 1, until: 8, back: 9, automatic: false }, version: 2 }, { ...b, owner: 'u_ines', version: 2 }]);
+  expect(now()).toEqual(['put b 2', ' 0', 'ada 1']);
+});
+
 test('5,000 rows are laid out in a few milliseconds', () => {
   const many = Array.from({ length: 5000 }, (_, i) => row(`t${i}`, i));
   book.page(rest, page(many), true, book.asking());

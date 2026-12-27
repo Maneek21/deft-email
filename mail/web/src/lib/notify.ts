@@ -10,12 +10,25 @@ export const canNotify = (): boolean => 'Notification' in window && !framed;
 export const allowed = (): NotificationPermission => (canNotify() ? Notification.permission : 'denied');
 export const askToNotify = async (): Promise<NotificationPermission> => (canNotify() ? Notification.requestPermission() : 'denied');
 
-export function notify(rows: ThreadRow[]): void {
-  const how = mail.me?.settings.notify, mine = rows.filter((row) => row.unread && row.places.includes('inbox') && (how === 'all' || (how === 'needs' && row.group === 'needs'))), [first] = mine;
+let timer: ReturnType<typeof setTimeout> | undefined, waiting = new Map<string, string>();
+mail.onForget(() => { clearTimeout(timer); waiting.clear(); });
+/** New mail has come. `say`: to a screen reader, once for all that comes in the same moment. */
+export function arrived(rows: ThreadRow[], say: (text: string) => void): void {
+  notify(rows);
+  for (const row of rows) waiting.set(row.id, `${names(row)}: ${row.subject}`);
+  clearTimeout(timer);
+  timer = setTimeout(() => { const all = [...waiting.values()]; waiting = new Map(); say(all.length === 1 ? `New mail from ${all[0]}` : `${many(all.length, 'new thread')}. The newest from ${all.at(-1)}`); }, 600);
+}
+function notify(rows: ThreadRow[]): void {
+  const how = mail.me?.settings.notify, mine = rows.filter((row) => row.unread && row.places.includes('inbox') && /* What a colleague has is theirs to hear of. */ (row.owner === null || row.owner === mail.me?.person.id) && (how === 'all' || (how === 'needs' && row.group === 'needs'))), [first] = mine;
+  if (first) notice(mine.length === 1 ? names(first) : `${many(mine.length, 'new thread')}`, mine.length === 1 ? first.subject : mine.slice(0, 3).map(names).join(', '), () => toNew(mine.length === 1 ? first.id : null), 'deft-email');
+}
+/** Without a `tag` it is a quiet one, beside those of new mail. */
+export function notice(title: string, body: string, open: () => void, tag?: string): void {
   // Where the device is told by the server, that one notice is enough.
-  if (!first || kept.on() || allowed() !== 'granted' || (document.visibilityState === 'visible' && document.hasFocus())) return;
+  if (kept.on() || allowed() !== 'granted' || (document.visibilityState === 'visible' && document.hasFocus())) return;
   try {
-    const one = new Notification(mine.length === 1 ? names(first) : `${many(mine.length, 'new thread')}`, { body: mine.length === 1 ? first.subject : mine.slice(0, 3).map(names).join(', '), tag: 'deft-email' });
-    one.onclick = () => { window.focus(); one.close(); toNew(mine.length === 1 ? first.id : null); };
+    const one = new Notification(title, { body, tag: tag ?? 'deft-email-given', silent: tag === undefined });
+    one.onclick = () => { window.focus(); one.close(); open(); };
   } catch { /* some phones have the word but not the thing */ }
 }

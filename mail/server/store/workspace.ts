@@ -352,4 +352,10 @@ CREATE TABLE mutes (
 ) STRICT;
 -- When this mail has gone its thread is archived: as much of it as somebody saw when they pressed Send, by the version it had then. Null: nobody wants that, or it is done.
 ALTER TABLE outgoing ADD COLUMN archive INTEGER;
+`, `
+-- Whom somebody gave a thread to last stands first where they choose the next time.
+CREATE INDEX actions_own ON actions (person, at) WHERE what ->> 'do' = 'own';
+-- What somebody has stands in lists of its own. The rows of threads are brought up to date, and pages read their lists again.
+DELETE FROM events;
+DELETE FROM meta WHERE key = 'closed well';
 `];

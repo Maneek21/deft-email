@@ -60,7 +60,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .count { flex: none; min-width: 18px; padding: 1px 5px; border-radius: 999px; background: var(--surface-container-highest); color: var(--on-surface-variant); font-size: .6875rem; font-weight: 600; line-height: 1rem; text-align: center; }
 .count.strong { background: var(--accent-fill); color: var(--on-primary-container); }
 
-.scrim, .menu-back { position: fixed; inset: 0; z-index: 40; } .scrim { inset: var(--view-top, 0px) 0 auto; height: var(--view-height, 100dvh); }
+.scrim { position: fixed; inset: var(--view-top, 0px) 0 auto; z-index: 40; height: var(--view-height, 100dvh); }
 .scrim { display: flex; align-items: flex-start; justify-content: center; padding: 12vh 16px 16px; background: color-mix(in srgb, var(--surface-lowest) 72%, transparent); animation: fade var(--motion-fast) var(--ease-enter); }
 .light .scrim { background: color-mix(in srgb, var(--on-surface) 40%, transparent); }
 @keyframes fade { from { opacity: 0; } }
@@ -71,7 +71,6 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px 32px 80px; text-align: center; }
 .empty :is(h1, h2) { font-size: 1rem; line-height: 1.375rem; } .empty p { max-width: 17.5rem; margin-top: 4px; font-size: .8125rem; line-height: 1.125rem; color: var(--outline); }
 .broken-do { display: flex; gap: 6px; } .dialog > .empty { padding: 26px 24px 22px; }
-.empty-icon { display: inline-flex; flex: none; width: 40px; height: 40px; align-items: center; justify-content: center; border-radius: var(--radius-md); background: var(--surface-container-high); color: var(--on-surface-variant); }
 .skeletons { flex: 1; min-height: 0; padding-top: 38px; overflow: hidden; } .skeletons > div { display: grid; align-content: center; gap: 7px; height: 4.5rem; padding: 0 20px 0 32px; }
 .skeletons[data-flat] { padding-top: 0; } .skeletons[data-flat] > div { height: 3.375rem; }
 /* What is here at once shows no sign of waiting. */

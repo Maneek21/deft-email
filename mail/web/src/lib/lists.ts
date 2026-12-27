@@ -1,24 +1,26 @@
-import type { Group, Outgoing, ThreadRow, Where } from '../../../shared/types.ts';
+import type { Group, Outgoing, ThreadRow } from '../../../shared/types.ts';
 import type { Mail } from '../data/mail.ts';
 import type { Writing } from '../data/drafts.ts';
 import type { Query } from '../data/rows.ts';
-import type { State } from './store.ts';
+import type { Place, State } from './store.ts';
 
 export type Item =
   | { kind: 'head'; id: string; group: Group; count: number; unread: number } | { kind: 'thread'; id: string; row: ThreadRow; /** The words a search found, marked. */ found?: string } | { kind: 'draft'; id: string; draft: Writing } | { kind: 'out'; id: string; out: Outgoing }
-  | { kind: 'none'; id: string; group: Group; /** There is some, and it is not on this device. */ away?: true } | { kind: 'more'; id: string; q: Query; rows: number; /** How more is read, when it is not a list of the server. */ run?: () => void };
+  | { kind: 'none'; id: string; /** There is some, and it is not on this device. */ away?: true; /** What stands below it lies somewhere else. */ below?: true } | { kind: 'more'; id: string; q: Query; rows: number; /** How more is read, when it is not a list of the server. */ run?: () => void };
 export const GROUPS: { id: Group; name: string }[] = [{ id: 'needs', name: 'Needs you' }, { id: 'waiting', name: 'Waiting on others' }, { id: 'rest', name: 'Everything else' }];
-export const WHERE: { id: Where; name: string }[] = [
-  { id: 'inbox', name: 'Inbox' }, { id: 'starred', name: 'Starred' }, { id: 'snoozed', name: 'Snoozed' }, { id: 'waiting', name: 'Waiting' }, { id: 'drafts', name: 'Drafts' }, { id: 'scheduled', name: 'Scheduled' }, { id: 'sent', name: 'Sent' }, { id: 'archive', name: 'Archive' }, { id: 'all', name: 'All mail' }, { id: 'spam', name: 'Spam' }, { id: 'bin', name: 'Bin' },
+/** Those that are there for a team alone, and always over all mailboxes. */
+export const forTeam = (where: Place) => where === 'mine' || where === 'nobody';
+export const WHERE: { id: Place; name: string }[] = [
+  { id: 'inbox', name: 'Inbox' }, { id: 'mine', name: 'Given to me' }, { id: 'nobody', name: 'Nobody has it' }, { id: 'starred', name: 'Starred' }, { id: 'snoozed', name: 'Snoozed' }, { id: 'waiting', name: 'Waiting' }, { id: 'drafts', name: 'Drafts' }, { id: 'scheduled', name: 'Scheduled' }, { id: 'sent', name: 'Sent' }, { id: 'archive', name: 'Archive' }, { id: 'all', name: 'All mail' }, { id: 'spam', name: 'Spam' }, { id: 'bin', name: 'Bin' },
 ];
-export const placeOf = (where: Where) => WHERE.find((one) => one.id === where)!;
+export const placeOf = (where: Place) => WHERE.find((one) => one.id === where)!;
 
 type View = Pick<State, 'where' | 'box' | 'label'>;
 /** The lists of the server that make up what is on the screen. */
 export function queries({ where, box, label }: View): Query[] {
   if (where === 'drafts' || where === 'scheduled') return [];
   const q: Query = { where, ...(box ? { mailbox: box } : {}), ...(label ? { label } : {}) };
-  return where === 'inbox' ? GROUPS.map(({ id }) => ({ ...q, group: id })) : [q];
+  return where === 'inbox' ? GROUPS.map(({ id }) => ({ ...q, group: id })) : where === 'mine' ? [q, { where: 'mine-elsewhere' }] : [q];
 }
 /** Sent mail that has arrived is not here. What needs the person comes first. */
 const ORDER: Record<Outgoing['state'], number> = { 'on-hold': 0, unsure: 0, partly: 0, refused: 0, queued: 1, held: 1, sending: 1, scheduled: 2, accepted: 9 };
@@ -46,11 +48,13 @@ export function itemsOf(mail: Mail, view: View, collapsed: State['collapsed']): 
     if (waits && !collapsed[group] && mail.line.up) break;
     // An empty group is not worth its room, but for the first one: that nothing needs the person is good to know.
     if (group && group !== 'needs' && !count && !rows.length) continue;
+    // What one has and has put away stands below what lies in the inbox, and comes after it.
+    if (q.where === 'mine-elsewhere') { if (!mail.book.list({ where: 'mine' }).read && mail.line.up) break; if (rows.length) items.push({ kind: 'none', id: 'none-below', below: true }); }
     if (group) { items.push({ kind: 'head', id: `head-${group}`, group, count, unread }); if (collapsed[group]) continue; }
     for (const row of rows) items.push({ kind: 'thread', id: row.id, row });
     if (list.cursor) items.push({ kind: 'more', id: `more-${group ?? ''}`, q, rows: Math.max(1, Math.min(AHEAD, count - rows.length)) });
     // Without a line it does not come, and nobody waits for it.
-    else if (group && !rows.length) items.push({ kind: 'none', id: `none-${group}`, group, ...(waits ? { away: true } : {}) });
+    else if (group && !rows.length) items.push({ kind: 'none', id: `none-${group}`, ...(waits ? { away: true } : {}) });
   }
   return all || items.some((one) => one.kind === 'thread') ? items : [];
 }

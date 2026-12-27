@@ -6,12 +6,13 @@ import type { Deps } from '../http.ts';
 import type { MailFile, StoredMessage } from '../store/mailbox.ts';
 import { mailboxOf, plainName } from '../store/names.ts';
 import { lastAnswerTo } from '../store/outgoing.ts';
+import { ownerOf } from '../store/owners.ts';
 import { LARGE, sql } from '../sync/file.ts';
 import { isWriting } from '../team/index.ts';
 import type { Deed } from '../threads/actions.ts';
 import { isAutomatic } from '../threads/remind.ts';
 import { decide, fits, type Decided } from './fit.ts';
-import { beginsAt, isGone, labelFor, rulesOf, type Kept } from './kept.ts';
+import { beginsAt, doable, isGone, labelFor, rulesOf, type Kept } from './kept.ts';
 
 type Has = Pick<Deps, 'store'>;
 /** The rules that can do something now, each with the label it means. */
@@ -42,11 +43,11 @@ export function isHeld({ store }: Has, mail: StoredMessage, view: Pick<View, 'au
 const viewOf = (file: MailFile, mail: StoredMessage) => file.part<View>(mail.id, 'view');
 
 /** The decision as things that a person could press. */
-function presses({ place, labels, star, read }: Decided): Deed['presses'] {
+function presses({ place, labels, star, read, give }: Decided): Deed['presses'] {
   const folder = labels.some((one) => one.kind === 'folder');
   return [
     ...(place === 'out' && !folder ? [{ do: 'move' as const, to: 'archive' as const }] : []), ...labels.map((one) => ({ do: 'label' as const, label: one.id, on: true })),
-    ...(star ? [{ do: 'star' as const, star }] : []), ...(read ? [{ do: 'read' as const, read }] : []), ...(place === 'needs' || place === 'rest' ? [{ do: 'group' as const, group: place }] : []),
+    ...(star ? [{ do: 'star' as const, star }] : []), ...(read ? [{ do: 'read' as const, read }] : []), ...(place === 'needs' || place === 'rest' ? [{ do: 'group' as const, group: place }] : []), ...(give ? [{ do: 'own' as const, person: give }] : []),
   ];
 }
 
@@ -70,7 +71,7 @@ export function onArrival(deps: Has, mailbox: string, mails: { mail: StoredMessa
     const fit = its.filter(({ rule }) => fits(rule.when, mail, () => look()?.list ?? false));
     if (!fit.length || (!now.has(plainName(mail.id)) && hadItsTurn(deps, mail.id))) return [];
     now.add(plainName(mail.id));
-    const done = decide(fit.map(({ rule, label }) => ({ id: rule.id, then: rule.then, label })), later.get(plainName(mail.id)) === true || isHeld(deps, mail, look(), names));
+    const done = decide(fit.map(({ rule, label }) => ({ id: rule.id, then: doable(deps, mailbox, rule.then), label })), later.get(plainName(mail.id)) === true || isHeld(deps, mail, look(), names), ownerOf(store.db, mail.thread) !== null);
     return [{ id: randomUUID(), message: mail, presses: presses(done), rules: done.rules }];
   });
 }
@@ -85,8 +86,8 @@ export function lateTurn(deps: Has, mailbox: string, mail: StoredMessage): Deed[
 /** What one rule would do with a mail that lies here already. Null: nothing. One whose text is still on its way stays where it is. */
 export function byHand(deps: Has, file: MailFile, mail: StoredMessage, { rule, label }: { rule: Pick<Kept, 'id' | 'when' | 'then'>; label: Label | null }, id: string): Deed | null {
   if (waits(mail, rule, label)) return null;
-  const done = decide([{ id: rule.id, then: rule.then, label }], isHeld(deps, mail, viewOf(file, mail))), its = label?.kind === 'folder' ? done.place === 'out' : (done.labels.some((one) => !mail.labels.includes(one.id)) || (done.place === 'out' && mail.place === 'inbox')), group = done.place === 'needs' || done.place === 'rest' ? file.row(mail.thread)?.group !== done.place : false;
-  return its || group || (done.star && !mail.starred) || (done.read && mail.unread) ? { id, message: mail, presses: presses(done), rules: done.rules } : null;
+  const done = decide([{ id: rule.id, then: doable(deps, file.mailbox, rule.then), label }], isHeld(deps, mail, viewOf(file, mail)), ownerOf(deps.store.db, mail.thread) !== null), its = label?.kind === 'folder' ? done.place === 'out' : (done.labels.some((one) => !mail.labels.includes(one.id)) || (done.place === 'out' && mail.place === 'inbox')), group = done.place === 'needs' || done.place === 'rest' ? file.row(mail.thread)?.group !== done.place : false;
+  return its || group || done.give !== null || (done.star && !mail.starred) || (done.read && mail.unread) ? { id, message: mail, presses: presses(done), rules: done.rules } : null;
 }
 /** Whether a mail that has come is one that people see: with its head, and in the inbox. */
 export const isNew = (file: MailFile, ref: string): StoredMessage | null => { const row = sql(file, "SELECT name FROM messages WHERE ref = ? AND place = 'inbox'").get(ref) as { name: string } | undefined; return row ? file.message(row.name) : null; };

@@ -41,7 +41,9 @@ export function pressed(row: ThreadRow, one: Do, sawAt: number, labels: Readonly
 }
 
 const HIDDEN = new Set<Place>(['spam', 'bin']);
-export function belongs(row: ThreadRow, q: Query): boolean {
+/** Who looks, and which mailboxes are shared: only there a thread is somebody's or nobody's. */
+export type Whose = { me: string; shared: ReadonlySet<string> };
+export function belongs(row: ThreadRow, q: Query, { me, shared }: Whose): boolean {
   if (q.mailbox && row.mailbox !== q.mailbox) return false;
   if (q.label && !row.labels.includes(q.label)) return false;
   if (q.group && row.group !== q.group) return false;
@@ -51,12 +53,14 @@ export function belongs(row: ThreadRow, q: Query): boolean {
     case 'drafts': return row.draft !== null;
     case 'scheduled': return row.sending === 'scheduled';
     case 'waiting': return row.waits?.back === null;
+    case 'mine': case 'nobody': return shared.has(row.mailbox) && row.owner === (q.where === 'mine' ? me : null) && row.places.includes('inbox');
+    case 'mine-elsewhere': return shared.has(row.mailbox) && row.owner === me && !row.places.includes('inbox') && row.places.some((one) => !HIDDEN.has(one));
     default: return row.places.includes(q.where);
   }
 }
 export const keyOf = (q: Query) => [q.where, q.mailbox ?? '', q.label ?? '', q.group ?? ''].join('|');
-/** Where a row stands in a list. What came back because nobody has answered stands in the inbox at the time it came, what an agent asks about at the time it asked, and both in every other list at that of its last mail. */
-export const standsAt = (row: ThreadRow, { where }: Pick<Query, 'where'>): number => (where === 'inbox' ? Math.max(row.at, row.waits?.back ?? 0, row.asks?.at ?? 0) : row.at);
+/** Where a row stands in a list. What came back because nobody has answered stands in the inbox at the time it came, what an agent asks about at the time it asked, and both in every other list at that of its last mail. What one has and what nobody has are parts of the inbox. */
+export const standsAt = (row: ThreadRow, { where }: Pick<Query, 'where'>): number => (/^(inbox|mine|nobody)$/.test(where) ? Math.max(row.at, row.waits?.back ?? 0, row.asks?.at ?? 0) : row.at);
 /** Newest first. The id settles a tie, so that two rows never swap places. */
 export const newest = (q: Pick<Query, 'where'>) => (a: ThreadRow, b: ThreadRow): number => standsAt(b, q) - standsAt(a, q) || (a.id < b.id ? 1 : -1);
 

@@ -1,38 +1,41 @@
 import { useEffect } from 'react';
-import { Archive, Bell, CalendarClock, Clock, Command, FileText, Folder, Inbox, Mails, Menu as MenuIcon, PanelLeftClose, PanelLeftOpen, Send, ShieldAlert, Star, Tag, Trash2, type LucideIcon } from 'lucide-react';
-import type { Label, Where } from '../../../shared/types.ts';
+import { Archive, Bell, CalendarClock, CircleDashed, Clock, Command, FileText, Folder, Inbox, Menu as MenuIcon, PanelLeftClose, PanelLeftOpen, Send, Star, Tag, UserRound, type LucideIcon } from 'lucide-react';
+import type { Label } from '../../../shared/types.ts';
+import type { Query } from '../data/rows.ts';
 import { goTo } from '../lib/actions.ts';
 import { MOD, runCommand } from '../lib/commands.ts';
-import { asksToSend, draftsOf, outgoing, waitingOf, WHERE } from '../lib/lists.ts';
-import { framed, get, LARGE, mail, set, useApp, useMail } from '../lib/store.ts';
+import { asksToSend, draftsOf, forTeam, outgoing, waitingOf, WHERE } from '../lib/lists.ts';
+import { framed, get, inTeam, LARGE, mail, set, useApp, useMail, type Place } from '../lib/store.ts';
 import { Avatar, IconButton, Kbd, LOGO, MenuButton, useMedia } from './bits.tsx';
 import { Later, part } from './Part.tsx';
 
-export const ICON: Record<Where, LucideIcon> = { inbox: Inbox, starred: Star, snoozed: Clock, waiting: Bell, drafts: FileText, scheduled: CalendarClock, sent: Send, archive: Archive, all: Mails, spam: ShieldAlert, bin: Trash2 };
+/** Of the first places. Those behind "More" have theirs in Places.tsx. */
+export const ICON: Partial<Record<Place, LucideIcon>> = { inbox: Inbox, mine: UserRound, nobody: CircleDashed, starred: Star, snoozed: Clock, waiting: Bell, drafts: FileText, scheduled: CalendarClock, sent: Send, archive: Archive };
 /** The page with names in its menu: by choice, and only when there is room. Before anybody has chosen, a large screen has them. */
 const ROOM = '(min-width: 62.5625em)';
 export function useWideMenu() { const chosen = useApp((s) => s.wide), large = useMedia(LARGE), room = useMedia(ROOM); return { wide: (chosen ?? large) && room, room }; }
 
 /** Beside each place stands how much is there, and first how much of it is for the person to do (`NOW`). */
-const NOW: Partial<Record<Where, string>> = { inbox: ' need you', drafts: ' to send' };
-type Counts = Partial<Record<Where, number>>;
-function useCounts(): { now: Counts; rest: Counts } {
+const NOW: Partial<Record<Place, string>> = { inbox: ' need you', drafts: ' to send' };
+type Counts = Partial<Record<Place, number>>;
+const TEAM = [{ where: 'mine' }, { where: 'nobody' }] as const;
+function useCounts(): { now: Counts; rest: Counts; team: boolean } {
   const box = useApp((s) => s.box) ?? undefined;
-  const ready = useMail((m) => m.phase === 'in');
-  useEffect(() => { if (ready) mail.count([{ where: 'inbox', ...(box ? { mailbox: box } : {}), group: 'needs' }, { where: 'snoozed', ...(box ? { mailbox: box } : {}) }, { where: 'waiting', ...(box ? { mailbox: box } : {}) }]); }, [ready, box]);
-  const needs = useMail((m) => m.book.total({ where: 'inbox', ...(box ? { mailbox: box } : {}), group: 'needs' }).count), snoozed = useMail((m) => m.book.total({ where: 'snoozed', ...(box ? { mailbox: box } : {}) }).count), waiting = useMail((m) => m.book.total({ where: 'waiting', ...(box ? { mailbox: box } : {}) }).count);
+  const ready = useMail((m) => m.phase === 'in'), team = useMail(inTeam), of = <T extends object>(q: T) => ({ ...q, ...(box ? { mailbox: box } : {}) }), needs = of({ where: 'inbox', group: 'needs' } as const), snooze = of({ where: 'snoozed' } as const), waits = of({ where: 'waiting' } as const);
+  useEffect(() => { if (ready) mail.count([needs, snooze, waits, ...(team ? TEAM : [])]); }, [ready, box, team]); // eslint-disable-line react-hooks/exhaustive-deps
+  const count = (q: Query) => useMail((m) => m.book.total(q).count);
   const drafts = useMail((m) => draftsOf(m, box ?? null).length), asked = useMail((m) => draftsOf(m, box ?? null).filter(asksToSend).length), scheduled = useMail((m) => outgoing(m, box ?? null).filter((one) => one.state !== 'held' && one.state !== 'sending').length + waitingOf(m, box ?? null).length);
-  return { now: { inbox: needs, drafts: asked }, rest: { snoozed, waiting, drafts: drafts - asked, scheduled } };
+  return { team, now: { inbox: count(needs), drafts: asked }, rest: { mine: count(TEAM[0]), nobody: count(TEAM[1]), snoozed: count(snooze), waiting: count(waits), drafts: drafts - asked, scheduled } };
 }
 export const LabelMark = ({ label, size = 16 }: { label: Label; size?: number }) => { const Icon = label.kind === 'folder' ? Folder : Tag; return <Icon size={size} strokeWidth={1.5} aria-hidden="true" className="label-mark" style={label.color ? { color: `color-mix(in oklab, ${/^#[0-9a-f]{3,8}$/i.test(label.color) ? label.color : 'currentColor'} 70%, var(--on-surface))` } : undefined} />; };
 
 /** So many places stand in the menu at once. */
-const MAIN = 8;
-/** The first places, or `rest`: those behind "More". With names, or only as pictures. */
-export function MainPlaces({ named, rest: more, onGo }: { named?: boolean; rest?: boolean; onGo?: (() => void) | undefined }) {
-  const where = useApp((s) => s.where), label = useApp((s) => s.label), { now, rest } = useCounts();
-  return (more ? WHERE.slice(MAIN) : WHERE.slice(0, MAIN)).map(({ id, name }) => {
-    const Icon = ICON[id], first = now[id], count = rest[id], one = first || count;
+const MAIN = 10;
+/** The first places, or `more`: those behind "More", with their pictures. With names, or only as pictures. */
+export function MainPlaces({ named, more, onGo }: { named?: boolean; more?: typeof ICON; onGo?: (() => void) | undefined }) {
+  const where = useApp((s) => s.where), label = useApp((s) => s.label), { now, rest, team } = useCounts();
+  return (more ? WHERE.slice(MAIN) : WHERE.slice(0, MAIN).filter(({ id }) => team || !forTeam(id))).map(({ id, name }) => {
+    const Icon = (more ?? ICON)[id]!, first = now[id], count = rest[id], one = first || count;
     return <button key={id} type="button" className="nav-row" data-to={id} aria-current={where === id && !label ? 'page' : undefined} {...(named ? {} : { 'aria-label': one ? `${name}, ${one}${first ? NOW[id] : ''}` : name, 'data-tip': name })} onClick={() => { goTo(id); onGo?.(); }}><Icon size={16} strokeWidth={1.5} aria-hidden="true" />{named && <span className="grow">{name}</span>}
       {first ? <span className="count strong">{first}{named && <span className="sr-only">{NOW[id]}{count ? ', ' : ''}</span>}</span> : null}{count && (named || !first) ? <span className="count">{count}</span> : null}</button>;
   });

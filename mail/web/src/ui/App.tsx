@@ -6,7 +6,6 @@ import { leaveThread } from '../lib/back.ts';
 import { focusSearch, onKey } from '../lib/commands.ts';
 import { calledBefore, closeOverlay, framed, get, idle, isPhone, mail, mainName, set, theme, toast, unsay, useApp, useMail, useToday, WIDE, WIDER } from '../lib/store.ts';
 import { isRead } from '../lib/lists.ts';
-import { many, names } from '../lib/text.ts';
 import { compose } from '../write/index.tsx';
 import { bringSetup, Setup } from '../setup/index.tsx';
 import { bringMenus, useMedia, usePhone } from './bits.tsx';
@@ -28,16 +27,7 @@ function BottomBar() {
 /** What happened without a press, for a screen reader. Presses are said by the messages at the foot. */
 function Announcer() {
   const [text, setText] = useState('');
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined, waiting = new Map<string, string>();
-    mail.onArrived = (rows) => {
-      void import('../lib/notify.ts').then(({ notify }) => notify(rows)).catch(() => { /* it stands in the list */ });
-      for (const row of rows) waiting.set(row.id, `${names(row)}: ${row.subject}`);
-      clearTimeout(timer);
-      timer = setTimeout(() => { const all = [...waiting.values()]; waiting = new Map(); setText(all.length === 1 ? `New mail from ${all[0]}` : `${many(all.length, 'new thread')}. The newest from ${all.at(-1)}`); }, 600);
-    };
-    return () => { clearTimeout(timer); mail.onArrived = () => {}; };
-  }, []);
+  useEffect(() => { mail.onGiven = (by, threads) => void fetched(() => import('../team/give.ts')).then((it) => it.given(by, threads), () => {}); mail.onArrived = (rows) => void import('../lib/notify.ts').then(({ arrived }) => arrived(rows, setText)).catch(() => { /* it stands in the list */ }); return () => { mail.onArrived = () => {}; }; }, []);
   return <p className="sr-only" role="status" aria-live="polite" data-announcer>{text}</p>;
 }
 
@@ -91,7 +81,7 @@ function Home() {
       toast(text, { fix: fix ?? null, action: needs ? { label: 'Allow in Deft', run: () => void fetched(() => import('../deft/allow.ts')).then(({ allowFor }) => allowFor(needs.for, needs.ask, needs.thread)) } : undefined }); };
     // The thread on the screen is one with another now. It stays open under its new name.
     mail.onJoined = (from, to) => { if (get().current === from) { calledBefore.set(to, calledBefore.get(from) ?? from); set({ current: to, ...(get().asking === from ? { asking: to } : {}) }); } };
-    mail.onRestored = ({ lost, kept, not }) => { unsay(not); set({ current: get().current, writing: null, news: { title: 'Email was brought back from a backup.', text: `${lost}${kept ? `${kept === 1 ? 'What you were writing is' : `${kept} things you were writing are`} kept in Drafts. It may have gone out already, so look in Sent before you send it.` : lost ? 'Look at your mail and do it again.' : 'What happened in the last hours before that may be missing.'}` } }); };
+    mail.onRestored = ({ not, text }) => { unsay(not); set({ current: get().current, writing: null, news: { title: 'Email was brought back from a backup.', text } }); };
   }, []);
 
   return (

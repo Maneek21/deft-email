@@ -1,5 +1,5 @@
 /**
- * Rows are taken onto a place in the menu with the mouse. It does what "Move to" and "Label" do. A finger never starts it, for that is how a list is scrolled, and neither does a press that does not move.
+ * Rows are taken onto a place in the menu with the mouse. It does what "Move to", "Label" and "Give to" do. A finger never starts it, for that is how a list is scrolled, and neither does a press that does not move.
  * It works on what is drawn and keeps nothing: `data-to` says where a line of the menu leads, and `data-row` which thread a row is.
  */
 import { moveTo, targets } from '../lib/actions.ts';
@@ -7,6 +7,7 @@ import { putLabel, toggleLabel } from '../lib/deeds.ts';
 import { placeOf } from '../lib/lists.ts';
 import { get, mail, maySort, set } from '../lib/store.ts';
 import { many } from '../lib/text.ts';
+import { givable, give, take, takers } from '../team/give.ts';
 
 /** So far the mouse goes before it is more than a press, and so long it rests on something that is folded before that opens. */
 const FAR = 6, REST = 450, EDGE = 40;
@@ -21,6 +22,11 @@ function placeOfRow(to: string, ids: string[]): Place | null {
     return one.kind === 'folder' ? { name: ` to ${one.name}`, drop: () => putLabel(ids, id) } : { name: `, label ${one.name}`, drop: () => { toggleLabel(ids, id, true); set({ selected: new Set() }); } };
   }
   if (to === 'snoozed') return { name: ' to Snoozed', drop: (_, at) => set({ overlay: { kind: 'snooze', ids, at: at.getBoundingClientRect() } }) };
+  if (to === 'mine' || to === 'nobody') {
+    const me = mail.me?.person.id, some = givable(ids).filter((id) => to === 'nobody' || takers([id]).some((one) => one.id === me));
+    if (some.every((id) => mail.book.row(id)?.owner === (to === 'mine' ? me : null))) return null;
+    return to === 'mine' ? { name: ' to you', drop: () => take(ids) } : { name: ' to nobody', drop: () => give(ids, null) };
+  }
   if ((to !== 'inbox' && to !== 'archive' && to !== 'spam' && to !== 'bin') || rows.every((row) => row.places.includes(to))) return null;
   return { name: ` to ${placeOf(to).name}`, drop: () => moveTo(ids, to) };
 }

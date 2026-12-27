@@ -1,7 +1,7 @@
 /** Who in the team sent a mail out of a mailbox. It is said to those who may read it, and stands nowhere in the mail. */
 import type { Message } from '../../shared/types.ts';
-import { shownTo } from '../deft/places.ts';
 import type { Deps } from '../http.ts';
+import { shownTo } from '../store/lists.ts';
 
 /** Null when it went from another program, has not gone, or when Deft does not show this colleague to the reader. */
 export function sentBy(deps: Pick<Deps, 'store'>, outgoing: string | undefined, reader: string | undefined): Message['sentBy'] {

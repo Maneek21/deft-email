@@ -92,7 +92,7 @@
 .app[data-frame] { --side: 0px; } .app[data-frame] .panel { margin: 0; border: 0; border-radius: 0; }
 .sidebar[data-narrow] .nav-row { position: relative; } .sidebar[data-narrow] .count { position: absolute; top: 0; right: -1px; min-width: 16px; padding: 0 4px; font-size: .625rem; line-height: .9375rem; } .me-button { margin: 8px 0 14px; border-radius: 999px; }
 .title-button { max-width: 100%; } .title-button .place-title { min-width: 0; } .title-button > svg { flex: none; }
-.row-star { color: var(--status-review-fg); fill: currentColor; } .row-star { flex: none; margin-right: -3px; }
+.row-star { color: var(--status-review-fg); fill: currentColor; } .row-star, .row-has { flex: none; margin-right: -3px; } .row-has { display: flex; }
 /* The names stand in the first of two lines, of which only one is seen. Where they find no room they go to the second, and the marks, which hung out of sight to the left, are what is left. */
 .row-labels { display: inline-flex; flex: none; flex-wrap: wrap; justify-content: flex-end; min-width: calc(var(--n) * 15px - 4px); max-width: 45%; height: 1.125rem; overflow: hidden; } .row-labels-names { display: inline-flex; gap: 7px; }
 .row-marks { position: relative; width: 0; height: 1.125rem; } .row-marks > span { position: absolute; top: 0; right: 0; display: flex; align-items: center; gap: 4px; height: 100%; }
