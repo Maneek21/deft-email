@@ -73,6 +73,11 @@ const mailInSight = async (at: At, words: string): Promise<void> => {
   const last = at.locator('.mail-frame').last().contentFrame().getByText(words).last();
   await expect.poll(async () => { const [line, box] = [await last.boundingBox(), await panel(at).boundingBox()]; return line !== null && box !== null && line.y > 0 && line.y + line.height <= box.y; }, 'the last line of the mail stands above the panel').toBe(true);
 };
+/** These words of a mail stand above the panel. A plain mail is one piece, so they are measured by themselves. */
+const wordsInSight = async (mail: Locator, words: string, at: At): Promise<void> => {
+  const ends = (): Promise<number> => mail.contentFrame().getByText(words).last().evaluate((el, words) => { const [text] = [...el.childNodes].filter((one) => one.textContent!.includes(words)), from = text!.textContent!.indexOf(words), range = document.createRange(); range.setStart(text!, from); range.setEnd(text!, from + words.length); return range.getBoundingClientRect().bottom; }, words);
+  await expect.poll(async () => { const [frame, box, bottom] = [await mail.boundingBox(), await panel(at).boundingBox(), await ends()]; return frame !== null && box !== null && frame.y + bottom > 0 && frame.y + bottom <= box.y; }, 'these words stand above the panel').toBe(true);
+};
 const db = (query: string): string => town.deft('exec', '-T', 'postgres', 'psql', '-U', 'postgres', '-d', 'deft', '-v', 'ON_ERROR_STOP=1', '-At', '-F', ' ', '-c', query).trim();
 /** Questions of others, or of an earlier hour, written into the table of Deft. */
 const filled = async (email: string, count: number, runs: boolean, work: () => Promise<void>): Promise<void> => {
@@ -343,6 +348,14 @@ try {
       await see('it says that Defty wrote it', () => expect(panel(inHand)).toContainText('Written by Defty. Check it in the mail.'));
       await see('and the end of the mail still stands above it', () => mailInSight(inHand, 'Ines'));
       await sleep(HOLD);
+    });
+    await step('"Check it in the mail": she opens her own mail above it, and it is so', hand, async () => {
+      const mine = inHand.locator('.message').nth(1);
+      await mine.getByRole('button').first().tap();
+      await expect(mine.locator('.mail-frame')).toBeVisible();
+      await mine.evaluate((el) => el.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+      await calm(hand);
+      await see('her words stand there, and the answer below them', async () => { await wordsInSight(mine.locator('.mail-frame'), 'twelve chairs when you book the room.', inHand); await expect(panel(inHand).getByText('Maya brings twelve chairs.')).toBeInViewport({ ratio: 1 }); });
     });
     await step('She puts it into her reply', hand, async () => {
       await button(inHand, 'Put it into my reply').tap();
