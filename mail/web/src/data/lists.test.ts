@@ -6,6 +6,7 @@ import { itemsOf, queries } from '../lib/lists.ts';
 import type { Mail } from './mail.ts';
 import type { Query } from './rows.ts';
 import { Browser, FELIX, file, inside, settle, until, write, type Tab } from './stand-in/browser.ts';
+import { addFiles } from './upload.ts';
 
 const DAY = 86_400_000, INBOX: Query = { where: 'inbox' }, NEEDS: Query = { where: 'inbox', group: 'needs' };
 let it: Browser;
@@ -242,7 +243,7 @@ test('a file that failed waits before it is tried again, whatever else goes on',
   vi.spyOn(host, 'wait').mockReturnValue(200);
   let tries = 0;
   it.server.fetch = async (url, init) => { if (/\/files/.test(String(url)) && init?.method === 'POST') { tries++; return Response.json({ error: { code: 'busy', text: 'Not now.', fix: null } }, { status: 503 }); } return real(url, init); };
-  mail.uploads.add(id, [file('plan.pdf')]);
+  addFiles(mail.uploads, id, [file('plan.pdf')]);
   await until(() => tries === 1);
   for (let n = 0; n < 5; n++) { mail.uploads.run(); await settle(5); }
   expect(tries).toBe(1);
@@ -251,7 +252,7 @@ test('a file that failed waits before it is tried again, whatever else goes on',
 test('the address of a picture is given back when its draft is gone and can not come back', async () => {
   const { mail } = await it.open(), gone = vi.spyOn(URL, 'revokeObjectURL'), id = write({ mail } as Tab, { to: [FELIX] });
   await until(() => mail.drafts.state(id) === 'saved');
-  const [up] = mail.uploads.add(id, [file('hall.png', 300, 'image/png')], true), url = mail.uploads.urls.get(up!)!;
+  const [up] = addFiles(mail.uploads, id, [file('hall.png', 300, 'image/png')], true), url = mail.uploads.urls.get(up!)!;
   mail.drafts.write(id, { html: `<img src="mail-file:${up}">` });
   await until(() => !mail.uploads.of(id).length && !mail.drafts.unsent());
   const back = mail.drafts.drop(id);

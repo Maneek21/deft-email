@@ -6,6 +6,7 @@ import type { Out } from './routes.ts';
 import type { DeftLink, Note, Outgoing } from '../../../shared/types.ts';
 import { Trouble, type Ask } from './client.ts';
 import type { Mail } from './mail.ts';
+import { filesReady } from './upload.ts';
 import { named, same } from './versions.ts';
 import { ELSEWHERE, laneOf, makes, many, OPEN, pressOf, sends, type Lane, type Pressed, type Saw, type SendRequest, type Waiting } from './waiting.ts';
 
@@ -135,7 +136,7 @@ async function doIt(m: Mail, { n, what, server, offline, at }: Waiting): Promise
 }
 /** Gets a draft ready to leave, and writes down exactly what is asked of the server. Nothing goes when it is another mail by now than the one that was seen. */
 async function ready(m: Mail, n: number, what: Extract<Pressed, { is: 'send' }>, offline: boolean, at: number): Promise<SendRequest | Outgoing> {
-  await m.uploads.ready(what.draft);
+  await filesReady(m.uploads, what.draft);
   m.drafts.tidy(what.draft);
   await m.catchUp();
   const saved = await m.drafts.save(what.draft);
