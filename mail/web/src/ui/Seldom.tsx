@@ -3,23 +3,23 @@ import { useMemo } from 'react';
 import { Archive, Clock, Inbox, Mail, MoveRight, Star, Tag, Trash2, X } from 'lucide-react';
 import type { Outgoing } from '../../../shared/types.ts';
 import type { Writing } from '../data/drafts.ts';
-import { archive, archiveWord, moveTo, targets, toggleStar, toggleUnread } from '../lib/actions.ts';
+import { archive, archiveWord, moveTo, targets, toggleStar } from '../lib/actions.ts';
+import { toggleUnread } from '../lib/deeds.ts';
 import { STATE } from '../lib/sending.ts';
-import { mail, set, useApp, useMail } from '../lib/store.ts';
+import { mail, maySort, set, useApp, useMail } from '../lib/store.ts';
 import { gist, nameOf } from '../lib/text.ts';
 import { when, whenFull } from '../lib/time.ts';
-import { openDraft, openOut } from '../write/index.tsx';
+import { openOut } from '../write/away.ts';
+import { openDraft } from '../write/index.tsx';
 import { IconButton, usePhone } from './bits.tsx';
 
-export { AwayLine } from '../rules/AwayLine.tsx';
-
 export function DraftRow({ draft, top, height, current }: { draft: Writing; top: number; height: number; current: boolean }) {
-  const { to = [], cc = [], subject, html = '' } = draft.body, waits = useMail((m) => Boolean(m.sending(draft.id))), two = useMail((m) => m.drafts.twins(draft.id).length > 0), asks = draft.draft?.askedToSend, text = useMemo(() => new DOMParser().parseFromString(html.replace(/<\/(p|div|li)>|<br\s*\/?>/gi, ' $&'), 'text/html').body.textContent ?? '', [html]);
+  const { to = [], cc = [], subject, html = '' } = draft.body, waits = useMail((m) => { const sent = m.sending(draft.id); return sent && (m.inDoubt(sent) ? 'May have gone out' : 'Waits to go out'); }), two = useMail((m) => m.drafts.twins(draft.id).length > 0), asks = draft.draft?.askedToSend, text = useMemo(() => new DOMParser().parseFromString(html.replace(/<\/(p|div|li)>|<br\s*\/?>/gi, ' $&'), 'text/html').body.textContent ?? '', [html]);
   return (
     <div role="listitem" className="row" data-row={draft.id} data-current={current} style={{ transform: `translateY(${top}px)`, height }}>
       <div className="row-slide"><button type="button" data-main className="row-main" onClick={() => openDraft(draft.id)}>
         <span className="row-1"><span className="row-names">{to.length + cc.length ? `To ${[...to, ...cc].map(nameOf).join(', ')}` : 'To no one yet'}</span><time dateTime={new Date(draft.at).toISOString()}>{when(draft.at)}</time></span>
-        <span className="row-2"><span className="row-subject">{subject || '(no subject)'}<span className="row-snippet"> {asks ? `${asks.by} asks: ${asks.note}` : gist(text)}</span></span>{waits ? <span className="row-box">Waits to go out</span> : two ? <span className="row-draft">Two versions</span> : draft.mayHaveGone ? <span className="row-draft">May have gone</span> : asks ? <span className="row-draft">To send</span> : draft.unsaved ? <span className="row-box">Only on this device</span> : draft.draft?.writtenBy && !draft.draft.edited ? <span className="row-box">{draft.draft.writtenBy}</span> : null}</span>
+        <span className="row-2"><span className="row-subject">{subject || '(no subject)'}<span className="row-snippet"> {asks ? `${asks.by} asks: ${asks.note}` : gist(text)}</span></span>{waits ? <span className="row-box">{waits}</span> : two ? <span className="row-draft">Two versions</span> : draft.mayHaveGone ? <span className="row-draft">May have gone</span> : asks ? <span className="row-draft">To send</span> : draft.unsaved ? <span className="row-box">Only on this device</span> : draft.draft?.writtenBy && !draft.draft.edited ? <span className="row-box">{draft.draft.writtenBy}</span> : null}</span>
       </button></div>
     </div>
   );
@@ -37,7 +37,7 @@ export function OutRow({ out, top, height, current }: { out: Outgoing; top: numb
 }
 
 export function ChosenBar() {
-  const n = useApp((s) => s.selected.size), rev = useMail((m) => m.book.rev), word = useMemo(() => archiveWord(), [n, rev]), menu = (kind: 'snooze' | 'move' | 'label') => () => set({ overlay: { kind, ids: targets() } }), phone = usePhone();
+  const selected = useApp((s) => s.selected), n = selected.size, rev = useMail((m) => m.book.rev), word = useMemo(() => archiveWord(), [selected, rev]), menu = (kind: 'snooze' | 'move' | 'label') => () => set({ overlay: { kind, ids: targets() } }), phone = usePhone(), may = targets().some((id) => maySort(id));
   return <div className="list-top chosen-bar"><h1 className="sr-only">Mail</h1><IconButton icon={X} label="Stop choosing" keys="Esc" onClick={() => set({ selected: new Set() })} /><p className="grow" role="status"><strong>{n}</strong><span className="long-word"> chosen</span></p>
-    <IconButton icon={word === 'Archive' ? Archive : Inbox} label={word} keys="E" onClick={() => archive()} /><IconButton icon={Clock} label="Snooze" keys="B" onClick={menu('snooze')} /><IconButton icon={Mail} label="Mark read or unread" onClick={() => toggleUnread()} />{!phone && <IconButton icon={Star} label="Star" keys="S" onClick={() => toggleStar()} />}<IconButton icon={Tag} label="Label" keys="L" onClick={menu('label')} /><IconButton icon={MoveRight} label="Move to" keys="V" onClick={menu('move')} /><IconButton icon={Trash2} label="Delete" keys="#" onClick={() => moveTo(targets(), 'bin')} /></div>;
+    {!may ? <span className="quiet small-text">You can only read this mail.</span> : <><IconButton icon={word === 'Archive' ? Archive : Inbox} label={word} keys="E" onClick={() => archive()} /><IconButton icon={Clock} label="Snooze" keys="B" onClick={menu('snooze')} /><IconButton icon={Mail} label="Mark read or unread" onClick={() => toggleUnread()} />{!phone && <IconButton icon={Star} label="Star" keys="S" onClick={() => toggleStar()} />}<IconButton icon={Tag} label="Label" keys="L" onClick={menu('label')} /><IconButton icon={MoveRight} label="Move to" keys="V" onClick={menu('move')} /><IconButton icon={Trash2} label="Delete" keys="#" onClick={() => moveTo(targets(), 'bin')} /></>}</div>;
 }

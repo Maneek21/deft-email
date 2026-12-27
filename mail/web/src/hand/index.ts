@@ -5,6 +5,7 @@
 import { nameOf } from '../data/copy.ts';
 import { seen as onScreen } from '../lib/actions.ts';
 import { get, idle, isPhone, mail, PHONE, subscribe } from '../lib/store.ts';
+import { begins } from '../write/index.tsx';
 import { kept } from './early.ts';
 import { silence, takeAway, upkeep, worker } from './push.ts';
 
@@ -47,7 +48,7 @@ const mailboxes = () => mail.me?.mailboxes.length ?? 0;
 /** Nobody looks, nothing is open that somebody would miss, and everything that was written or pressed is with the server. Without a mailbox the page to connect one is open. */
 function rests(): boolean {
   const s = get(), row = s.current ? mail.book.row(s.current) : undefined;
-  return document.visibilityState === 'hidden' && mail.phase === 'in' && mailboxes() > 0 && mail.line.up && mail.atRisk() === 0 && mail.unsent() === 0 && mail.begun().size === 0 && s.toasts.length === 0 && s.writing === null && s.overlay === null && s.setup === null && s.search === null && s.asking === null && s.news === null && s.selected.size === 0
+  return document.visibilityState === 'hidden' && mail.phase === 'in' && mailboxes() > 0 && mail.line.up && mail.atRisk() === 0 && mail.unsent() === 0 && mail.begun().size === 0 && s.toasts.length === 0 && s.writing === null && !begins.soon && s.overlay === null && s.setup === null && s.search === null && s.asking === null && s.news === null && s.selected.size === 0
     && s.where === 'inbox' && s.box === null && s.label === null && !row?.unread;
 }
 /** The server has another page by now. It is loaded once, while nobody looks. Whatever comes of that, none that was here is loaded a second time by itself, also when two servers answer by turns. */

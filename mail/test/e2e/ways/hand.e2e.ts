@@ -59,14 +59,14 @@ test('in the window that is open already the thread opens beside what was there,
   await shut(way);
   // The person looks at another tab.
   const other = await way.page.context().newPage();
-  await other.bringToFront();
+  await told.behind(other);
   way.maya.box.deliver({ from: OSCAR, subject: 'One more proof', text: 'With the new blue.', messageId: 'blue@made-up.example' });
   await told.shows({ title: 'Oscar Lind', body: 'One more proof' });
   await told.nothingMore(1);
   expect(await told.press('Oscar Lind')).toBeNull();
   await expect(way.page.locator('.thread')).toHaveAttribute('aria-label', /One more proof/);
   await expect(way.words('With the new blue.')).toBeVisible();
-  await other.bringToFront();
+  await told.behind(other);
   way.maya.box.deliver({ from: BEA, subject: 'First', messageId: 'first@made-up.example' }); way.maya.box.deliver({ from: IVO, subject: 'The other one', messageId: 'second@made-up.example' });
   await told.shows({ title: '2 new threads' });
   expect(await told.press('2 new threads')).toBeNull();
@@ -137,7 +137,7 @@ test('several new mails lead to the list of all mailboxes, and a window in which
   const { mailboxes } = (await way.caller.ask('me')).body as { mailboxes: { id: string }[] }, n = String(mailboxes.findIndex((one) => one.id === way.hello.id) + 2);
   await page.keyboard.press(n);
   const both = async (a: string, b: string) => { way.maya.box.deliver({ from: BEA, subject: a, text: 'Hello.' }); way.maya.box.deliver({ from: IVO, subject: b, text: 'Hello.' }); await told.shows({ title: '2 new threads' }); }, other = await page.context().newPage();
-  await other.bringToFront();
+  await told.behind(other);
   await both('First', 'The other one');
   await expect(way.row('The other one')).toHaveCount(0);
   expect(await told.press('2 new threads')).toBeNull();
@@ -147,7 +147,7 @@ test('several new mails lead to the list of all mailboxes, and a window in which
   await way.open('The other one');
   if (way.hand === 'keys') await page.keyboard.press('t'); else await way.press(way.touch ? page.getByRole('navigation', { name: 'This thread' }).getByRole('button', { name: 'Task' }) : way.button('Make a task', page.locator('.thread-bar')));
   await way.fill(page.locator('#task-title'), 'Ask Ivo for the plan');
-  await other.bringToFront();
+  await told.behind(other);
   await both('Third', 'Fourth');
   expect(await told.press('2 new threads')).toBeNull();
   await expect(way.toasts).toContainText('Mail waits for you in the inbox.');
@@ -170,7 +170,7 @@ test('a saved reply that is being written stays when a notice is pressed', async
   if (way.hand === 'keys') await way.reach(text); else await way.press(text);
   await page.keyboard.type('We are open from nine');
   const other = await page.context().newPage();
-  await other.bringToFront();
+  await told.behind(other);
   way.maya.box.deliver({ from: OSCAR, subject: 'One more proof', text: 'With the new blue.' });
   await told.shows({ title: 'Oscar Lind', body: 'One more proof' });
   expect(await told.press('Oscar Lind')).toBeNull();
@@ -192,7 +192,7 @@ for (const what of ['Signature', 'Name in the menu']) test(`what is typed and no
   await words.focus();
   await page.keyboard.type('Maya, until five');
   const other = await page.context().newPage();
-  await other.bringToFront();
+  await told.behind(other);
   way.maya.box.deliver({ from: OSCAR, subject: 'One more proof', text: 'With the new blue.' });
   await told.shows({ title: 'Oscar Lind', body: 'One more proof' });
   expect(await told.press('Oscar Lind')).toBeNull();
@@ -214,7 +214,7 @@ test('the last mailbox goes, its notice goes too, and when another one comes thi
   await shut(way);
   // The page is open, and nobody looks at it.
   const other = await page.context().newPage();
-  await other.bringToFront();
+  await told.behind(other);
   way.maya.box.deliver({ from: BEA, subject: 'Before it goes' });
   await told.shows({ title: 'New mail' });
   // The page may be fetching the text of that mail while its mailbox goes.
@@ -258,7 +258,7 @@ test('whoever looks at the page gets no notice, and reading a mail anywhere take
   await other.addInitScript(() => { sessionStorage.setItem('deft-email:for', JSON.stringify({ person: 'somebody', workspace: 'else', back: false, went: true })); });
   await other.goto(`${way.url}/for`);
   await expect(other.getByRole('heading', { name: 'Sign in to Email' })).toBeVisible();
-  await other.bringToFront();
+  await told.behind(other);
   way.maya.box.deliver({ from: OSCAR, subject: 'Read elsewhere', messageId: 'else@made-up.example' });
   await told.shows({ title: 'New mail', body: 'Open Email to read it.' });
   expect(await way.page.evaluate(() => (window as unknown as { own: string[] }).own)).toEqual([]);
@@ -335,7 +335,7 @@ test('a person sees their devices and can end each one. Signing out ends this on
   expect((await far.ask('devices')).body.devices.map((one: { here: boolean }) => one.here)).toEqual([false]);
   await shut(way);
   const other = await way.page.context().newPage();
-  await other.bringToFront();
+  await told.behind(other);
   way.maya.box.deliver({ from: BEA, subject: 'Before the end', messageId: 'end@made-up.example' });
   await told.shows({ title: 'New mail' });
   await way.page.bringToFront(); await other.close();

@@ -63,10 +63,9 @@ export async function askDefty(deps: Deps, who: Who, thread: string, { key, mess
     return { here, mails: ids.map((message) => { access.must(who, 'read', { message }); const one = file.message(message); if (one?.thread !== here) throw notFound(); return one; }) };
   };
   const named = [...new Set(messages)], first = look(named), wish = wishFor(want, text), given = await giveDefty(deps, me, store.mail(box), first.here, first.mails, { answers: reply ? answers : null, wish, mark: key.slice(0, 8), go });
-  let left = false;
-  const said = await auth.call(me, 'defty_write', { request: key, to, wish, text: given.text }, () => { go(); look(named); left = true; }, signal).catch(async (error: unknown) => {
+  const said = await auth.call(me, 'defty_write', { request: key, to, wish, text: given.text }, () => { go(); look(named); }, signal).catch(async (error: unknown) => {
     go();
-    if (error instanceof DeftAway) throw error.sent && left ? lost() : error;
+    if (error instanceof DeftAway) throw error.sent ? lost() : error;
     if (!(error instanceof DeftSaysNo)) throw error;
     const no = noOf(error);
     // What Deft offers is not what is known here. The page asks for it next.

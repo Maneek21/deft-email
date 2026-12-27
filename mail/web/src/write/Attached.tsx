@@ -3,8 +3,9 @@ import { useMemo } from 'react';
 import { AlertCircle, RotateCw, X } from 'lucide-react';
 import { picturesIn } from '../../../shared/pictures.ts';
 import type { Attachment } from '../../../shared/types.ts';
+import { fileAgain } from '../data/upload.ts';
 import type { Upload } from '../data/uploads.ts';
-import { ask, download } from '../lib/actions.ts';
+import { ask, download } from '../lib/deeds.ts';
 import { mail, useMail } from '../lib/store.ts';
 import { fileKind, size } from '../lib/files.ts';
 import { KindIcon } from '../ui/Dialog.tsx';
@@ -17,7 +18,7 @@ export function Attached({ id, files, html, whole, onRemove, onCancel }: { id: s
   return <ul className="attached" aria-label="Files of this mail">
     {there.map((file) => <li key={file.id} className="chip to-chip" data-whole={whole || undefined}><KindIcon kind={fileKind(file.type, file.name)} size={13} />{whole ? <button type="button" className="text-link" aria-label={`Open ${file.name}`} onClick={() => void look(id, file)}><bdi>{file.name}</bdi></button> : <span className="ellipsis">{file.name}</span>}<span className="quiet">{size(file.size)}</span><button type="button" aria-label={`Remove ${file.name}`} onClick={() => onRemove(file)}><X size={12} aria-hidden="true" /></button></li>)}
     {going.map((one) => one.state === 'failed'
-      ? <li key={one.id} className="chip to-chip up-failed" data-bad><AlertCircle size={13} aria-hidden="true" /><span className="grow" role="alert">{one.problem ?? `${one.name} was not uploaded.`}</span>{!/One file can have/.test(one.problem ?? '') && <button type="button" className="again" onClick={() => mail.uploads.again(one.id)}><RotateCw size={12} aria-hidden="true" />Try again</button>}<button type="button" aria-label={`Remove ${one.name}`} onClick={() => onCancel(one)}><X size={12} aria-hidden="true" /></button></li>
+      ? <li key={one.id} className="chip to-chip up-failed" data-bad><AlertCircle size={13} aria-hidden="true" /><span className="grow" role="alert">{one.problem ?? `${one.name} was not uploaded.`}</span>{!/One file can have/.test(one.problem ?? '') && <button type="button" className="again" onClick={() => fileAgain(mail.uploads, one.id)}><RotateCw size={12} aria-hidden="true" />Try again</button>}<button type="button" aria-label={`Remove ${one.name}`} onClick={() => onCancel(one)}><X size={12} aria-hidden="true" /></button></li>
       : <Going key={one.id} one={one} onCancel={() => onCancel(one)} />)}
   </ul>;
 }

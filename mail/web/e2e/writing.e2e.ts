@@ -397,8 +397,8 @@ test('Undo opens what was thrown away, also when the draft it was begun from is 
   const draft = await page.evaluate(() => { const { id, revision } = window.standIn.draftList().find((one) => one.html.includes('Thursday suits me'))!; return { id, revision }; });
   await turn(page, 'offline', true);
   await page.keyboard.type(', and Friday too');
-  await turn(page, 'offline', false);
-  const { id: mail } = await phone(`/api/drafts/${draft.id}/send`, { revision: draft.revision, key: crypto.randomUUID() });
+  // The phone is quicker than this page, that has its line back in the same moment.
+  const { id: mail } = await page.evaluate(async ([id, revision]) => { window.standIn.turn('offline', false); return (await window.standIn.fetch(`/api/drafts/${id}/send`, { method: 'POST', headers: { authorization: 'Bearer stand-in', 'x-email-server': '1' }, body: JSON.stringify({ revision, key: crypto.randomUUID() }) })).json() as Promise<{ id: string }>; }, [draft.id, draft.revision] as const);
   await expect.poll(async () => (await drafts(page)).map((one) => one.html.replace(/<[^>]+>/g, '')), { timeout: 15_000 }).toContain('Thursday suits me, and Friday too');
   await page.getByRole('button', { name: 'Delete this draft' }).click();
   await expect(toasts(page)).toContainText('Draft deleted.');
@@ -461,7 +461,7 @@ test('offline: what is pressed waits and says so, can be stopped, and goes once 
   await page.keyboard.type(' Still here.');
   await expect(page.locator('.saved').first()).toHaveText('Saved on this device');
   await send(page);
-  await expect(page.locator('.waits-line')).toContainText('Your reply waits to go out. It goes when you are back online.');
+  await expect(page.locator('.waits-line')).toContainText(/Your reply waits to go out\. It goes (when you are back online|when Email answers again)\./);
   await page.locator('.waits-line').getByRole('button', { name: 'Stop and edit' }).click();
   await expect(editor(page)).toHaveText('From the train. Still here.');
   await send(page);

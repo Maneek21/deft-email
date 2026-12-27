@@ -7,24 +7,9 @@ import type { State } from './store.ts';
 export type Item =
   | { kind: 'head'; id: string; group: Group; count: number; unread: number } | { kind: 'thread'; id: string; row: ThreadRow; /** The words a search found, marked. */ found?: string } | { kind: 'draft'; id: string; draft: Writing } | { kind: 'out'; id: string; out: Outgoing }
   | { kind: 'none'; id: string; group: Group; /** There is some, and it is not on this device. */ away?: true } | { kind: 'more'; id: string; q: Query; rows: number; /** How more is read, when it is not a list of the server. */ run?: () => void };
-export const GROUPS: { id: Group; name: string; none: string }[] = [
-  { id: 'needs', name: 'Needs you', none: 'Nothing needs you right now.' },
-  { id: 'waiting', name: 'Waiting on others', none: 'You are not waiting for anyone.' },
-  { id: 'rest', name: 'Everything else', none: 'Nothing here.' },
-];
-/** `none`: said where the place is empty. `empty`: what brings mail here, when that is not plain from its name. */
-export const WHERE: { id: Where; name: string; none: string; empty: string }[] = [
-  { id: 'inbox', name: 'Inbox', none: 'Your inbox is empty', empty: 'New mail shows up here by itself.' },
-  { id: 'starred', name: 'Starred', none: 'Nothing in Starred', empty: 'Star a thread to find it here.' },
-  { id: 'snoozed', name: 'Snoozed', none: 'Nothing in Snoozed', empty: 'A thread you snooze waits here until its time.' },
-  { id: 'waiting', name: 'Waiting', none: 'You are not waiting for an answer', empty: 'Choose “Remind me if nobody answers” when you write, and the thread waits here until then.' },
-  { id: 'drafts', name: 'Drafts', none: 'No drafts', empty: 'What you write is kept here until you send it.' },
-  { id: 'scheduled', name: 'Scheduled', none: 'Nothing in Scheduled', empty: 'Mail you send later waits here.' },
-  { id: 'sent', name: 'Sent', none: 'Nothing sent yet', empty: '' },
-  { id: 'archive', name: 'Archive', none: 'Nothing in Archive', empty: 'A thread you archive is kept here.' },
-  { id: 'all', name: 'All mail', none: 'No mail yet', empty: '' },
-  { id: 'spam', name: 'Spam', none: 'No spam', empty: '' },
-  { id: 'bin', name: 'Bin', none: 'The bin is empty', empty: '' },
+export const GROUPS: { id: Group; name: string }[] = [{ id: 'needs', name: 'Needs you' }, { id: 'waiting', name: 'Waiting on others' }, { id: 'rest', name: 'Everything else' }];
+export const WHERE: { id: Where; name: string }[] = [
+  { id: 'inbox', name: 'Inbox' }, { id: 'starred', name: 'Starred' }, { id: 'snoozed', name: 'Snoozed' }, { id: 'waiting', name: 'Waiting' }, { id: 'drafts', name: 'Drafts' }, { id: 'scheduled', name: 'Scheduled' }, { id: 'sent', name: 'Sent' }, { id: 'archive', name: 'Archive' }, { id: 'all', name: 'All mail' }, { id: 'spam', name: 'Spam' }, { id: 'bin', name: 'Bin' },
 ];
 export const placeOf = (where: Where) => WHERE.find((one) => one.id === where)!;
 
@@ -59,6 +44,8 @@ export function itemsOf(mail: Mail, view: View, collapsed: State['collapsed']): 
     // The numbers of all groups come with the first one that is read. While the mail of this one is still on its way nobody says that there is none, and nothing stands below that would move, and be pressed by mistake, when it comes.
     const waits = group && count && !rows.length && !list.read;
     if (waits && !collapsed[group] && mail.line.up) break;
+    // An empty group is not worth its room, but for the first one: that nothing needs the person is good to know.
+    if (group && group !== 'needs' && !count && !rows.length) continue;
     if (group) { items.push({ kind: 'head', id: `head-${group}`, group, count, unread }); if (collapsed[group]) continue; }
     for (const row of rows) items.push({ kind: 'thread', id: row.id, row });
     if (list.cursor) items.push({ kind: 'more', id: `more-${group ?? ''}`, q, rows: Math.max(1, Math.min(AHEAD, count - rows.length)) });
