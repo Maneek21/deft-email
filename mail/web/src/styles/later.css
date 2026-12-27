@@ -186,7 +186,6 @@ textarea.input { display: block; padding-block: 7px; resize: none; }
 .palette-row { display: flex; align-items: center; gap: 11px; min-height: 36px; padding: 0 12px; border-radius: 8px; font-size: .84375rem; cursor: pointer; }
 .palette-row > svg { flex: none; color: var(--on-surface-variant); }
 .palette-row[aria-selected="true"] { background: var(--bg-active); }
-.palette-none { padding: 24px; text-align: center; color: var(--outline); }
 .help { padding: 8px 24px 4px; overflow-y: auto; columns: 2; column-gap: 40px; }
 .help section { break-inside: avoid; margin-bottom: 16px; }
 .help h3 { margin-bottom: 4px; font-size: .75rem; font-weight: 600; color: var(--outline); }

@@ -1,6 +1,6 @@
 /** What somebody expects who comes from another mail program and opens this one for the first time. */
 import { expect, type Page } from '@playwright/test';
-import { editor } from './hand.ts';
+import { command, editor } from './hand.ts';
 import { isPhone, open, openRow, test } from './page.ts';
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
@@ -91,4 +91,18 @@ test('a word such as from: that is only begun finds nothing yet, and nobody is t
   await expect(page.getByText('Nothing found')).toHaveCount(0);
   await page.keyboard.type('hanne');
   await expect(page.locator('.search-line')).toContainText('5 threads found');
+});
+test('Ctrl K knows the words of other programs, leads to what stands in the settings, and to the search when nothing fits', async ({ page }) => {
+  test.skip(isPhone(page));
+  await open(page);
+  const first = page.locator('.palette-row').first();
+  for (const [typed, name] of [['trash', 'Bin'], ['compose', 'New message'], ['vacation', 'Out of office'], ['filter', 'Always do this with such mail'], ['rules', 'Rules'], ['signature', 'Signature'], ['notifications', 'Preferences']] as const) { await command(page, typed); await expect(first, typed).toContainText(name); await page.keyboard.press('Escape'); }
+  await command(page, 'templates');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Saved replies' })).toBeInViewport();
+  await page.keyboard.press('Escape');
+  await command(page, 'coffee beans');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('searchbox')).toHaveValue('coffee beans');
+  await expect(page.getByRole('searchbox')).toBeFocused();
 });

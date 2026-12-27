@@ -80,7 +80,7 @@ export const MORE_STATES: State[] = [
   // ── Menus, windows, questions ───────────────────────────────────
   { name: '190-person-menu', go: menuOf },
   { name: '191-sign-out-nothing-lost', go: async (page) => { await menuOf(page); await page.getByRole('menuitem', { name: 'Sign out' }).click(); await expect(page.getByRole('dialog', { name: /Sign out/ })).toBeVisible(); } },
-  { name: '192-commands-nothing', on: 'desk', go: async (page) => { await command(page, 'zeppelin'); await expect(page.locator('.palette-none')).toBeVisible(); } },
+  { name: '192-commands-nothing', on: 'desk', go: async (page) => { await command(page, 'zeppelin'); await expect(page.locator('.palette-row')).toHaveText('Search all mail for “zeppelin”'); } },
   { name: '193-time-that-is-not-there', go: async (page) => { await openRow(page, 'proof'); await button(page, 'Snooze').last().click(); await page.getByLabel('Another time').fill('2027-03-28T02:30'); await expect(page.locator('.pick-time [role=status]')).not.toBeEmpty(); } },
   { name: '194-leave-on-their-page', go: odd('odd-newsletter', async (page) => { await button(page, 'Unsubscribe').click(); await expect(page.getByRole('dialog')).toBeVisible(); }) },
   { name: '195-file-no-preview', go: odd('odd-files', async (page) => { await button(page, /photos.zip/).click(); await expect(page.locator('.no-preview')).toBeVisible(); }) },

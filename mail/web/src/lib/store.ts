@@ -31,6 +31,8 @@ type Shown =
   | { kind: 'away'; box?: string; kept?: Partial<Away> };
 export type Toast = { id: number; text: string; fix?: string | null | undefined; undo?: (() => void) | undefined; action?: { label: string; run: () => void } | undefined; /** The actions it speaks of. When one is refused, the message goes. */ acts?: string[]; /** Counts down to this moment behind the text. */ until?: number; /** It asks something, and this is the no. */ no?: true };
 
+/** The settings, at one of their parts. */
+export type SetPart = 'boxes' | 'ways' | 'replies' | 'rules' | 'agents' | 'here';
 export type State = {
   where: Where; box: string | null; label: string | null;
   current: string | null; /** On a phone the thread takes the whole screen. */ opened: boolean;
@@ -40,7 +42,7 @@ export type State = {
   search: string | null; /** The threads a search found and still shows, in their order, each with the message where the words stand. `text` and `box`: what they answer and where it was looked for, which can be an older question than the one in the field. */ found: { text: string; box: string | null; hits: ReadonlyMap<string, string> } | null; overlay: Overlay | null; toasts: Toast[]; asking: string | null;
   rail: boolean; /** The menu with names, not only pictures. Null: nobody has chosen. */ wide: boolean | null; dark: boolean;
   /** Settings, or connecting a mailbox. */
-  setup: 'settings' | /** The same, at the saved replies, or at the rules. */ 'replies' | 'rules' | 'connect' | { reconnect: string; /** Opened from the settings, and goes back to them. */ from?: 'settings' } | null;
+  setup: 'settings' | SetPart | 'connect' | { reconnect: string; /** Opened from the settings, and goes back to them. */ from?: 'settings' } | null;
   /** So many things in the settings, signatures and saved replies, were changed and are not saved. */
   unsaved: number;
   /** Mail that came in above what is seen. */

@@ -4,7 +4,8 @@ import { Archive, Ban, Bell, BellOff, BookmarkPlus, BookPlus, CalendarPlus, Chev
 import type { Attachment, Remind, ThreadRow } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
 import { ask, block, download, goTo, moveTo, original, putLabel, regroup, remind, show, snooze, toggleLabel, toggleStar, toggleUnread, waitsFor } from '../lib/actions.ts';
-import { boxCommands, caps, COMMANDS, labelCommands, writingCommands, type Command, type CommandGroup } from '../lib/commands.ts';
+import { fits, seldom } from '../lib/also.ts';
+import { boxCommands, caps, COMMANDS, labelCommands, searchFor, writingCommands, type Command, type CommandGroup } from '../lib/commands.ts';
 import { GROUPS, placeOf } from '../lib/lists.ts';
 import { printThread } from '../lib/print.ts';
 import { closeOverlay, get, isPhone, mail, maySend, maySort, set, useApp, useMail, type Overlay } from '../lib/store.ts';
@@ -82,16 +83,18 @@ function Palette() {
   const [text, setText] = useState(''), [here, setHere] = useState(0), list = useRef<HTMLDivElement>(null), q = text.trim().toLowerCase();
   // What can be done now is worked out once, for the thread that was open when this opened.
   const ready = useMemo(() => { const mine = writingCommands(), all = [...mine, ...COMMANDS, ...boxCommands(), ...labelCommands()].filter((one) => !one.hidden && (!one.ready || one.ready())), order = !mine.length && all.some((one) => one.id === 'archive') ? FIRST : ALONE; return all.sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group)); }, []);
-  const low = (one: Command) => nameOfCommand(one).toLowerCase(), found = ready.filter((one) => !q || low(one).includes(q) || one.name.toLowerCase().includes(q) || one.note?.toLowerCase().includes(q)).sort((a, b) => Number(low(b).startsWith(q)) - Number(low(a).startsWith(q)));
-  const commands = q ? found.slice(0, 7) : ready;
+  const more = useMemo(seldom, []);
+  const commands = useMemo(() => (q ? [...ready, ...more].flatMap((one) => { const n = fits(q, nameOfCommand(one), `${one.name} ${one.note ?? ''}`, one.id); return n === null ? [] : [{ one, n }]; }).sort((x, y) => x.n - y.n).slice(0, 7).map((x) => x.one) : ready), [q, ready, more]);
   // Only rows that are here already. The whole mail is searched with "/".
   const rows = useMemo(() => { const words = q.split(/\s+/); return q.length < 2 ? [] : [...mail.book.base.values()].filter((row) => { const all = `${row.subject} ${row.people.map((one) => `${one.name} ${one.email}`).join(' ')}`.toLowerCase(); return words.every((word) => all.includes(word)); }).sort((a, b) => b.at - a.at).slice(0, 5); }, [q]);
-  const total = commands.length + rows.length;
+  // Whatever was typed can be a word in a mail too.
+  const total = commands.length + rows.length + Number(q !== '');
   const run = (i: number) => {
     // Whatever was open under it goes too: the command is for the mail.
     set({ overlay: null });
     // The window gives the keyboard back first, then the command may take it.
     if (i < commands.length) setTimeout(() => commands[i]!.run(), 0);
+    else if (i === commands.length + rows.length) setTimeout(() => searchFor(text.trim()), 0);
     else { const row = rows[i - commands.length]!, where = row.places.find((one) => one !== 'sent') ?? 'sent'; goTo(where, { box: null }); show(row.id, true); }
   };
   useEffect(() => { list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }); }, [here]);
@@ -104,8 +107,8 @@ function Palette() {
     <div ref={list} id="palette-list" role="listbox" aria-label="Commands and mail" className="palette-list" tabIndex={-1}>
       {q ? commands.length > 0 && <div role="group" aria-label="Commands">{commands.map(line)}</div> : heads.map((head) => <div key={head} role="group" aria-label={head}><p aria-hidden="true" className="menu-heading">{head}</p>{commands.map((one, i) => (one.group === head ? line(one, i) : null))}</div>)}
       {rows.length > 0 && <div role="group" aria-label="Mail on this device"><p aria-hidden="true" className="menu-heading">Mail on this device</p>{rows.map((one, n) => option(commands.length + n, one.id, <><Mail size={16} strokeWidth={1.5} aria-hidden="true" /><span className="grow ellipsis">{one.subject}</span><span className="quiet small-text ellipsis">{names(one)}</span></>))}</div>}
-    </div>
-    {!total && <p className="palette-none" role="status">Nothing found.</p>}</Dialog>;
+      {q && option(commands.length + rows.length, 'search-for', <><Search size={16} strokeWidth={1.5} aria-hidden="true" /><span className="grow ellipsis">Search all mail for “{text.trim()}”</span></>)}
+    </div></Dialog>;
 }
 function Help() {
   const groups: CommandGroup[] = ['Move', 'Choose', 'Sort', 'Write', 'With Deft', 'Go to'], can = useMail((m) => Boolean(m.deft?.defty)), boxes = useMail((m) => m.me?.mailboxes.length ?? 0);

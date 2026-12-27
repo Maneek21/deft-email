@@ -19,7 +19,8 @@ const waiting = () => (get().writing ? [] : targets().filter(waitsFor));
 const over = (kind: 'snooze' | 'move' | 'label' | 'more' | 'remind') => () => { const ids = kind === 'more' ? targets() : kind === 'remind' ? waiting() : sortable(); if (ids.length) set({ overlay: { kind, ids } }); };
 
 // The field gets the keyboard within the same tap or key: a phone opens its keyboard only then, and no letter is lost.
-export const focusSearch = () => { flushSync(() => set({ opened: false, setup: null, search: get().search ?? '' })); document.querySelector<HTMLInputElement>('#mail-search')?.focus(); };
+export const searchFor = (text: string) => { flushSync(() => set({ opened: false, setup: null, search: text })); document.querySelector<HTMLInputElement>('#mail-search')?.focus(); };
+export const focusSearch = () => searchFor(get().search ?? '');
 export const showDetails = () => { if (railFits()) set((s) => ({ rail: !s.rail })); else set({ overlay: { kind: 'details' } }); };
 export function writeNote() { flushSync(() => set(railFits() ? { rail: true } : { overlay: { kind: 'details' } })); const go = () => document.querySelector<HTMLTextAreaElement>('#team-note')?.focus(); go(); if (document.activeElement?.id !== 'team-note') setTimeout(go, 50); }
 /** The panel closes nothing: whoever is writing a reply goes on with it below. */
