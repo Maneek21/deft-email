@@ -48,7 +48,7 @@ describe('before a Deft is known', () => {
     await saveSettings(it.places, { ...readSettings(it.places), version: null });
     const one = at.start(it), tab = await new Tab((await one.shows(PAGE))[1]!).enter();
     one.type('u');
-    await one.shows('The new version is here. It starts as soon as Email knows your Deft.');
+    await one.shows(/^Version \d+\.\d+\.\d+ is here\. It starts as soon as Email knows your Deft\./m);
     expect(await tab.ask('state')).toMatchObject({ given: false, wrong: null });
     expect(await tab.ask('give', { address: at.outside.deft.url })).toEqual({ wrong: null });
     const base = (await one.shows(OPEN))[1]!;
