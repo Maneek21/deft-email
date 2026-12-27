@@ -506,6 +506,32 @@ test('taken back in Deft while the panel stands open: it is asked for once more,
   await expect(composer(page)).toContainText('Written by Defty.');
 });
 
+test('as long as nobody knows that the permission is there, nothing can be typed', async ({ page }) => {
+  // On the page that somebody comes back to, what Deft offers is on its way until this test lets it go.
+  await page.addInitScript(() => {
+    let it: { fetch: typeof fetch } | undefined;
+    Object.defineProperty(window, 'standIn', { configurable: true, get: () => it, set(one: { fetch: typeof fetch }) {
+      const real = one.fetch; it = one;
+      if (sessionStorage.getItem('holds')) one.fetch = async (url, init) => { if (/\/deft\/places/.test(String(url))) await new Promise((go) => { addEventListener('let-go', go, { once: true }); }); return real(url, init); };
+    } });
+  });
+  await open(page, 'defty&asks');
+  await ask(page);
+  // Switched off in Deft before it was given, and on again.
+  const turnTo = (on: boolean) => page.evaluate((on) => { (window.standIn as unknown as { options: { defty: boolean } }).options.defty = on; dispatchEvent(new Event('focus')); }, on);
+  await turnTo(false);
+  await expect(panel(page)).toContainText('Defty can not be asked right now.');
+  await expect(field(page)).toHaveCount(0);
+  await turnTo(true);
+  await page.evaluate(() => { sessionStorage.setItem('holds', 'yes'); });
+  await button(page, 'Allow in Deft').click();
+  await expect(panel(page)).toContainText('Asking Deft whose AI would write.');
+  await expect(field(page)).toHaveCount(0);
+  await page.evaluate(() => { dispatchEvent(new Event('let-go')); });
+  await expect(field(page)).toBeVisible();
+  if (!isPhone(page)) await expect(field(page)).toBeFocused();
+});
+
 test('newer mail of our own below the one that is answered is named', async ({ page }) => {
   await open(page, 'defty');
   await page.evaluate(() => {
