@@ -87,7 +87,7 @@ export class StandIn {
   private bring(email: string): Mailbox {
     if (this.boxes.some((one) => one.email === email)) throw new Refuse(409, 'have-it', 'This mailbox is here already.', 'Look for it in the menu.');
     const first = !this.boxes.length, id = first ? 'ines' : this.id('box');
-    this.boxes.push({ id, name: email, email, shared: false, folders: true, signature: '', sendAs: [{ name: 'Ines Marlow', email, from: 'provider' }] });
+    this.boxes.push({ id, name: email, email, shared: false, folders: !/gmail/.test(email), signature: '', sendAs: [{ name: 'Ines Marlow', email, from: 'provider' }] });
     this.health.set(id, first ? { state: 'filling', done: 0, total: TOTAL } : { state: 'live', checkedAt: this.now() });
     if (first) for (const seed of seeds(this.at)) if (!seed.box || seed.box === 'ines') this.plant(seed).hidden = !this.clock;
     this.tell({ is: 'mailbox', mailbox: this.box(id) });
