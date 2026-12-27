@@ -75,6 +75,6 @@ export function putAway(one = mail.drafts.all.get(get().writing ?? '')): void {
 }
 
 // ── Sending, for screens that are there before the editor ────────
-type Going = typeof import('./going.ts');
+type Going = Omit<typeof import('./going.ts'), 'goes'>;
 const going = <K extends keyof Going>(name: K) => async (...all: Parameters<Going[K]>): Promise<Awaited<ReturnType<Going[K]>> | undefined> => { const how = await fetched(() => import('./going.ts')).catch(away); return how ? await (how[name] as (...all: unknown[]) => ReturnType<Going[K]>)(...all) as Awaited<ReturnType<Going[K]>> : undefined; };
 export const sendDraft = going('sendDraft'), stopSending = going('stopSending'), stopPress: (one: Waiting) => Promise<void> = going('stopPress'), answerInvite = going('answerInvite'), leaveList = going('leaveList');
