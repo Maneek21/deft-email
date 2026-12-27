@@ -42,7 +42,7 @@ export const DEFTY_STATES: State[] = [
     await page.getByRole('button', { name: 'Ask Defty' }).click(); await press(page, 'Draft a reply'); await expect(panel(page).getByRole('button', { name: 'Put it into my reply' })).toBeVisible();
   }),
   state('11-defty-newer-mail', async (page) => { await say(page, { newer: 'Ana' }); await ask(page); await press(page, 'Draft a reply'); await expect(panel(page)).toContainText('latest mail'); }),
-  state('12-defty-offline', async (page) => { await ask(page); await turn(page, 'offline', true); await page.evaluate(() => dispatchEvent(new Event('offline'))); await expect(panel(page)).toContainText('Defty needs a connection.'); }),
+  state('12-defty-offline', async (page) => { await ask(page); await turn(page, 'offline', true); await page.evaluate(() => { Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false }); dispatchEvent(new Event('offline')); }); await expect(panel(page)).toContainText('Defty needs a connection.'); }),
   state('13-defty-moved', async (page) => { await ask(page); await say(page, { place: { provider: 'another address your workspace chose', to: 'place-2' } }); await press(page, 'What was agreed?'); await expect(panel(page)).toContainText('goes to another address your workspace chose.'); }),
   ...Object.entries(NOES).map(([name, no], i) => state(`${20 + i}-defty-no-${name}`, async (page) => { await say(page, { no: { ...no } }); await ask(page); await press(page, 'Draft a reply'); await expect(panel(page).getByRole('alert')).toContainText(no.text); })),
 ];

@@ -154,7 +154,7 @@ test('several new mails lead to the list of all mailboxes, and a window in which
   await expect(page.locator('#task-title')).toHaveValue('Ask Ivo for the plan');
   await page.bringToFront();
   // The keyboard stays in a window until that is closed.
-  if (way.hand !== 'keys') { await way.press(way.button('Open', way.toasts)); await expect(page.locator('#task-title')).toHaveCount(0); await expect(way.row('Fourth')).toBeVisible(); }
+  if (way.hand !== 'keys') { await way.press(way.button('Open', way.toasts)); await way.press(way.button('Throw it away')); await expect(page.locator('#task-title')).toHaveCount(0); await expect(way.row('Fourth')).toBeVisible(); }
   await other.close();
 });
 
@@ -200,6 +200,7 @@ for (const what of ['Signature', 'Name in the menu']) test(`what is typed and no
   expect(await typed()).toContain('Maya, until five');
   await page.bringToFront();
   await way.press(way.button('Open', way.toasts));
+  await way.press(way.button('Throw it away'));
   await expect(page.locator('.thread')).toHaveAttribute('aria-label', /One more proof/);
   await other.close();
 });

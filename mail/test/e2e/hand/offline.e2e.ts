@@ -117,7 +117,7 @@ test('an open page takes the new version by itself while nobody looks, at the sa
   await page.waitForTimeout(1500);
   // The person looks at it, so it stays as it is.
   await expect(page).toHaveTitle('Email');
-  // A note that was begun is nowhere but in this page.
+  // A note that was begun is kept, and still the page is not taken from under it.
   const note = async (words: string) => { if (isPhone(page)) await page.getByRole('button', { name: 'Show details' }).click(); await page.getByRole('textbox', { name: 'Private note' }).fill(words); if (isPhone(page)) { await page.getByRole('textbox', { name: 'Private note' }).blur(); await page.keyboard.press('Escape'); await expect(page.getByRole('dialog')).toHaveCount(0); } };
   await note('She pays la');
   await looks(page, false); await page.waitForTimeout(1000); await looks(page, true);
@@ -147,7 +147,7 @@ const BUSY: Record<string, { go: (page: Page) => Promise<void>; over: (page: Pag
   },
   'a saved reply is being written in the settings': {
     go: async (page) => { await settings(page); await page.getByRole('button', { name: 'New saved reply' }).click(); await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Opening hours'); await page.getByRole('textbox', { name: 'Text' }).click(); await page.keyboard.type('We are open from nine'); },
-    over: async (page) => { await page.getByRole('button', { name: 'Cancel' }).click(); await page.getByRole('button', { name: /^(Close the settings|Back to your mail)$/ }).click(); },
+    over: async (page) => { await page.getByRole('button', { name: 'Cancel' }).click(); await page.getByRole('button', { name: 'Throw it away' }).click(); await page.getByRole('button', { name: /^(Close the settings|Back to your mail)$/ }).click(); },
   },
   'a saved reply was deleted, and only the message brings it back': {
     go: async (page) => { await settings(page); await page.getByRole('button', { name: 'Delete Thank you' }).click(); await expect(page.locator('.toast')).toContainText('is deleted'); await page.getByRole('button', { name: /^(Close the settings|Back to your mail)$/ }).click(); },

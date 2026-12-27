@@ -5,6 +5,7 @@ import { door, forgetDoor } from './door.ts';
 import type { Mail } from './mail.ts';
 import type { Place } from './start.ts';
 import { secret, type More } from './session.ts';
+import { same, type Writing } from './versions.ts';
 
 /** They have signed in anew since, here or in another tab. */
 const BEFORE = { text: 'This permission was asked for before the last sign-out, so it was not kept.', fix: 'You can ask for it again at any time.' };
@@ -98,7 +99,7 @@ export async function unsentAll(m: Mail): Promise<{ drafts: number; presses: num
   const { visit } = m, who = m.session?.who, kept = await m.copy?.unsent(), held = who ? await m.world.tabs?.held().catch(() => []) ?? [] : [];
   if (visit !== m.visit) return { drafts: 0, presses: 0 };
   const risky = new Set<string>([m.name]), others = held.reduce((sum, one) => { const [, tab, n, whose] = /^risk (\S+) (\d+) (.*)$/s.exec(one) ?? []; if (!tab || tab === m.name || whose !== nameOf(who!)) return sum; risky.add(tab); return sum + Number(n); }, 0);
-  // What another tab is still bringing into the store: it left a copy of its words (`leaveWords`), and that goes with the sign-out too.
-  const coming = who ? m.keeper.words<{ id: string }>(nameOf(who)).flatMap(([tab, all]) => (risky.has(tab) ? [] : all.map((one) => one.id))) : [];
+  // What another tab is still bringing into the store: it left a copy of its words (`leaveWords`), and that goes with the sign-out too. What is saved with the very same words is not at risk.
+  const coming = who ? m.keeper.words<Writing>(nameOf(who)).flatMap(([tab, all]) => (risky.has(tab) ? [] : all.filter((one) => { const here = m.drafts.all.get(m.drafts.all.now(one.id)); return !here || here.unsaved || !same(here.body, one.body); }).map((one) => one.id))) : [];
   return { drafts: new Set([...m.drafts.unsaved().filter((id) => m.drafts.isMine(id)), ...[...kept?.drafts ?? [], ...coming].map((id) => m.drafts.all.now(id))]).size + others, presses: new Set([...m.waiting.map((one) => one.n), ...kept?.presses ?? []]).size };
 }

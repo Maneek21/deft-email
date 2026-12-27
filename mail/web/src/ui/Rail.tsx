@@ -3,11 +3,12 @@ import { useEffect, useRef, useState } from 'react';
 import { BookOpen, CalendarDays, CircleCheck, Circle, CircleDotDashed, CircleSlash, Lock, Mail, Plus, type LucideIcon } from 'lucide-react';
 import type { DeftLink } from '../../../shared/types.ts';
 import { GONE, goneTip, isDone, linkTo, localDay, useBeside, useWaiting } from '../deft/links.tsx';
-import { notesOf, noting, waitingNotes } from '../deft/notes.ts';
+import { useBegun } from '../deft/begun.ts';
+import { notesOf, waitingNotes } from '../deft/notes.ts';
 import { show } from '../lib/actions.ts';
 import { into, intoThread } from '../lib/commands.ts';
 import { addNote } from '../lib/deeds.ts';
-import { mail, set, useApp, useMail, whenBack } from '../lib/store.ts';
+import { calledBefore, mail, set, useApp, useMail, whenBack } from '../lib/store.ts';
 import { dayDiff, dueWord, when, whenFull } from '../lib/time.ts';
 import { monthName } from '../lib/dates.ts';
 import { fileKind } from '../lib/files.ts';
@@ -55,20 +56,18 @@ export function Rail() {
     <Section title="Files" links={both('file', panel?.files)} waits={newFiles} icon={(name) => <KindIcon kind={fileKind('', name)} size={14} />} end={(one) => <span className="quiet small-text">{when(one.at)}</span>} />
     <Section title="Calendar" links={both('event')} waits={newEvents} icon={() => <CalendarDays size={14} strokeWidth={1.5} aria-hidden="true" />} end={(one) => one.due !== null && <span className="quiet small-text">{whenFull(one.due)}</span>} />
     {panel && panel.threads.length > 0 && <section aria-label="Other mail"><div className="rail-title"><h3>Other mail</h3></div><ul>{panel.threads.slice(0, 5).map((one) => <li key={one.id}><button type="button" className="rail-row" onClick={() => { set({ overlay: null }); mail.book.show([one]); show(one.id, true); }}><Mail size={14} strokeWidth={1.5} aria-hidden="true" /><span className="grow ellipsis">{one.subject}</span><span className="quiet small-text">{when(one.at)}</span></button></li>)}</ul></section>}
-    <Notes key={id} id={id} shared={shared} /></div>
+    {/* Under its new name it is the same field, with the keyboard in it. */}
+    <Notes key={calledBefore.get(id) ?? id} id={id} shared={shared} /></div>
   </div>;
 }
 
 /** Beside the mail and never in it. In a mailbox of one's own nobody else sees them. */
 function Notes({ id, shared }: { id: string; shared: boolean }) {
   useMail((m) => m.notes.get(id)); useMail((m) => m.came);
-  const notes = notesOf(mail, id), waiting = JSON.parse(useMail((m) => JSON.stringify(waitingNotes(m, id)))) as ReturnType<typeof waitingNotes>, me = useMail((m) => m.me?.person), [text, setText] = useState(() => mail.begun().get(id) ?? ''), back = useMail((m) => m.begun().get(id) ?? '');
-  const write = (next: string) => { setText(next); noting(mail, id, next); };
+  const notes = notesOf(mail, id), waiting = JSON.parse(useMail((m) => JSON.stringify(waitingNotes(m, id)))) as ReturnType<typeof waitingNotes>, me = useMail((m) => m.me?.person), [text, write] = useBegun(id);
   // Asked for before the field was here. Whoever types somewhere else by now stays there.
   const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { if (into.note !== id) return; into.note = null; if (!document.activeElement?.matches('input, textarea, [contenteditable="true"]')) field.current?.focus(); }, [id]);
-  // A note that was not taken comes back into the field.
-  useEffect(() => { if (back.trim()) setText(back); }, [back]);
   const say = () => { const words = text.trim(); if (!words) return; write(''); void addNote(id, words, shared); };
   const line = (key: string, who: string, at: string, words: string, own = false) => { const one = mail.person(who); return <div key={key} className="note"><Avatar who={one ?? { name: '?', email: '' }} size={24} /><div className="grow"><p className="note-head"><strong>{one?.name ?? 'A colleague'}</strong>{own && <Lock size={11} className="quiet" role="img" aria-label="Only you see it" />}<span className="note-at">{at}</span></p><p className="note-text">{words}</p></div></div>; };
   return <section aria-label="Private notes" className="notes">

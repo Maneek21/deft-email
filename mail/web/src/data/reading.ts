@@ -3,10 +3,11 @@
  * It belongs to `Mail` and works on its fields; it is a file of its own because the first picture does not need it.
  */
 import type { Message } from '../../../shared/types.ts';
+import { begunIn, moveNote } from '../deft/notes.ts';
 import { Trouble } from './client.ts';
 import { KEEP_IN_MEMORY, type Mail } from './mail.ts';
 import { missing as textsFor } from './tidy.ts';
-import { makes } from './waiting.ts';
+import { makes, type Waiting } from './waiting.ts';
 
 const TEXTS = 25;
 /** So often the copy is put in order. */
@@ -25,7 +26,7 @@ export async function fetchThread(m: Mail, id: string, n = 0) {
     m.put(thread);
     const { messages: _, ...row } = thread;
     m.book.show([row]);
-    if (thread.id !== id) { m.drafts.moved(id, thread.id); if (m.current === id) m.current = thread.id; m.onJoined(id, thread.id); m.threads.delete(id); }
+    if (thread.id !== id) { m.drafts.moved(id, thread.id); follow(m, id, thread.id); if (m.current === id) m.current = thread.id; m.onJoined(id, thread.id); m.threads.delete(id); }
     void m.copy?.keepThreads([thread], m.world.now(), true);
     m.changed();
     // It has changed while it was read.
@@ -37,8 +38,23 @@ export async function fetchThread(m: Mail, id: string, n = 0) {
   } finally { m.loading.delete(key); }
 }
 
+/** Two threads are one now: what this person has begun beside the first, and what they gave from there, stands beside the other. */
+function follow(m: Mail, from: string, to: string) {
+  moveNote(m, from, to);
+  const moved = (one: Waiting): Waiting => (one.what.is === 'ask' && one.what.thread === from ? { ...one, what: { ...one.what, thread: to } } : one), stands = m.unsure;
+  // What still goes out is written down only by the page that has it in hand.
+  m.waiting = m.waiting.map(moved); m.unsure = stands.map(moved);
+  m.unsure.forEach((one, i) => { if (one !== stands[i]) m.keepWaiting(one); });
+}
+/** A note was begun beside a thread that is in no list here, or something for Deft stands there. It can be one with another by now, and the server knows both names. */
+function lookAfter(m: Mail) {
+  const all = new Set([...begunIn(m), ...m.unsure.flatMap(({ what }) => (what.is === 'ask' && what.thread ? [what.thread] : []))]);
+  for (const id of all) if (!m.book.base.has(id) && m.missing.get(id)?.status !== 404) void fetchThread(m, id);
+}
+
 /** Texts for the inbox, a few at a time while nothing else is going on, so that opening does not wait and works offline. */
 export async function fill(m: Mail) {
+  if (m.line.up && m.phase === 'in') lookAfter(m);
   if (m.filling || !m.copy) return;
   m.filling = true;
   const life = m.life;

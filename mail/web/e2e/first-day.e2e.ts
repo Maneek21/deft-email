@@ -286,6 +286,29 @@ test('an address that is typed ahead ends with Tab or Enter as in the line itsel
   await expect(chips).toHaveText([/dora@post\.example/]);
   quiet.length = 0;
 });
+test('an address typed ahead is taken back with Backspace, may stand there twice, and has a name before it, as in the line itself', async ({ page }) => {
+  test.skip(isPhone(page));
+  let come!: () => void;
+  const away = new Promise<void>((go) => { come = go; });
+  await page.route('**/Thread-*.js', async (route) => { await away; await route.continue(); });
+  await open(page);
+  await expect(page.locator('.row[data-row]').first()).toBeVisible();
+  await page.keyboard.press('c');
+  // Finished and taken back, finished with a space behind it, with a name, and begun a second time.
+  await page.keyboard.type('ada@post.example'); await page.keyboard.press('Tab'); await page.keyboard.press('Backspace');
+  await page.keyboard.type('bo@post.example '); await page.keyboard.press('Tab');
+  await page.keyboard.type('Cy Moss <cy@post.example>'); await page.keyboard.press('Enter');
+  await page.keyboard.type('dora@post.co'); await page.keyboard.press('Tab');
+  await page.keyboard.type('dora@post.co');
+  come();
+  const to = page.getByLabel('To', { exact: true }), chips = page.locator('.to-chip');
+  await expect(to).toBeFocused();
+  await expect(to).toHaveValue('dora@post.co');
+  await expect(chips).toHaveText([/bo@post\.example/, /Cy Moss/, /dora@post\.co/]);
+  await expect(page.locator('.to-chip[data-bad]')).toHaveCount(0);
+  await page.keyboard.type('m,');
+  await expect(chips).toHaveText([/bo@post\.example/, /Cy Moss/, /dora@post\.co/, /dora@post\.com/]);
+});
 test('what is typed before the editor and the store are here is there after a reload, and Tab goes on to other buttons', async ({ page, quiet }) => {
   test.skip(isPhone(page));
   let away = true;
@@ -564,6 +587,17 @@ test('a reply that is opened while another thread is read stands under its own t
   await expect(thread).not.toHaveAttribute('aria-label', first!);
   await settled(page);
   expect(await page.evaluate(() => (window as unknown as { under: (string | null)[] }).under)).toEqual([await thread.getAttribute('aria-label')]);
+});
+test('an answer is held against its own thread, also while a slow machine still draws the one before', async ({ page, browserName }) => {
+  test.skip(isPhone(page) || browserName !== 'chromium');
+  await open(page);
+  await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 6 });
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press('j'); await page.keyboard.press('r');
+    await expect(editor(page)).toBeFocused();
+    await page.keyboard.press('y'); await page.keyboard.press('Control+Enter');
+    await expect(editor(page)).toHaveCount(0);
+  }
 });
 test('answered without a line: the list says that the reply waits to go out, and not that it is a draft', async ({ page }) => {
   await open(page);

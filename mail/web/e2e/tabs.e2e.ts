@@ -53,6 +53,30 @@ test('a draft that another tab began is one draft, there and after a reload, and
   await expect.poll(async () => (await kept(page)).writing).toEqual([]);
 });
 
+test('whom another tab adds stays when the first one types on before its editor is here', async ({ page, behind }) => {
+  test.skip(isPhone(page));
+  let come!: () => void;
+  const away = new Promise<void>((go) => { come = go; });
+  await page.route('**/Thread-*.js', async (route) => { await away; await route.continue().catch(() => {}); });
+  await open(page);
+  const two = await tab(page), names = page.locator('.row-names', { hasText: 'ada@post.example' });
+  const people = async () => ((await behind!.drafts()) as unknown as { to: { email: string }[] }[]).map((one) => one.to.map((x) => x.email)).find((all) => all.includes('ada@post.example'));
+  await goTo(page, 'Drafts');
+  await page.keyboard.press('c');
+  await page.keyboard.type('ada@post.example'); await page.keyboard.press('Tab'); await page.keyboard.type('cy@post.co');
+  await expect.poll(people, { timeout: 5000 }).toEqual(['ada@post.example', 'cy@post.co']);
+  await goTo(two, 'Drafts');
+  await two.locator('.row', { hasText: 'ada@post.example' }).locator('[data-main]').click();
+  await two.getByRole('combobox', { name: 'To' }).click();
+  await two.keyboard.type('bo@post.example,');
+  await expect(names).toContainText('bo@post.example');
+  // One key, more letters, and Enter with nothing before it.
+  await page.keyboard.type('m'); await page.keyboard.press('Enter'); await page.keyboard.press('Enter');
+  await expect(names).toHaveText('To ada@post.example, bo@post.example, cy@post.com');
+  await expect.poll(people, { timeout: 5000 }).toEqual(['ada@post.example', 'bo@post.example', 'cy@post.com']);
+  come();
+  await expect(page.locator('.to-chip')).toHaveText([/ada@post\.example/, /bo@post\.example/, /cy@post\.com/]);
+});
 test('different words in two tabs without a line: two versions, never three, a question until somebody chooses, and the other one stays until then', async ({ page, behind }) => {
   await open(page);
   await write(page, 'Both know this.');

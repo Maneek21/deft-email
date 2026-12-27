@@ -4,8 +4,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, ImagePlus, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { Mailbox, Reply } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
-import { closeOverlay, dismiss, mail, sends, toast, useMail } from '../lib/store.ts';
-import { useUnsaved } from '../setup/unsaved.ts';
+import { dismiss, mail, sends, toast, useMail, type Overlay } from '../lib/store.ts';
+import { closeWindow, fields, useLeave, useSaving } from '../setup/unsaved.ts';
 import { IconButton, usePhone } from '../ui/bits.tsx';
 import { Dialog } from '../ui/Dialog.tsx';
 import { LinkForm, RichText, Tools, type Rich } from '../write/RichText.tsx';
@@ -35,21 +35,21 @@ function ForWhom({ value, boxes, onChange }: { value: string | null; boxes: Mail
 }
 
 /** "Save as reply": it only asks for a name. `box`: the mailbox one writes from. */
-export function SaveReply({ html, lost, box }: { html: string; lost: number; box: string }) {
-  const [name, setName] = useState(''), [who, setWho] = useState<string | null>(null), [busy, setBusy] = useState(false), [wrong, setWrong] = useState(() => tooMuch(html)), boxes = useManaged().filter((one) => one.id === box);
+export function SaveReply({ overlay }: { overlay: Extract<Overlay, { kind: 'save-reply' }> }) {
+  const { html, lost, box } = overlay, [name, setName] = useState(''), [who, setWho] = useState<string | null>(null), form = useRef<HTMLFormElement>(null), { busy, setBusy } = useSaving(form), [wrong, setWrong] = useState(() => tooMuch(html)), boxes = useManaged().filter((one) => one.id === box), leave = useLeave(name !== '' || who !== null, () => closeWindow(overlay));
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!name.trim() || busy || tooMuch(html)) return;
     setBusy(true); setWrong('');
-    try { const made = await make({ name: name.trim(), html, mailbox: who }); closeOverlay(); toast(`Saved as “${made.name}”.`, { undo: back(() => drop(made)) }); } catch (error) { setWrong(why(error)); } finally { setBusy(false); }
+    try { const made = await make({ name: name.trim(), html, mailbox: who }); closeWindow(overlay); toast(`Saved as “${made.name}”.`, { undo: back(() => drop(made)) }); } catch (error) { setWrong(why(error)); } finally { setBusy(false); }
   };
-  return <Dialog title="Save as reply" onClose={closeOverlay} width={440} first="input"><form className="card-form" onSubmit={(event) => void save(event)}>
-    <label>Name<input className="input" value={name} maxLength={100} autoComplete="off" onChange={(event) => { setName(event.target.value); setWrong(tooMuch(html)); }} /></label>
-    <ForWhom value={who} boxes={boxes} onChange={setWho} />
+  return <Dialog title="Save as reply" onClose={leave} width={440} first="input"><form ref={form} className="card-form" onSubmit={(event) => void save(event)}>
+    <div {...fields(busy)}><label>Name<input className="input" value={name} maxLength={100} autoComplete="off" onChange={(event) => { setName(event.target.value); setWrong(tooMuch(html)); }} /></label>
+    <ForWhom value={who} boxes={boxes} onChange={setWho} /></div>
     <p className="quiet small-text reply-glance">{glance({ html } as Reply)}</p>
     {lost > 0 && <p className="quiet small-text">{lost === 1 ? 'A picture stays out: it is' : `${lost} pictures stay out: they are`} not in this mail itself.</p>}
     {wrong && <p className="wrong" role="alert">{wrong}</p>}
-    <div className="card-foot"><button type="button" className="btn ghost" onClick={closeOverlay}>Cancel</button><button type="submit" className="btn primary" disabled={!name.trim() || busy || Boolean(tooMuch(html))} aria-busy={busy}>Save</button></div></form></Dialog>;
+    <div className="card-foot"><button type="button" className="btn ghost" onClick={leave}>Cancel</button><button type="submit" className="btn primary" disabled={!name.trim() || busy || Boolean(tooMuch(html))} aria-busy={busy}>Save</button></div></form></Dialog>;
 }
 
 /** In the settings. Those who can not send from any mailbox have nothing to call them for. */
@@ -95,9 +95,8 @@ function One({ reply, list, onOpen, next }: { reply: Reply; list: Reply[]; onOpe
 function Form({ reply, gone, onDone }: { reply: Reply | null; gone: boolean; onDone: () => void }) {
   const pictures = useRef(new Map<string, string>()), named = (data: string) => { const id = `picture-${pictures.current.size + 1}`; pictures.current.set(id, data); return id; };
   const [start] = useState(() => { const page = pageOf(reply?.html ?? ''); for (const img of page.querySelectorAll('img')) img.setAttribute('src', `mail-file:${named(img.getAttribute('src') ?? '')}`); return page.innerHTML; });
-  const form = useRef<HTMLFormElement>(null), rich = useRef<Rich>(null), cancel = useRef<HTMLButtonElement>(null), pick = useRef<HTMLInputElement>(null), phone = usePhone(), id = useId(), boxes = useManaged(), [name, setName] = useState(reply?.name ?? ''), [who, setWho] = useState<string | null>(null), [marks, setMarks] = useState(''), [link, setLink] = useState<string | null>(null), [busy, setBusy] = useState(false), [wrong, setWrong] = useState(''), [typed, setTyped] = useState(false), [seen, setSeen] = useState(reply?.version);
-  const changed = typed || name !== (reply?.name ?? '');
-  useUnsaved(changed);
+  const form = useRef<HTMLFormElement>(null), rich = useRef<Rich>(null), pick = useRef<HTMLInputElement>(null), phone = usePhone(), id = useId(), boxes = useManaged(), [name, setName] = useState(reply?.name ?? ''), [first] = useState(name), [who, setWho] = useState<string | null>(null), [marks, setMarks] = useState(''), [link, setLink] = useState<string | null>(null), [busy, setBusy] = useState(false), [wrong, setWrong] = useState(''), [typed, setTyped] = useState(false), [seen, setSeen] = useState(reply?.version);
+  const leave = useLeave(typed || name !== first || who !== null, onDone);
   // Escape would close the settings, and with them what a refusal gives back. So it waits for the answer, wherever the cursor is.
   useEffect(() => { if (!busy) return; const hold = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); } }; addEventListener('keydown', hold, true); return () => removeEventListener('keydown', hold, true); }, [busy]);
   const add = async (files: readonly File[]) => {
@@ -130,7 +129,7 @@ function Form({ reply, gone, onDone }: { reply: Reply | null; gone: boolean; onD
     } finally { setBusy(false); /* Where the person was, when it did not work. */ requestAnimationFrame(() => { if ([document.body, form.current].includes(document.activeElement as HTMLElement)) at?.focus(); }); }
   };
   return <form ref={form} tabIndex={-1} className="card-form kept-form" aria-label={reply ? `Change ${reply.name}` : 'New saved reply'} onSubmit={(event) => void save(event)}
-    onKeyDown={(event) => { if (busy) { event.stopPropagation(); return; } if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); /* What was typed is not gone with one key. */ if (changed) cancel.current!.focus(); else onDone(); } }}>
+    onKeyDown={(event) => { if (busy) { event.stopPropagation(); return; } if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); leave(); } }}>
     {/* While it is being saved nothing more is typed: that would be gone with the form. */}
     <label inert={busy}>Name<input className="input" autoFocus value={name} maxLength={100} autoComplete="off" onChange={(event) => { setName(event.target.value); setWrong(''); }} /></label>
     {!reply && <ForWhom value={who} boxes={boxes} onChange={setWho} />}
@@ -141,5 +140,5 @@ function Form({ reply, gone, onDone }: { reply: Reply | null; gone: boolean; onD
     <p className="quiet small-text">{'{first name}'} becomes the first name of the one you write to. When it is not known, it is left out.</p>
     {gone && <p className="wrong" role="alert">Somebody has deleted this reply meanwhile. Save keeps yours as a new one.</p>}
     {wrong && <p className="wrong" role="alert">{wrong}</p>}
-    <div className="card-foot"><button ref={cancel} type="button" className="btn ghost small" aria-disabled={busy} onClick={() => { if (!busy) onDone(); }}>Cancel</button><button type="submit" className="btn secondary small" disabled={!name.trim() || busy} aria-busy={busy}>Save</button></div></form>;
+    <div className="card-foot"><button type="button" className="btn ghost small" aria-disabled={busy} onClick={() => { if (!busy) leave(); }}>Cancel</button><button type="submit" className="btn secondary small" disabled={!name.trim() || busy} aria-busy={busy}>Save</button></div></form>;
 }
