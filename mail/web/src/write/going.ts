@@ -20,6 +20,7 @@ export const goes = new Set<string>();
 export async function sendDraft(id: string, how: { sure?: boolean; goAt?: number; people?: number } = {}): Promise<void> {
   const fresh = !mail.drafts.all.get(id)?.body.thread;
   // An answer without a word that goes on purpose is no draft that was left, and the editor drops those when it goes.
+  (((window as any).__l ??= []).push([Math.round(performance.now()), 'send', id]));
   goes.add(id);
   flushSync(() => set({ writing: null, ...(fresh && isPhone() ? { opened: false } : {}) }));
   // The editor had the keyboard. It goes to the thread in the list, so that the next key goes on from there.
@@ -28,7 +29,9 @@ export async function sendDraft(id: string, how: { sure?: boolean; goAt?: number
   const stop = () => stopSending(id), waits = !fresh ? 0 : !mail.line.up ? toast(`${noLine()}. This goes out ${whenBack()}.`, { undo: stop }) : mail.uploads.of(id).length ? toast('This goes out when its files are uploaded.', { undo: stop }) : 0;
   const sent = mail.send(id, how);
   goes.delete(id);
+  (((window as any).__l ??= []).push([Math.round(performance.now()), 'flushed', get().writing, document.querySelectorAll(".composer").length]));
   const out = await sent;
+  (((window as any).__l ??= []).push([Math.round(performance.now()), 'out', id, out === undefined ? "undefined" : out && out.state, get().writing]));
   if (waits) dismiss(waits);
   // Another tab has seen to it, or it was taken back by the time the answer came.
   if (out === undefined) return;

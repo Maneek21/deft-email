@@ -197,11 +197,13 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   const go = (at?: number, since = performance.now() - MOMENT) => {
     // Later than that they can have been somewhere else all the while. So it is said once in any case.
     const justNow = came.current > since || isNews(mail.drafts.all.get(id)?.draft ?? null);
+    (((window as any).__l ??= []).push([Math.round(performance.now()), 'go', id, justNow, unsaid.current]));
     if (justNow || unsaid.current) { unsaid.current = false; return setStop({ id: 'changed', text: `Not sent. ${by} has changed this draft ${justNow ? 'just now' : 'since you opened it'}. Read it, then press Send again.`, anyway: false }); }
     takeIn(); keep();
     goAt.current = at;
     if (orphan) mail.drafts.write(id, { mode: 'new', thread: null, answers: null, files: files.filter((file) => !one.start?.files?.some((x) => x.id === file.id)) });
     const now = mail.drafts.all.get(id);
+    (((window as any).__l ??= []).push([Math.round(performance.now()), 'now', Boolean(now), mail.drafts.twins(id).length]));
     if (!now) return;
     if (mail.drafts.twins(id).length) return setStop(NO_STOP);
     const uploads = mail.uploads.of(id), writer = one.body.thread ? [...mail.writers.get(one.body.thread) ?? []].find((who) => who !== mail.me?.person.id) : undefined, known = writer && mail.person(writer);
@@ -211,6 +213,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
       bytes: weigh(now.body, uploads), largest: mail.mailbox(now.body.mailbox)?.largest ?? null, counted: mail.counted.get(id) ?? null, remindAt: now.body.remind && 'at' in now.body.remind ? now.body.remind.at : null, goesAt: at ?? Date.now(),
     }), count = mail.counted.get(id) ?? countPeople(now.body);
     const first = all.find((x) => !x.anyway || !accepted.current.has(x.id)) ?? null;
+    (((window as any).__l ??= []).push([Math.round(performance.now()), 'first', first?.id, first?.text]));
     // What the page said under the answer is what goes, also when the text of the answered mail is there again by then.
     if (!first && quote && mode !== 'forward' && thread?.messages.some((x) => x.id === answers && x.missing)) mail.drafts.write(id, { quote: false });
     if (!first) return void sendDraft(id, { sure: now.mayHaveGone !== null, ...(at ? { goAt: at } : {}), ...(count > MANY_PEOPLE ? { people: count } : {}) });
@@ -237,6 +240,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   useLayoutEffect(() => { editor.close = () => leave.current(); editor.commands = () => offers.current(); editor.put = (text) => rich.current.put(text); return () => { editor.close = editor.commands = editor.put = null; }; }, []);
   const keys = (event: React.KeyboardEvent) => {
     const mod = event.metaKey || event.ctrlKey, on = (what: () => void) => { event.preventDefault(); event.stopPropagation(); what(); };
+    if (event.key === 'Enter' || event.key === 'Control') (((window as any).__l ??= []).push([Math.round(performance.now()), 'key', event.key, event.ctrlKey, event.repeat, event.nativeEvent.isComposing, id]));
     if (event.nativeEvent.isComposing) return;
     const line = mod && event.shiftKey && ({ c: 'cc', b: 'bcc' } as const)[event.key.toLowerCase()];
     if (line) on(() => copyTo(line));

@@ -54,6 +54,7 @@ let fromList = false;
 export const beginAlone = () => { if (!get().writing) fromList = !get().opened; };
 /** Opens a draft, by its id in `mail.drafts`. */
 export function openDraft(id: string): void {
+  (((window as any).__l ??= []).push([Math.round(performance.now()), 'openDraft', id, new Error().stack!.split("\n").slice(1, 7).join(" | ")]));
   const thread = mail.drafts.all.get(id)?.body.thread ?? null;
   if (thread && (get().current !== thread || !get().opened)) show(thread, true);
   if (!thread) beginAlone();

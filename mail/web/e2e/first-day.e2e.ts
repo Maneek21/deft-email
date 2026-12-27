@@ -305,7 +305,7 @@ test('answered by keys alone: after each Send the keyboard is on the thread in t
     await expect(editor(page)).toBeFocused();
     await page.keyboard.type('Yes, please.');
     await page.keyboard.press('Control+Enter');
-    await expect(editor(page)).toHaveCount(0);
+    try { await expect(editor(page)).toHaveCount(0); } catch (error) { console.log('LOG ' + JSON.stringify(await page.evaluate(() => [performance.now(), (window as any).__l.slice(-24)]))); throw error; }
     expect(await page.evaluate(() => document.activeElement?.closest<HTMLElement>('.row')?.dataset.row)).toBe(id);
     await expect(current).toBeInViewport();
   }
