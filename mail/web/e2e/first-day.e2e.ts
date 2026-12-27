@@ -1,5 +1,6 @@
 /** What somebody expects who comes from another mail program and opens this one for the first time. */
 import { expect, type Page } from '@playwright/test';
+import { editor } from './hand.ts';
 import { isPhone, open, openRow, test } from './page.ts';
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
@@ -59,4 +60,25 @@ test('a sender that is no person is called by the whole name', async ({ page }) 
   await expect(button(page, 'Always from The Gutter')).toBeVisible();
   await page.getByRole('button', { name: 'Reply', exact: true }).click();
   await expect(page.locator('.rich')).toHaveAttribute('data-placeholder', 'Write to The Gutter');
+});
+test('a new message: from the people Tab goes to the subject and then to the text, and Cc and Bcc have their keys', async ({ page }) => {
+  test.skip(isPhone(page));
+  await open(page);
+  await page.keyboard.press('c');
+  await expect(page.getByLabel('To', { exact: true })).toBeFocused();
+  await page.keyboard.type('ada@post.example');
+  await page.keyboard.press('Tab'); await page.keyboard.press('Tab');
+  await page.keyboard.type('Paper for the spring');
+  await expect(page.getByLabel('Subject')).toHaveValue('Paper for the spring');
+  await page.keyboard.press('Tab');
+  await expect(editor(page)).toBeFocused();
+  await expect(page.getByLabel('Cc', { exact: true })).toHaveCount(0);
+  for (const [key, line] of [['Control+Shift+C', 'Cc'], ['Control+Shift+B', 'Bcc']] as const) { await page.keyboard.press(key); await expect(page.getByLabel(line, { exact: true })).toBeFocused(); }
+  // In a reply too, where one line says to whom it goes.
+  await page.keyboard.press('Escape');
+  await openRow(page, 'proof');
+  await page.keyboard.press('r');
+  await expect(editor(page)).toBeFocused();
+  await page.keyboard.press('Control+Shift+C');
+  await expect(page.getByLabel('Cc', { exact: true })).toBeFocused();
 });

@@ -221,6 +221,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
     setFull(true); if (line === 'cc') setCopies(true); if (line === 'bcc') setBlind(true);
     setBad({ line, text: first.text }); focusOn(line);
   };
+  const copyTo = (line: 'cc' | 'bcc') => { setFull(true); if (line === 'cc') setCopies(true); else setBlind(true); focusOn(line); };
   const anyway = () => { if (stop && stop.id !== 'two') accepted.current.add(stop.id); go(goAt.current); };
   const pickTime = () => { const since = performance.now() - MOMENT; set({ overlay: { kind: 'later', title: 'Send later', verb: 'Send', anchor: later.current!.getBoundingClientRect(), run: (at) => go(at, since) } }); };
   // The keyboard goes back in the same step: what is opened right after this keeps it.
@@ -237,7 +238,9 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   const keys = (event: React.KeyboardEvent) => {
     const mod = event.metaKey || event.ctrlKey, on = (what: () => void) => { event.preventDefault(); event.stopPropagation(); what(); };
     if (event.nativeEvent.isComposing) return;
-    if (mod && event.key === 'Enter') on(event.repeat ? () => {} : event.shiftKey ? pickTime : () => go());
+    const line = mod && event.shiftKey && ({ c: 'cc', b: 'bcc' } as const)[event.key.toLowerCase()];
+    if (line) on(() => copyTo(line));
+    else if (mod && event.key === 'Enter') on(event.repeat ? () => {} : event.shiftKey ? pickTime : () => go());
     else if (mod && event.key.toLowerCase() === 'k' && (event.target as HTMLElement).closest('[data-editor]')) on(rich.current.marked() ? startLink : openCommands);
     else if (event.key === 'Escape' && !event.defaultPrevented) on(stop && (event.target as HTMLElement).closest('.stop') ? () => { setStop(null); rich.current.focus(); } : close);
   };
@@ -273,7 +276,8 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
         {phone && !full && who}
         {full && <>
           {(senders.length > 1 || outside !== null) && <div className="to-row from-row"><label htmlFor={`${id}-from`}>From</label><div className="from-field">{senders.length < 2 ? <output id={`${id}-from`} className="from-only">{from}</output> : <select id={`${id}-from`} className="from" value={sender} onChange={(event) => { const [mailbox = '', email = ''] = event.target.value.split(' '); write({ mailbox, from: email }); }}>{!senders.some((x) => `${x.mailbox} ${x.email}` === sender) && <option value={sender}>{from}</option>}{senders.map((x) => <option key={`${x.mailbox} ${x.email}`} value={`${x.mailbox} ${x.email}`}>{x.email}{senders.some((y) => y !== x && y.email === x.email) ? ` (${mail.mailbox(x.mailbox)?.name})` : ''}</option>)}</select>}{outside !== null && <p className="from-name">{outside ? <>Others see <strong>{outside}</strong></> : 'Others see the address only'}</p>}</div></div>}
-          <div className="to-line">{people('to', 'To', to)}{!showCc && <button type="button" className="btn ghost small" onClick={() => { setCopies(true); focusOn('cc'); }}>Cc</button>}{!showBcc && <button type="button" className="btn ghost small" onClick={() => { setBlind(true); focusOn('bcc'); }}>Bcc</button>}</div>
+          {/* First in the order of the keyboard, so that Tab goes from the people to the subject. */}
+          <div className="to-line">{!showCc && <button type="button" className="btn ghost small" data-tip="Add Cc" data-keys={`${MOD} Shift C`} onClick={() => copyTo('cc')}>Cc</button>}{!showBcc && <button type="button" className="btn ghost small" data-tip="Add Bcc" data-keys={`${MOD} Shift B`} onClick={() => copyTo('bcc')}>Bcc</button>}{people('to', 'To', to)}</div>
           {showCc && people('cc', 'Cc', cc)}{showBcc && people('bcc', 'Bcc', bcc)}
         </>}
         {(fresh || mode === 'forward' || other || titled) && <div className="to-row"><label htmlFor={`${id}-subject`}>Subject</label><input id={`${id}-subject`} className="subject" autoComplete="off" value={subject} maxLength={2000} onChange={(event) => write({ subject: event.target.value })} /></div>}
