@@ -20,7 +20,7 @@ import '../replies/replies.css';
 import { IconButton, MenuButton, usePhone, type MenuItem } from '../ui/bits.tsx';
 import { DeftyMark } from '../ui/Dialog.tsx';
 import { NotNow } from '../agents/asks.tsx';
-import { isAddress, withAddress } from './address.ts';
+import { isAddress, newOnes, readList, withAddress } from './address.ts';
 import { Attached } from './Attached.tsx';
 import { countPeople, MANY_PEOPLE, stops, tooBig, type Stop } from './check.ts';
 import { goes, sendDraft } from './going.ts';
@@ -74,7 +74,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   /** An answer that was begun before the text of its mail was here lacks what it answers, and whom it goes to. */
   const lacks = mode !== 'new' && !answers && !one.draft?.writtenBy && !one.author && one.body.thread, comes = Boolean(lacks && thread?.id === lacks && thread.messages.length);
   /** What was typed before this editor was here stands in it already, and the next letter goes on with it: in the text, or in the line To. */
-  const [early] = useState(() => (begins.ahead?.key === one.key ? begins.ahead : null)), ahead = early !== null && !early.to, /** An address that is not finished goes on in the field, and is no chip before it is. */ [half] = useState(() => (early?.to && early.text.split(/[,;] */).at(-1)) || ''), /** The keyboard goes to the text, and not to the line To. */ inText = Boolean((to.length && !early?.to) || lacks || ahead), [late, setLate] = useState(false);
+  const [early] = useState(() => (begins.ahead?.key === one.key ? begins.ahead : null)), ahead = early !== null && !early.to, /** An address that is not finished goes on in the field, and is no chip before it is. */ [half] = useState(() => (early?.to ? early.text : '')), /** The keyboard goes to the text, and not to the line To. */ inText = Boolean((to.length && !early?.to) || lacks || ahead), [late, setLate] = useState(false);
   /** The server has no such thread any more, and takes no answer to a mail that is not there. The words can still go. */
   const orphan = useMail((m) => { const its = one.body.thread; return Boolean(its && !m.book.row(its) && m.missing.get(its)?.status === 404); });
   const section = useRef<HTMLElement>(null), rich = useRef<Rich>(null!), pick = useRef<HTMLInputElement>(null), pickPicture = useRef<HTMLInputElement>(null), later = useRef<HTMLButtonElement>(null), bell = useRef<HTMLSpanElement>(null);
@@ -120,7 +120,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   }, [keep]);
   // An answer was asked for, and no new message (that one says where its letters go, `to`). What it would have been needs the mail, and there is another one already.
   useEffect(() => { if (early && early.to === undefined && mode === 'new') toast('The mail is not here yet, so this is a message of its own.'); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useLayoutEffect(() => { if (half) mail.drafts.write(id, { to: to.filter((one) => one.email !== half) }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { if (!early?.to || !to.length) return; const at = half ? to.findLastIndex((x) => x.email === half.trim()) : -1; mail.drafts.write(id, { to: newOnes(to.filter((_, i) => i !== at).flatMap((x) => (x.name || isAddress(x.email) ? [x] : readList(x.email))), []) }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // Mostly it comes at once, and then nothing has to be said.
   useEffect(() => { const clock = setTimeout(() => setLate(true), 700); return () => clearTimeout(clock); }, []);
   // With the text comes the rest. Whoever was added by hand stays.

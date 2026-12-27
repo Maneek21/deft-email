@@ -86,6 +86,19 @@ test('a long press counts from the moment the finger came down, also when the pa
   await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await expect(page.locator('.chosen-bar')).toBeVisible();
 });
+test('a long press chooses also when the page was too busy to look at the clock', async ({ page }) => {
+  test.skip(!isPhone(page));
+  await open(page);
+  const box = (await row(page, 'po').boundingBox())!, client = await page.context().newCDPSession(page);
+  await expect.poll(() => page.evaluate(() => performance.getEntriesByType('resource').some((one) => one.name.includes('/motion-')))).toBe(true);
+  await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + 120, y: box.y + box.height / 2 }] });
+  const busy = page.evaluate(() => { const end = performance.now() + 900; while (performance.now() < end); });
+  await page.waitForTimeout(650);
+  await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await busy;
+  await expect(page.locator('.chosen-bar')).toBeVisible();
+  await expect(page.locator('.thread')).toHaveCount(0);
+});
 test('snooze until tomorrow', async ({ page }) => {
   await open(page);
   if (isPhone(page)) await swipe(page, 'lead', -220); else { await openRow(page, 'lead'); await page.keyboard.press('b'); }
