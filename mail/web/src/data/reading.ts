@@ -87,16 +87,19 @@ export async function fill(m: Mail) {
  * A browser that can not say which pages are open leaves it to the next one that starts.
  */
 export async function left(m: Mail) {
-  const { life } = m, press = () => [...m.waiting, ...m.unsure].map((one) => pressOf(one.what)), knew = press(), open = await m.open_();
+  const { life } = m, here = () => [...m.waiting, ...m.unsure], had = here(), open = await m.open_();
   if (!open || m.phase !== 'in') return;
   const all = await m.copy?.in(['waiting'], 'readonly', (store) => answer(store('waiting').getAll()) as Promise<Waiting[]>);
   if (!all || life !== m.life) return;
-  const theirs = (one: Waiting) => one.by !== undefined && one.by !== m.name && !open.has(one.by) && ![...knew, ...press()].includes(pressOf(one.what));
+  // What is here already is left alone. Only a line that stands here can have been tried again in that page, and has another number there. With the same number it is that very line, before the store had heard what became of it.
+  const theirs = (one: Waiting) => one.by !== undefined && one.by !== m.name && !open.has(one.by) && [...had, ...here()].every((x) => pressOf(x.what) !== pressOf(one.what) || (x.open && !one.open && x.n !== one.n));
   if (!all.some(theirs)) return;
   // The words and the files of a mail that goes with it.
   await m.catchUp();
   if (life !== m.life) return;
-  const mine = all.filter(theirs), sorted = (some: Waiting[]) => some.sort((a, b) => a.n - b.n);
+  const mine = all.filter(theirs);
+  for (const old of m.unsure) if (mine.some((one) => pressOf(one.what) === pressOf(old.what))) m.settled(old);
+  const sorted = (some: Waiting[]) => some.sort((a, b) => a.n - b.n);
   m.waiting = sorted([...m.waiting, ...mine.filter((one) => !one.open)]); m.unsure = sorted([...m.unsure, ...mine.filter((one) => one.open)]);
   // What is there already was told while nobody held these lines.
   if (mine.some((one) => one.open)) found(m, [...[...m.links.values()].flat(), ...m.came.flatMap(({ link }) => link ?? [])]);

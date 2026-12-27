@@ -287,7 +287,7 @@ test('the same card is saved in another window with other words: the refused one
   const [first] = await asked(page, /task$/);
   // The other window.
   await page.evaluate(async (body) => { await window.standIn.fetch('/api/threads/proof/task', { method: 'POST', headers: { authorization: 'Bearer stand-in', 'x-email-server': '1' }, body }); }, JSON.stringify({ ...first!.body as object, title: 'Ask for a grey' }));
-  await expect(line(page)).toContainText('One from another window is there already. What you typed here can be missing in it.');
+  await expect(line(page)).toContainText('An earlier one is there already, without what you typed here.');
   await expect(page.locator('a.chip')).toHaveCount(1);
   await again(page).click();
   await expect(title).toHaveValue('Ask for a cooler grey');
