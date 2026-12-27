@@ -59,8 +59,8 @@ export class Uploads {
   constructor(host: UploadHost) { this.host = host; }
 
   of(draft: string): Upload[] { const id = this.host.now(draft); return [...this.all.values()].filter((one) => one.draft === id && !this.resting.has(id)); }
-  /** On their way into the store. Whoever leaves in this moment would lose them. */
-  readonly storing = new Set<string>();
+  /** Files, and what was typed for Deft, on their way into the store. Whoever leaves in this moment would lose them. */
+  readonly storing = new Set<unknown>();
   /** What is kept nowhere but in this page. One that is too big never leaves it. */
   atRisk(): string[] { return [...this.loose].filter((id) => (this.all.get(id)?.size ?? Infinity) <= FILE_MOST); }
   /** Those that are in the store now, before it is looked at. */

@@ -6,6 +6,7 @@ import type { Mail } from './mail.ts';
 import { LOCKED, NOTES, SESSION, type Session } from './session.ts';
 import { Browser, file, inside, settle, texts, until, write, type Tab } from './stand-in/browser.ts';
 import { addFiles } from './upload.ts';
+import { tryAgainFor } from '../deft/drafts.ts';
 import { heard, noting } from '../deft/notes.ts';
 
 const DAY = 86_400_000, WORDS = 'deft-email:words';
@@ -325,6 +326,23 @@ test('the thing of another window is there before this one hears that nobody kno
   expect(stands(one, key)).toEqual([['Ask the mill about the grey', true, EARLIER, true]]);
   await until(async () => (await it.waits(one)).length === 1);
 });
+test('the permission goes before it is known whether the thing that is there has these words: nobody says that it was not saved', async () => {
+  const one = await it.open(), key = crypto.randomUUID(), real = it.server.fetch, answers = [['not-known', 409], ['needs-events', 403]] as const;
+  await one.mail.open('proof');
+  let asked = 0;
+  it.server.fetch = async (url, init) => {
+    if (!/\/task$/.test(String(url)) || asked >= 2) return real(url, init);
+    const [code, status] = answers[asked++]!;
+    // It is made, and the news of it is quicker than the answer.
+    if (asked === 1) { await real(url, init); await until(() => one.mail.came.some((x) => x.link?.key === key)); }
+    return Response.json({ error: { code, text: 'No.', fix: null } }, { status });
+  };
+  expect(await give(one, 'Ask the mill', key)).toEqual({ is: 'open' });
+  expect([asked, one.mail.unsure.map((x) => x.open!.no ?? false), inDeft()]).toEqual([2, [false], ['Ask the mill']]);
+  // With the permission the same once more finds it, and nothing is made twice.
+  expect(await tryAgainFor(one.mail, one.mail.unsure[0]!)).toMatchObject({ is: 'made' });
+  expect([one.mail.unsure, inDeft()]).toEqual([[], ['Ask the mill']]);
+});
 test('what was pressed in a window that is closed before it left goes out from one that stays open, and what it could not save stands there', async () => {
   const one = await it.open(), stuck = await it.open({ fetch: (url, init) => (/\/(notes|send|act)$/.test(String(url)) && init?.method === 'POST' ? new Promise(() => {}) : it.server.fetch(url, init)) }), key = crypto.randomUUID();
   await one.mail.open('proof'); await stuck.mail.open('proof');
@@ -344,6 +362,44 @@ test('what was pressed in a window that is closed before it left goes out from o
   expect([stands(one, key)[0]![0], (it.asked(/POST .*\/notes$/)[0]!.body as { text: string }).text, one.said]).toEqual(['Ask the mill', 'He pays late.', []]);
   await settle();
   expect([it.asked(/POST .*\/notes$/).length, it.asked(/\/send$/).length, (await it.waits(one)).length]).toEqual([1, 1, 1]);
+});
+test('and so does what a window has left that was opened long after the last look, or that came and went between two looks', async () => {
+  const one = await it.open();
+  await one.mail.open('proof');
+  // It has looked, and nobody else was there.
+  await settle(); await settle();
+  const note = (tab: typeof one, text: string) => void tab.mail.later({ name: 'addNote', at: { id: 'proof' }, in: { key: crypto.randomUUID(), text, mentions: [], shared: false } }, 'proof');
+  const stuck = () => it.open({ fetch: (url, init) => (/\/notes$/.test(String(url)) && init?.method === 'POST' ? new Promise(() => {}) : it.server.fetch(url, init)) }), said = () => it.asked(/POST .*\/notes$/).map((x) => (x.body as { text: string }).text);
+  const two = await stuck();
+  await two.mail.open('proof');
+  note(two, 'He pays late.');
+  await until(async () => (await it.waits(one)).length === 1);
+  await settle();
+  it.kill(two);
+  await until(() => said().length === 1);
+  const three = await stuck();
+  await three.mail.open('proof');
+  note(three, 'She pays early.');
+  await until(async () => (await it.waits(one)).length === 1);
+  it.kill(three);
+  await until(() => said().length === 2 && !one.mail.waiting.length);
+  expect(said()).toEqual(['He pays late.', 'She pays early.']);
+});
+test('what is typed for Deft is in this window alone until it lies in the store, and a line that is tried again never leaves the store without it', async () => {
+  const one = await it.open(), key = crypto.randomUUID(), copy = inside(one.mail).copy!, { storing } = one.mail.uploads;
+  await one.mail.open('proof');
+  loseNext();
+  const first = give(one, 'Ask the mill', key);
+  expect(storing.size).toBe(1);
+  expect(await first).toEqual({ is: 'open' });
+  await until(() => storing.size === 0);
+  const keep = vi.spyOn(copy, 'keepWaiting'), drop = vi.spyOn(copy, 'dropWaiting'), line = one.mail.unsure[0]!, again = tryAgainFor(one.mail, line);
+  await until(() => keep.mock.calls.length === 1 && drop.mock.calls.length >= 1);
+  expect([keep.mock.invocationCallOrder[0]! < drop.mock.invocationCallOrder[0]!, drop.mock.calls[0]]).toEqual([true, [line.n]]);
+  expect(await again).toMatchObject({ is: 'made' });
+  await until(async () => (await it.waits(one)).length === 0);
+  expect([storing.size, one.mail.unsure, inDeft()]).toEqual([0, [], ['Ask the mill']]);
+  keep.mockRestore(); drop.mockRestore();
 });
 test('a file on its way into the store is in this window alone, so somebody who leaves then is asked', async () => {
   const one = await it.open(), draft = write(one), { copy } = inside(one.mail), keep = copy!.keepFile.bind(copy);

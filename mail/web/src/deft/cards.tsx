@@ -35,9 +35,10 @@ const give = (ask: Making, id: string, title: string, done: string, open: string
   const card = { kind, kept } as Card;
   close();
   // This press takes the place of the line that it was opened from, whatever has become of that one meanwhile. When it is made anew and is refused, one line speaks of both (`refused` in data/out.ts).
-  const line = mail.unsureFor(id).find((one) => one.n === from);
+  const line = mail.unsureFor(id).find((one) => one.n === from), work = mail.make(ask, id, card);
+  // The new row first: whatever happens between the two, one of them lies in the store.
   if (line) mail.settled(line);
-  void became(mail.make(ask, id, card), id, title, done, open, () => reopen(card, id));
+  void became(work, id, title, done, open, () => reopen(card, id));
 };
 
 /** Deft lists a hundred projects at once. The others are found by typing. */

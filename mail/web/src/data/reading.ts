@@ -82,18 +82,15 @@ export async function fill(m: Mail) {
   } catch { /* the next event starts it again */ } finally { m.filling = false; }
 }
 
-/** The pages that were open when somebody looked last. */
-const wereOpen = new WeakMap<Mail, ReadonlySet<string>>();
 /**
- * What was pressed in a page that was closed before it had left. A page that starts finds it in the store, and so does one that stays open, as soon as another one has gone: otherwise nobody would see it, and it would not go out.
+ * What was pressed in a page that was closed before it had left. A page that starts finds it in the store, and so does one that stays open: otherwise nobody would see it, and it would not go out. It looks each time, for a page can have come and gone since the last look.
  * A browser that can not say which pages are open leaves it to the next one that starts.
  */
 export async function left(m: Mail) {
-  const { life } = m, press = () => [...m.waiting, ...m.unsure].map((one) => pressOf(one.what)), knew = press(), open = await m.open_(), were = wereOpen.get(m);
-  if (!open || m.phase !== 'in' || (were && [...were].every((one) => open.has(one)))) return;
+  const { life } = m, press = () => [...m.waiting, ...m.unsure].map((one) => pressOf(one.what)), knew = press(), open = await m.open_();
+  if (!open || m.phase !== 'in') return;
   const all = await m.copy?.in(['waiting'], 'readonly', (store) => answer(store('waiting').getAll()) as Promise<Waiting[]>);
   if (!all || life !== m.life) return;
-  wereOpen.set(m, open);
   const theirs = (one: Waiting) => one.by !== undefined && one.by !== m.name && !open.has(one.by) && ![...knew, ...press()].includes(pressOf(one.what));
   if (!all.some(theirs)) return;
   // The words and the files of a mail that goes with it.

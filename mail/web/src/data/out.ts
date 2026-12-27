@@ -92,7 +92,12 @@ export async function runLane(m: Mail, lane: Lane): Promise<void> {
         const known = error.code === 'not-known' || error.code === 'cannot-find', needs = needsOf(m, now, error);
         if (makes(now) && (known || (tried && error.code !== 'deft-said-no'))) {
           // The thing is there by now, but it can have the words of the same card in another window. The same press once more, and the server says so.
-          if (now.what.is === 'ask' && now.what.card && isThere(m, now, makes(now)!.in.key) && !onceMore(m).has(now.n)) { onceMore(m).add(now.n); continue; }
+          if (now.what.is === 'ask' && now.what.card && isThere(m, now, makes(now)!.in.key) && !onceMore(m).has(now.n)) {
+            onceMore(m).add(now.n);
+            // It may have been made. So from here on only Deft itself can say that it was not.
+            m.waiting = m.waiting.map((x) => (x.n === one.n ? { ...x, tried: true } : x)); void m.copy?.release(one.n, m.name, true);
+            continue;
+          }
           const anew = error.code === 'cannot-find' || (!known && !error.passing && !needs);
           const hears = m.answers_.has(now.n), { in: asked } = makes(now)!, there = lose(m, now, known ? { text: error.text, fix: error.fix, ...(anew ? { anew } : {}) } : anew ? { text: 'Email can not ask Deft for this once more.', fix: 'Look there. If it is missing, make it anew.', anew } : { text: 'Email gave no clear answer, so nobody knows whether this was saved in Deft.', fix: 'Look in Deft, or try the same once more.' });
           if (needs && !there) m.onSay({ text: error.text, fix: error.fix, needs });
@@ -232,8 +237,10 @@ const FROM_ANOTHER = 'One from another window is there already. What you typed h
 /** The same wish once more. The server looks for it first. Deft has no key for a file, so there the person says that they have looked. */
 export function sameAgain(m: Mail, one: Waiting): Promise<Became> {
   const ask = makes(one)!, { thread, card } = one.what as Extract<Pressed, { is: 'ask' }>;
+  // The new row first: whatever happens between the two, one of them lies in the store.
+  const work = ask.name === 'keepFile' ? m.make({ ...ask, in: { ...ask.in, key: crypto.randomUUID(), sure: true } }, thread ?? '') : m.make(ask, thread ?? '', card, true);
   m.settled(one);
-  return ask.name === 'keepFile' ? m.make({ ...ask, in: { ...ask.in, key: crypto.randomUUID(), sure: true } }, thread ?? '') : m.make(ask, thread ?? '', card, true);
+  return work;
 }
 /**
  * Deft has the thing of this card now. When it had refused this one, the thing came from another window. When nobody knew what became of this one, only the server can say whether it was made with these words: it is asked once more, and makes nothing twice.

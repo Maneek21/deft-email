@@ -845,8 +845,10 @@ export class Mail {
   }
   keepWaiting(one: Waiting) {
     if (!this.copy) { this.unkept.add(one.n); return; }
-    const { life } = this, here = () => [...this.waiting, ...this.unsure].find((x) => pressOf(x.what) === pressOf(one.what));
+    const { life } = this, { storing } = this.uploads, here = () => [...this.waiting, ...this.unsure].find((x) => pressOf(x.what) === pressOf(one.what));
+    if (one.what.is === 'ask') storing.add(one);
     this.keeping.set(one.n, this.copy.keepWaiting(one).then((n) => {
+      storing.delete(one);
       if (life !== this.life) return n !== null;
       if (n === null) {
         // It waits in this page alone, and is tried again until the browser takes it.
