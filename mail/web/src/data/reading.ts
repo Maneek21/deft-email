@@ -88,7 +88,7 @@ export async function fill(m: Mail) {
 export function found(m: Mail, links: DeftLink[]) {
   for (const one of m.unsure) {
     const [key, instead] = keysOf(one).map((key) => links.some((link) => link.key === key));
-    if (key && one.open?.no && !one.tried && one.what.is === 'ask' && one.what.card) void load(() => import('./out.ts')).then((out) => out.elsewhere(m, one)).catch(() => { /* It stands there as it is. */ });
+    if (key && one.open?.no && one.what.is === 'ask' && one.what.card) void load(() => import('./out.ts')).then((out) => out.elsewhere(m, one)).catch(() => { /* It stands there as it is. */ });
     else if (key) m.settled(one);
     else if (instead && one.open?.again) { const now: Waiting = { ...one, open: { text: one.open.again, fix: null, no: true } }; m.unsure = m.unsure.map((x) => (x === one ? now : x)); m.keepWaiting(now); m.changed(); }
   }

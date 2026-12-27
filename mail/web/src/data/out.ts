@@ -264,12 +264,14 @@ function needsOf(m: Mail, one: Waiting, { code }: Trouble) {
 const isThere = (m: Mail, { what }: Waiting, key: string) => [...m.came.map((x) => x.link), ...m.beside_(what.is === 'ask' ? what.thread ?? '' : '')].find((link) => link?.key === key);
 /** Nobody can say whether it was made, or Deft has refused it (`no`). It is kept with these words, and goes out no more by itself. True: it is there, and nothing is open. */
 export function lose(m: Mail, one: Waiting, how: NonNullable<Waiting['open']>): boolean {
-  const { taken: _, ...rest } = one, open: Waiting = { ...rest, open: how }, { key } = makes(one)!.in;
+  // A certain no is about the key, so an earlier try with it has made nothing either.
+  const { taken: _, tried, ...rest } = one, open: Waiting = { ...rest, ...(tried && !how.no ? { tried } : {}), open: how }, { key } = makes(one)!.in;
   m.waiting = m.waiting.filter((x) => x.n !== one.n);
   const there = isThere(m, one, key);
-  // A certain no to a press that was never tried before has made nothing. Then what is there came from another window (`elsewhere`).
-  if (there && how.no && !one.tried && one.what.is === 'ask' && one.what.card) { apart(m, one, FROM_ANOTHER); return false; }
-  if (there) { void m.copy?.dropWaiting(one.n); m.tell_(one.n, there); return true; }
+  if (there) void m.copy?.dropWaiting(one.n);
+  // Then what is there came from another window (`elsewhere`).
+  if (there && how.no && one.what.is === 'ask' && one.what.card) { apart(m, one, FROM_ANOTHER); return false; }
+  if (there) { m.tell_(one.n, there); return true; }
   // Two pages can come to this for the same press. Two that were refused with other words are two.
   m.unsure = [...m.unsure.filter((x) => makes(x)!.in.key !== key || (x.open?.no && pressOf(x.what) !== pressOf(one.what))), open];
   m.keepWaiting(open);

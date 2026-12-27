@@ -1,6 +1,6 @@
 /**
  * What stands in a card, so that it can be opened again. `key` stays the same: what was saved after all is then not saved twice.
- * `from`: the number of the line above the mail that it was opened from. Only this one is seen to when it is saved, for two windows can each have been refused with other words.
+ * `from`: the number of the line above the mail that it was opened from. Only this one is seen to when it is saved, for two windows can each have been refused with other words. Where it is not known, it is the last one.
  * `was`: the key it had until the same card was saved in another window. An old message at the foot still knows it by that one.
  * `instead`: the key of a press of which nobody knows what became, and `first`: what that was called. The person has looked, and makes the thing anew. When this is saved, that one is seen to.
  */

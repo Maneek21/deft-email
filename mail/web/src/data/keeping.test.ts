@@ -241,7 +241,7 @@ test('Deft refuses a card in one window and takes the same card with other words
   expect(await give(two, 'Ask the mill', key)).toMatchObject({ is: 'made', link: { title: 'Ask the mill' } });
   await until(() => stands(one, key)[0]?.[3]);
   expect(stands(one, key)).toEqual([['Ask the mill about the grey', true, 'One from another window is there already. What you typed here can be missing in it.', true]]);
-  await until(async () => { const all = await it.waits(one); return all.length === 1 && !JSON.stringify(all).includes(key); });
+  await until(async () => { const [row, ...more] = await it.waits(one); return more.length === 0 && row?.what.is === 'ask' && (row.what.ask.in as { key: string }).key === keyOf(one); });
   // A window that has read it since sees to it: then it is over in the first one too.
   const three = await it.open(), now = keyOf(one);
   await until(() => three.mail.unsure.length === 1);
@@ -263,6 +263,25 @@ test('the thing of another window can be there before Deft has said no here: wha
   expect([await first, await other]).toMatchObject([{ is: 'not' }, { is: 'made' }]);
   expect(stands(one, key)).toEqual([['Ask the mill about the grey', true, 'One from another window is there already. What you typed here can be missing in it.', true]]);
   expect(one.mail.waiting).toEqual([]);
+  // One row, and it is gone when they leave it.
+  await until(async () => (await it.waits(one)).length === 1);
+  await settle();
+  expect((await it.waits(one)).map((x) => x.open?.no)).toEqual([true]);
+  one.mail.settled(one.mail.unsure[0]!);
+  await until(async () => (await it.waits(one)).length === 0);
+});
+test('a refusal after an answer that was lost is a refusal too: what was typed stays when another window saves the same card', async () => {
+  const one = await it.open(), two = await it.open(), key = crypto.randomUUID();
+  await one.mail.open('proof'); await two.mail.open('proof');
+  // The first try did not get through, and the second one hears no.
+  const real = it.server.fetch, answers = [['broken', 502], ['deft-said-no', 409]] as const;
+  let n = 0;
+  it.server.fetch = async (url, init) => { const answer = /\/task$/.test(String(url)) ? answers[n++] : undefined; return answer ? Response.json({ error: { code: answer[0], text: 'No.', fix: null } }, { status: answer[1] }) : real(url, init); };
+  expect(await give(one, 'Ask the mill about the grey', key)).toEqual({ is: 'not' });
+  expect(await give(two, 'Ask the mill', key)).toMatchObject({ is: 'made' });
+  await until(() => stands(one, key)[0]?.[3]);
+  expect(stands(one, key)[0]![0]).toBe('Ask the mill about the grey');
+  await until(async () => { const all = await it.waits(one); return all.length === 1 && all[0]!.open?.text.startsWith('One from another window'); });
 });
 test('two windows hold the line of the same refused card when the thing of a third one comes: its words stay once', async () => {
   const one = await it.open(), two = await it.open(), key = crypto.randomUUID(), text = 'Ask the mill about the grey';

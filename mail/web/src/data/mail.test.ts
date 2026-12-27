@@ -936,12 +936,15 @@ test('without a permission nobody looks whether an earlier press has made it: th
   expect([mail.unsure.at(-1)!.open!.no, said.at(-1)]).toMatchObject([true, { text: '“Two” was not saved in Deft. No.', needs: { for: 'events' } }]);
 });
 
-test('what the stream has brought is there, whatever the answer says to a press that was tried before', async () => {
+test('a certain no has made nothing, so what the stream has brought came from another window, and what was typed here stays', async () => {
   const mail = await start(), real = server.fetch;
   await read(mail);
-  server.fetch = async (url, init) => { if (!/\/task$/.test(String(url))) return real(url, init); await real(url, init); await until(() => mail.came.some((one) => one.link)); return no('deft-said-no', 409); };
-  expect(await mail.make(...withCard('Ask the mill'), true)).toMatchObject({ is: 'made', link: { title: 'Ask the mill' } });
-  expect([mail.unsure, mail.waiting, said]).toEqual([[], [], []]);
+  server.fetch = async (url, init) => { if (!/\/task$/.test(String(url))) return real(url, init); const { key } = JSON.parse(String(init!.body)) as { key: string }; await real(url, init); await until(() => mail.came.some((one) => one.link?.key === key)); return no('deft-said-no', 409); };
+  for (const tried of [false, true]) {
+    said.length = 0; mail.unsure = [];
+    expect(await mail.make(...withCard('Ask the mill'), tried)).toEqual({ is: 'not' });
+    expect([mail.unsure.map((one) => [one.open, one.tried]), mail.waiting, said.length]).toEqual([[[{ text: 'One from another window is there already. What you typed here can be missing in it.', fix: 'Open it again to save this one as well.', no: true }, undefined]], [], 1]);
+  }
 });
 
 test('one that was made anew and is refused says that nobody knows of the first one, also after a reload', async () => {
