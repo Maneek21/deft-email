@@ -445,7 +445,7 @@ test('an hour that was chosen stays chosen when the send is refused, also after 
   await expect(hour).toContainText('Mon, Dec 14, 8:00 AM, once you press Send.');
   await editor(page).press('Escape');
   await expect(composer(page)).toHaveCount(0);
-  await page.getByRole('button', { name: 'Reply', exact: true }).click();
+  await page.getByRole('button', { name: /^Go on/ }).click();
   await expect(hour).toContainText('Mon, Dec 14, 8:00 AM, once you press Send.');
   await send(page);
   await expect(toasts(page)).toContainText('Goes out Mon, Dec 14, 8:00 AM.');
