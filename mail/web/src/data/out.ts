@@ -227,11 +227,11 @@ const FROM_ANOTHER = 'One from another window is there already. What you typed h
 export async function elsewhere(m: Mail, one: Waiting) {
   const { life } = m;
   // What the store had no room for is not there either, and nobody else can have seen to it.
-  const kept = await (m.keeping.get(one.n) ?? true), now = m.unsure.find((x) => pressOf(x.what) === pressOf(one.what)), left = now && life === m.life && kept ? await m.copy?.withdraw(now.n) : null;
+  const kept = await (m.keeping.get(one.n) ?? true), now = m.unsure.find((x) => pressOf(x.what) === pressOf(one.what)), left = now && life === m.life && kept ? await m.copy?.withdraw(now.n, pressOf(now.what)) : null;
   if (!now || life !== m.life || !m.unsure.includes(now)) return;
-  if (left === false) { m.settled(now); return; }
+  // Another window with the same line can have been quicker, and has the words under the same number. That row is not touched.
   m.unsure = m.unsure.filter((x) => x !== now);
-  apart(m, now, FROM_ANOTHER);
+  if (left !== false) apart(m, now, FROM_ANOTHER);
   m.changed();
 }
 /** The server said no: what was shown goes back, and the person hears why. */

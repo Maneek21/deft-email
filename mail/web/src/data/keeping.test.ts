@@ -264,6 +264,22 @@ test('the thing of another window can be there before Deft has said no here: wha
   expect(stands(one, key)).toEqual([['Ask the mill about the grey', true, 'One from another window is there already. What you typed here can be missing in it.', true]]);
   expect(one.mail.waiting).toEqual([]);
 });
+test('two windows hold the line of the same refused card when the thing of a third one comes: its words stay once', async () => {
+  const one = await it.open(), two = await it.open(), key = crypto.randomUUID(), text = 'Ask the mill about the grey';
+  await one.mail.open('proof'); await two.mail.open('proof');
+  it.server.refuseNext = { text: 'This project is closed.', fix: '', of: 'makeTask' };
+  expect(await give(one, text, key)).toEqual({ is: 'not' });
+  await until(async () => (await it.waits(one)).length === 1);
+  const three = await it.open();
+  await until(() => three.mail.unsure.length === 1);
+  expect(await give(two, 'Ask the mill', key)).toMatchObject({ is: 'made' });
+  const all = () => [...stands(one, key), ...stands(three, key)];
+  await until(() => all().length === 1 && all()[0]![3]);
+  await settle();
+  const four = await it.reload(two);
+  await until(() => four.mail.unsure.length === 1);
+  expect([all().length, stands(four, key), (await it.waits(four)).length]).toEqual([1, [[text, true, 'One from another window is there already. What you typed here can be missing in it.', true]], 1]);
+});
 test('a refused card that the store has no room for is in this window alone, so nobody else has seen to it', async () => {
   const one = await it.open(), two = await it.open(), key = crypto.randomUUID();
   await one.mail.open('proof'); await two.mail.open('proof');

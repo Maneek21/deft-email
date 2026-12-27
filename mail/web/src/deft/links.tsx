@@ -41,7 +41,7 @@ function waiting(m: Mail, id: string, name: Name): string[] {
 export const useWaiting = (id: string, name: Name) => useMail((m) => waiting(m, id, name).join('\u0000')).split('\u0000').filter(Boolean);
 /** Under the subject: each opens the thing itself. */
 export function LinkChips({ id }: { id: string }) {
-  const links = useMail((m) => m.links.get(id)), waits = useMail((m) => NAMES.some((name) => waiting(m, id, name).length > 0)), unsure = useMail((m) => m.unsureFor(id).map((one) => `${one.n}${one.open?.no ? ' no' : ''}`).join(' '));
+  const links = useMail((m) => m.links.get(id)), waits = useMail((m) => NAMES.some((name) => waiting(m, id, name).length > 0)), unsure = useMail((m) => m.unsureFor(id).map((one) => `${one.n}${one.open?.no ? ' no' : ''} ${makes(one)?.in.key}`).join(' '));
   useBeside(id);
   return <>
     {links?.map((one) => { const Icon = ICON[one.kind], inside = <><Icon size={12} aria-hidden="true" /><span className="ellipsis">{one.title}</span></>;
