@@ -11,10 +11,12 @@ import { dataOf, task } from './server.ts';
 import type { Status } from './serve.ts';
 import type { Service } from './service.ts';
 import type { Memory } from './settings.ts';
-import { fetchNewest } from './update.ts';
-import { isReady, isWhole, mend, prepare, type Version } from './versions.ts';
+import { fetchVersion, newestNumber } from './update.ts';
+import { compare, isReady, isWhole, mend, numberOf, prepare, type Version } from './versions.ts';
 import { dayOf, mailFolder, typedPath, type Window } from './window.ts';
 
+/** The folder of this very program. */
+const PROGRAM = join(import.meta.dirname, '..', '..');
 /** What the letters work with. */
 export type Desk = {
   places: Places; window: Window; memory: Memory; service: Service; signal: AbortSignal;
@@ -64,13 +66,25 @@ export async function away({ window, leave }: Desk): Promise<void> {
   leave(what === '1' ? 'remove' : 'keep-data');
 }
 
-/** Fetches the newest version and puts it together, to be used from now on. Null: there is no newer one. */
+/** Fetches the newest version and puts it together, to be used from now on. Null: there is no newer one. One that is lower than the one in use is never taken: it may not be able to read the data. */
 export async function newest(desk: Desk): Promise<Version | null> {
   const { places, window, memory, service, signal } = desk, say = (line: string) => window.say(line);
   say('Looking for a new version at github.com/Maneek21/deft-email.');
-  const { root, version } = await fetchNewest(places, signal), { version: now, fell } = memory.now;
+  const { version: now, fell } = memory.now, inUse = now === null ? null : service.version(now), mine = numberOf(inUse?.folder ?? PROGRAM) ?? numberOf(PROGRAM);
+  const none = () => { say(fell !== null && fell === now ? 'There is no newer version yet. Try again in some days.' : `You have the newest version.${mine ? ` It is ${mine}.` : ''}`); return null; };
+  const lower = (number: string) => { say(`You have version ${mine}, and the newest one to be had is ${number}. That is an older one, so Email stays as it is.`); return null; };
+  const number = await newestNumber(signal);
+  if (number && mine) {
+    if (compare(number, mine) < 0) return lower(number);
+    // The same once more is only of use when something of it is damaged, or when it never ran here.
+    if (number === mine && inUse && isWhole(inUse, true)) return none();
+    say(`Fetching version ${number}.`);
+  }
+  const { root, version } = await fetchVersion(places, signal, number);
   try {
-    if (version.stamp === now && isWhole(version, true)) { say(fell === now ? 'There is no newer version yet. Try again in some days.' : 'You have the newest version.'); return null; }
+    const came = numberOf(root);
+    if (came && mine && compare(came, mine) < 0) return lower(came);
+    if (version.stamp === now && isWhole(version, true)) return none();
     if (version.stamp === now) await service.halt();
     if (isReady(version) && !isWhole(version, true)) await mend(version, root, places, say, signal); else await prepare(version, root, places, say, signal);
   } finally { await remove(places, root); }
