@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import type { Outgoing } from '../../../shared/types.ts';
 import { Browser, FELIX, file, inside, settle, texts, until, write, type Tab } from './stand-in/browser.ts';
+import { unsend } from './stopping.ts';
 import { addFiles } from './upload.ts';
 import type { Waiting } from './waiting.ts';
 
@@ -136,7 +137,7 @@ test('five answers of 5xx in a row: it is not known, that is said, the rest goes
   it.server.fetch = async (url, init) => { const answer = await real(url, init); if (broken && /\/send$/.test(String(url))) { tries++; return Response.json({ error: { code: 'broken', text: 'Something went wrong on the server.', fix: null } }, { status: 500 }); } return answer; };
   const done = one.mail.send(id);
   await until(() => tries >= 7);
-  expect([one.said, one.mail.inDoubt(waits(one, id)), await one.mail.unsend(id)]).toEqual([[], true, false]);
+  expect([one.said, one.mail.inDoubt(waits(one, id)), await unsend(one.mail, id)]).toEqual([[], true, false]);
   one.mail.act(['po'], { do: 'star', star: true });
   await until(() => it.asked(/actions$/).length);
   broken = false;
@@ -220,7 +221,7 @@ test('Send without a line can be taken back until a request really left: the lin
   const done = one.mail.send(id);
   await until(() => !one.mail.line.up);
   await settle();
-  expect([waits(one, id).left, await one.mail.unsend(id), await done]).toEqual([undefined, true, null]);
+  expect([waits(one, id).left, await unsend(one.mail, id), await done]).toEqual([undefined, true, null]);
   it.server.fetch = real;
   await until(() => one.mail.line.up);
   await settle();

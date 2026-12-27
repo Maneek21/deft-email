@@ -897,7 +897,7 @@ export class Mail {
     void this.withdraw(mine).then((stopped) => { if (life !== this.life) return; if (stopped) { this.finish_(mine); this.changed(); return; } this.waiting = [...this.waiting, mine].sort((a, b) => a.n - b.n); undo(); });
   }
   /** Stops it in the browser's store, where the other pages look too. */
-  private async withdraw(one: Waiting): Promise<boolean> {
+  async withdraw(one: Waiting): Promise<boolean> {
     const kept = await this.keeping.get(one.n) ?? true, now = this.waiting.find((x) => pressOf(x.what) === pressOf(one.what)) ?? one;
     // An action whose answer was lost may be done: then only the server can take it back.
     return (kept ? await this.copy?.withdraw(now.n) : null) ?? !(now.left || (!sends(now) && now.tried));
@@ -932,16 +932,6 @@ export class Mail {
   sending(draft: string): Waiting | undefined { const id = this.drafts.all.now(draft); return this.waiting.find((one) => one.what.is === 'send' && this.drafts.all.now(one.what.draft) === id); }
   /** It has left, and nobody can say yet what became of it. */
   inDoubt(one: Waiting): boolean { return Boolean(one.left && (one.tried || !this.line.up)); }
-  unsend(draft: string): Promise<boolean> { return this.stop(this.sending(draft)); }
-  /** Stops something that still waits, for every page of this person. False when it may have reached the server, from here or from another page: then only taking it back helps. */
-  async stop(one: Waiting | undefined): Promise<boolean> {
-    if (!one || one.left) return false;
-    const { life } = this;
-    if (!await this.withdraw(one)) return false;
-    const now = this.waiting.find((x) => pressOf(x.what) === pressOf(one.what));
-    if (life === this.life && now) { this.finish_(now); this.changed(); this.tell_(now.n, null); }
-    return true;
-  }
   waitingFor(thread: string, name: LaterAsk['name']) { return this.waiting.filter((one) => one.what.is === 'ask' && one.what.thread === thread && one.what.ask.name === name); }
 
   /** What waits goes out, each kind in its own line. How is in out.ts, which is loaded right after the first picture. */

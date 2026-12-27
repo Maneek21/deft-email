@@ -1,6 +1,7 @@
 /** From the press of Send on: what waits, what can be stopped or taken back, and what became of it. The same for the mails that one press makes: an answer to an invitation, and leaving a list. */
 import { flushSync } from 'react-dom';
 import type { Message, Outgoing } from '../../../shared/types.ts';
+import { stop, unsend } from '../data/stopping.ts';
 import { pressOf, type LaterAsk, type Waiting } from '../data/waiting.ts';
 import { ask } from '../lib/deeds.ts';
 import { dismiss, get, isPhone, mail, noLine, set, toast, whenBack } from '../lib/store.ts';
@@ -40,7 +41,7 @@ const stopped = new Set<string>();
 /** Stops a send that still waits on this device, and opens the words again. */
 export async function stopSending(id: string): Promise<void> {
   stopped.add(id);
-  if (await mail.unsend(id)) { openDraft(id); return; }
+  if (await unsend(mail, id)) { openDraft(id); return; }
   stopped.delete(id);
   toast('It may be on its way already.', { fix: 'You can take it back when Email answers again.' });
 }
@@ -85,7 +86,7 @@ function press<A extends Extract<LaterAsk, { name: 'answerInvite' | 'unsubscribe
 }
 export async function stopPress(one: Waiting): Promise<void> {
   const now = mail.waiting.find((x) => pressOf(x.what) === pressOf(one.what));
-  if (now && !await mail.stop(now)) toast('It may be on its way already.', { fix: 'You can take it back when Email answers again.' });
+  if (now && !await stop(mail, now)) toast('It may be on its way already.', { fix: 'You can take it back when Email answers again.' });
 }
 /** The answer that went last, for each invitation. */
 const said = new Map<string, string>();
