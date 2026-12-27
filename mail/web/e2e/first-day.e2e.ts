@@ -361,6 +361,7 @@ test('beside a reply that is there already the words of a forward are a message 
   await page.keyboard.press('f'); await page.keyboard.type('Please see');
   await expect(page.locator('.composer.fresh')).toBeVisible();
   await expect(editor(page)).toHaveText('Please see'); await expect(editor(page)).toBeFocused();
+  await expect(page.locator('.toasts')).toContainText('so this is a message of its own');
   await page.keyboard.press('Escape');
   await expect(page.locator('.toasts')).toContainText('Saved in Drafts.');
   await main.click(); await page.keyboard.press('r');

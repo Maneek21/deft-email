@@ -118,6 +118,8 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
     clearTimeout(timer.current);
     timer.current = setTimeout(keep, Math.max(0, Math.min(PAUSE, dirty.current + LONGEST - performance.now())));
   }, [keep]);
+  // An answer was asked for. What it would have been needs the mail, and there is another one already.
+  useEffect(() => { if (ahead && mode === 'new') toast('The mail is not here yet, so this is a message of its own.'); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // Mostly it comes at once, and then nothing has to be said.
   useEffect(() => { const clock = setTimeout(() => setLate(true), 700); return () => clearTimeout(clock); }, []);
   // With the text comes the rest. Whoever was added by hand stays.
