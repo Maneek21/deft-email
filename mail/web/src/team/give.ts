@@ -2,6 +2,7 @@
 import type { Mailbox } from '../../../shared/types.ts';
 import { change, goTo, show, toNew } from '../lib/actions.ts';
 import { writeNote } from '../lib/commands.ts';
+import { forTeam } from '../lib/lists.ts';
 import { notice } from '../lib/notify.ts';
 import { callName, dismiss, get, mail, maySort, toast } from '../lib/store.ts';
 import { many } from '../lib/text.ts';
@@ -26,7 +27,8 @@ export function give(all: string[], who: string | null): void {
   const me = mail.me?.person.id, some = givable(all), ids = some.filter((id) => mail.book.row(id)?.owner !== who), n = ids.length, { where, search } = get(), name = who === null ? 'Nobody' : who === me ? 'You' : callName(who) ?? 'A colleague', has = who === me ? 'have' : 'has';
   if (!some.length) return;
   if (!n) { toast(`${name} ${has} ${some.length === 1 ? 'it' : 'them'} already.`, { ms: 3000 }); return; }
-  change(ids, { do: 'own', person: who }, `${name} ${has} ${n === 1 ? 'it' : who === null ? 'them' : many(n, 'thread')} now.`, search === null && (where === 'mine' ? who !== me : where === 'nobody'), 'next',
+  // What one gives away leaves these two places, and the next one opens. What one takes stays open: it is there to be answered.
+  change(ids, { do: 'own', person: who }, `${name} ${has} ${n === 1 ? 'it' : who === null ? 'them' : many(n, 'thread')} now.`, search === null && who !== me && forTeam(where), 'next',
     n === 1 && who !== null && who !== me ? { action: { label: 'Add a note', run: () => noteTo(ids[0]!, who) } } : {});
 }
 export const take = (ids: string[]): void => { const me = mail.me?.person.id, mine = me && ids.filter((id) => takers([id]).some((one) => one.id === me)); if (mine) give(mine, me); };

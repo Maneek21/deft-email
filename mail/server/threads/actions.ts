@@ -162,6 +162,8 @@ function untouched(file: MailFile, mail: StoredMessage | null, { left, ...was }:
 }
 
 // ── Doing it ────────────────────────────────────────────────────
+/** Whom somebody gave a thread to last stands first in their list from now on, on all their pages. */
+const tellOrder = ({ store, events }: Pick<Deps, 'store' | 'events'>, { person }: Who, mailbox: string): void => events.say({ is: 'mailbox', mailbox: store.mailboxFor(person.id, mailbox)! }, { mailbox, person: person.id });
 type Shown = { mailbox: string; steps: Step[]; threads: Set<string>; /** Those that somebody else has now. */ given: string[] };
 /** Shows it here at once and leaves word for the provider. Called inside `whole`, after the rows of the workspace were written. */
 function show(deps: Deps, action: string, shown: Shown): void {
@@ -241,7 +243,7 @@ export function act(deps: Deps, who: Who, action: z.output<typeof Action>, missi
       }
       for (const one of asks) { note.run(id, one.id, mailbox, thread, JSON.stringify({ asks: one.asked, asksOf: one.revision } satisfies Before)); db.prepare('UPDATE drafts SET asked_to_send = NULL WHERE id = ?').run(one.id); shown.threads.add(thread); told.push(one.id); }
     }
-    for (const one of all.values()) { show(deps, id, one); if (need.own) given(deps, one.mailbox, need.own.person, who.person, one.given); }
+    for (const one of all.values()) { show(deps, id, one); if (need.own) { given(deps, one.mailbox, need.own.person, who.person, one.given); tellOrder(deps, who, one.mailbox); } }
   });
   for (const draft of told) tellDraft(deps, draft);
   for (const mailbox of all.keys()) deps.inside.emit('wishes', mailbox);

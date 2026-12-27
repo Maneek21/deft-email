@@ -1,5 +1,6 @@
 /** Every key of the mail screen, in one place. The names, the keyboard map and Ctrl K all come from this list. Their pictures are in ui/icons.ts. */
 import { flushSync } from 'react-dom';
+import { fetched } from '../data/client.ts';
 import { begins, compose } from '../write/index.tsx';
 import { archive, archiveWord, checkMail, chooseBy, goTo, listShown, markRead, moveTo, seen, setTheme, show, step, sortable, targets, toggleSelect, toggleStar, undoLast, visible, waitsFor } from './actions.ts';
 import { closeTop, windowOpen } from './back.ts';
@@ -97,8 +98,8 @@ export const boxCommands = (): Command[] => [{ id: 'box-all', name: 'All mailbox
 export const command = (id: string) => COMMANDS.find((one) => one.id === id)!;
 export function runCommand(id: string) { const one = command(id); if (!one.ready || one.ready()) one.run(); }
 
-/** Some commands come with the windows (`add`). */
-const byKey = (key: string) => COMMANDS.find((one) => one.keys.includes(key));
+const byKey = (key: string): Pick<Command, 'run' | 'ready'> | undefined => COMMANDS.find((one) => one.keys.includes(key)) ?? (/^(shift\+)?h$|^g [mn]$/.test(key) ? { run: () => void fetched(() => import('../team/early.ts')).then(() => { runCommand(COMMANDS.find((one) => one.keys.includes(key))!.id); }, () => {}) } : undefined);
+/** Some commands come with the windows. Whoever presses one of their keys before that waits for them a moment (`byKey`). */
 export const add = (before: string, ...some: Command[]) => COMMANDS.splice(COMMANDS.findIndex((one) => one.id === before), 0, ...some);
 const NAMES: Record<string, string> = { mod: MOD, shift: 'Shift', ArrowDown: '↓', ArrowUp: '↑', Escape: 'Esc' };
 /** "shift+u" and "g i" as the caps to draw. */
@@ -127,7 +128,7 @@ export function onKey(event: KeyboardEvent) {
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || mail.phase !== 'in' || SHIFTS.has(event.key)) return;
   const s = get(), target = event.target as HTMLElement, key = named(event), typing = isTyping(target), begun = first, { soon } = begins, at = (what: string) => Boolean(target.closest?.(what));
   first = null;
-  const take = (one: Command | undefined) => { if (!one) return; event.preventDefault(); if (!one.ready || one.ready()) one.run(); };
+  const take = (one: Pick<Command, 'run' | 'ready'> | undefined) => { if (!one) return; event.preventDefault(); if (!one.ready || one.ready()) one.run(); };
   // In the text of a mail the editor decides: marked words become a link, and otherwise it opens the same list.
   if (key === 'mod+k') { if (at('[data-editor]')) return; event.preventDefault(); if (s.overlay?.kind === 'palette') closeTop(); else openOver('palette'); return; }
   if (key === 'Escape') { event.preventDefault(); return soon ? soon.end() : back(); }

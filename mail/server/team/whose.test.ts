@@ -198,6 +198,11 @@ describe('who uses the mailbox', () => {
     expect(await people(it.maya)).toEqual(['u_hanne read', 'u_jonas reply', 'u_maya manage']);
     await it.give(it.maya, thread, 'u_jonas');
     expect([await people(it.maya), await people(it.hanne)]).toEqual([['u_jonas reply', 'u_hanne read', 'u_maya manage'], ['u_hanne read', 'u_jonas reply', 'u_maya manage']]);
+    // Their other pages have the new order at once, and nobody else hears of it.
+    const before = one.deps.events.newest();
+    await it.give(it.maya, thread, null); await it.give(it.maya, thread, 'u_maya');
+    expect((await told(it.maya, 'u_maya', before)).findLast((event) => event.is === 'mailbox')).toMatchObject({ mailbox: { people: [{ id: 'u_maya' }, { id: 'u_jonas' }, { id: 'u_hanne' }] } });
+    expect((await told(it.hanne, 'u_hanne', before)).filter((event) => event.is === 'mailbox')).toEqual([]);
     // Each page hears it when the list changes, and a mailbox of one person has nobody in it.
     const first = one.deps.events.newest();
     await it.set([{ id: 'u_jonas', may: 'manage' }]);

@@ -1,26 +1,28 @@
 /** Whose is this thread: giving, taking, seeing and finding, by keyboard and by thumb. Two people at two pages stand in test/e2e/whose.e2e.ts. */
 import { expect, type Page } from '@playwright/test';
 import { asked, command, editor, goTo, later, openSettings, reply, send, toasts } from './hand.ts';
-import { current, isPhone, isReal, open, openRow, row, settled, shown, standInOnly, test, turn } from './page.ts';
+import { isPhone, isReal, open, openRow, row, settled, shown, standInOnly, test, turn } from './page.ts';
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
 const chip = (page: Page) => page.locator('.thread .has-chip'), has = (page: Page, id: string) => row(page, id).locator('.row-has'), options = (page: Page) => page.getByRole('option');
 const inbox = async (page: Page) => { if (isPhone(page) && !await page.locator('.list').count()) await button(page, 'Back to the list').click(); };
 /** The number beside a place, as it is said. */
 const place = (page: Page, name: string) => page.getByRole('navigation', { name: isPhone(page) ? 'Places' : 'Main places' }).getByRole('button', { name: new RegExp(`^${name}`) });
+/** What the head of the open thread says, whether the face is here or only its letter. */
+const says = (page: Page, whose: string, how: { timeout?: number } = {}) => expect(chip(page)).toHaveAccessibleName(`${whose}, change`, how);
 /** The window opens the way this device does it, for the open thread. */
 const giveTo = async (page: Page, name: string | RegExp) => { if (isPhone(page)) await chip(page).tap(); else await page.keyboard.press('h'); await options(page).filter({ hasText: name }).click(); };
 const given = async (page: Page) => (await asked(page, /POST \/api\/actions$/)).map((one) => one.body as { do: string; person: string | null; threads: { id: string }[] }).filter((one) => one.do === 'own').map((one) => `${one.threads.map(({ id }) => id).join(' ')} ${one.person}`);
 
 test('one press gives a thread to a colleague: the head and the row say who has it, and one step takes it back', async ({ page }) => {
   await open(page); await openRow(page, 'lead');
-  await expect(chip(page)).toHaveText('Nobody has it');
+  await says(page, 'Nobody has it');
   if (isPhone(page)) await chip(page).tap(); else await page.keyboard.press('h');
   // Oneself first, then by name, and nobody at the end. Nobody has it now, and it says so.
   await expect(options(page)).toHaveText(['Me', 'Bea Sutton', 'Hanne Vik', 'Jonas Weld', 'Oscar Lind', 'Priya Nair', 'Tomás Rey', /^Nobody/]);
   await options(page).filter({ hasText: 'Hanne' }).click();
   await expect(toasts(page)).toContainText('Hanne has it now.');
-  await expect(chip(page)).toHaveText('Hanne has it');
+  await says(page, 'Hanne has it');
   await inbox(page);
   await expect(has(page, 'lead')).toHaveAccessibleName('Hanne has it');
   await expect(has(page, 'lead')).toHaveAttribute('data-tip', 'Hanne has it');
@@ -31,7 +33,7 @@ test('one press gives a thread to a colleague: the head and the row say who has 
   // Whoever was given something last stands right after oneself.
   await openRow(page, 'lead');
   await giveTo(page, 'Tomás');
-  await expect(chip(page)).toHaveText('Tomás has it');
+  await says(page, 'Tomás has it');
   await settled(page);
   if (isPhone(page)) await chip(page).tap(); else await page.keyboard.press('h');
   await expect(options(page).first()).toHaveText('Me');
@@ -39,7 +41,7 @@ test('one press gives a thread to a colleague: the head and the row say who has 
   await expect(options(page).nth(1)).toContainText('Has it');
   await options(page).last().click();
   await expect(toasts(page)).toContainText('Nobody has it now.');
-  await expect(chip(page)).toHaveText('Nobody has it');
+  await says(page, 'Nobody has it');
 });
 
 test('typing narrows the list, and the keys alone are enough', async ({ page }) => {
@@ -50,15 +52,15 @@ test('typing narrows the list, and the keys alone are enough', async ({ page }) 
   await page.keyboard.type('vik');
   await expect(options(page)).toHaveText(['Hanne Vik']);
   await page.keyboard.press('Enter');
-  await expect(chip(page)).toHaveText('Hanne has it');
+  await says(page, 'Hanne has it');
   await page.keyboard.press('Shift+H');
-  await expect(chip(page)).toHaveText('You have it');
+  await says(page, 'You have it');
   await expect(toasts(page)).toContainText('You have it now.');
   // What is so already is said, and asks nobody.
   await page.keyboard.press('Shift+H');
   await expect(toasts(page)).toContainText('You have it already.');
   await page.keyboard.press('h'); await page.keyboard.type('nob'); await expect(options(page)).toHaveText(['Nobody']); await page.keyboard.press('Enter');
-  await expect(chip(page)).toHaveText('Nobody has it');
+  await says(page, 'Nobody has it');
   await page.keyboard.press('h'); await page.keyboard.type('zebra');
   await expect(options(page)).toHaveCount(0);
   await expect(page.getByRole('dialog', { name: 'Give to' })).toContainText('Nobody of that name may answer in this mailbox.');
@@ -70,7 +72,7 @@ test('typing narrows the list, and the keys alone are enough', async ({ page }) 
   await command(page, 'assign');
   await expect(options(page).filter({ hasText: 'Give to' })).toBeVisible(); await expect(options(page).filter({ hasText: 'Take it' })).toBeVisible();
   await options(page).filter({ hasText: 'Take it' }).click();
-  await expect(chip(page)).toHaveText('You have it');
+  await says(page, 'You have it');
 });
 
 test('several at once, by the bar over them, are one step', async ({ page }) => {
@@ -129,12 +131,12 @@ test('in a mailbox of one person there is none of it', async ({ page }) => {
 test('what a colleague does shows at once, and the later one counts', async ({ page }) => {
   await open(page); await openRow(page, 'lead');
   await turn(page, 'gives', 'tomas', ['lead'], 'tomas');
-  await expect(chip(page)).toHaveText('Tomás has it');
+  await says(page, 'Tomás has it');
   await giveTo(page, 'Hanne');
-  await expect(chip(page)).toHaveText('Hanne has it');
+  await says(page, 'Hanne has it');
   await settled(page);
   await turn(page, 'gives', 'tomas', ['lead'], 'bea');
-  await expect(chip(page)).toHaveText('Bea has it');
+  await says(page, 'Bea has it');
   // A step back brings back what was there before the press.
   await inbox(page);
   await expect(has(page, 'lead')).toHaveAccessibleName('Bea has it');
@@ -146,6 +148,7 @@ test('there is a place for what one has and one for what nobody has, each with i
   const look = async () => { if (isPhone(page)) await button(page, 'Places').click(); }, shut = async () => { if (isPhone(page)) await page.keyboard.press('Escape'); };
   await look();
   await expect(place(page, 'Given to me')).toHaveAccessibleName(/^Given to me,? ?2$/);
+  await expect(place(page, 'Nobody has it')).toHaveAccessibleName(/\d$/);
   const free = Number(/\d+$/.exec(await place(page, 'Nobody has it').evaluate((one) => one.getAttribute('aria-label') ?? one.textContent!))![0]);
   await shut();
   if (isPhone(page)) await goTo(page, 'Given to me'); else { await page.keyboard.press('g'); await page.keyboard.press('m'); }
@@ -164,6 +167,8 @@ test('there is a place for what one has and one for what nobody has, each with i
   expect(await shown(page)).not.toContain('proof');
   await openRow(page, 'fennel');
   await giveTo(page, 'Me');
+  // It has left the place, and stays open for the one who takes it.
+  await says(page, 'You have it'); await expect(page.locator('.thread-head')).toContainText('Thank you, and a small thing');
   await inbox(page);
   await expect(row(page, 'fennel')).toHaveCount(0);
   await look();
@@ -213,12 +218,12 @@ test('whoever answers has it, from the moment the mail has gone and not before',
   // It can still be taken back, and then nothing has changed.
   await button(page, /^Undo/).last().click();
   await expect(editor(page)).toContainText('Thursday suits us.');
-  await expect(chip(page)).toHaveText('Nobody has it');
+  await says(page, 'Nobody has it');
   await send(page);
   await settled(page);
-  await expect(chip(page)).toHaveText('Nobody has it');
+  await says(page, 'Nobody has it');
   await later(page);
-  await expect(chip(page)).toHaveText('You have it', { timeout: 10_000 });
+  await says(page, 'You have it', { timeout: 10_000 });
 });
 
 test('what somebody has stays theirs when another one answers, and a new mail is nobody’s answer', async ({ page }) => {
@@ -226,9 +231,12 @@ test('what somebody has stays theirs when another one answers, and a new mail is
   await turn(page, 'gives', 'tomas', ['lead'], 'tomas');
   await reply(page, 'lead');
   await editor(page).pressSequentially('Thursday suits us.');
-  await send(page); await settled(page); await later(page);
-  await expect(page.getByText('Thursday suits us.').first()).toBeAttached();
-  await expect(chip(page)).toHaveText('Tomás has it');
+  await send(page); await settled(page);
+  const waits = page.locator('.message').getByText('Goes out in a moment');
+  await expect(waits).toBeVisible();
+  await later(page);
+  await expect(waits).toHaveCount(0, { timeout: 10_000 });
+  await says(page, 'Tomás has it');
 });
 
 test('who is given something hears of it once, however many it are', async ({ page }) => {
@@ -247,7 +255,7 @@ test('who is given something hears of it once, however many it are', async ({ pa
   await expect(page.locator('.toast')).toHaveCount(0);
   await turn(page, 'gives', 'tomas', ['college'], 'ines');
   await page.locator('.toast').getByRole('button', { name: 'Open' }).click();
-  await expect(chip(page)).toHaveText('You have it');
+  await says(page, 'You have it');
   await expect(page.locator('.thread-head')).toContainText('Can two students visit?');
 });
 
@@ -299,7 +307,7 @@ test('whoever may only read a mailbox sees who has a thread, and can not change 
   await turn(page, 'gives', 'tomas', ['lead'], 'hanne');
   await turn(page, 'may', 'hello', 'read');
   await openRow(page, 'lead');
-  await expect(chip(page)).toHaveText('Hanne has it'); await expect(chip(page)).toBeDisabled();
+  await says(page, 'Hanne has it'); await expect(chip(page)).toBeDisabled();
   if (!isPhone(page)) { await page.keyboard.press('h'); await expect(page.getByRole('dialog', { name: 'Give to' })).toHaveCount(0); }
   await turn(page, 'may', 'hello', 'sort');
   await expect(chip(page)).toBeEnabled();
@@ -307,7 +315,7 @@ test('whoever may only read a mailbox sees who has a thread, and can not change 
   if (isPhone(page)) await chip(page).tap(); else await page.keyboard.press('h');
   await expect(options(page).first()).not.toHaveText('Me');
   await options(page).filter({ hasText: 'Bea' }).click();
-  await expect(chip(page)).toHaveText('Bea has it');
+  await says(page, 'Bea has it');
   await settled(page);
   expect(await given(page)).toEqual(['lead bea']);
 });
@@ -316,23 +324,24 @@ test('without a line it shows at once and goes out later, and a no puts it back'
   await open(page); await openRow(page, 'lead');
   await turn(page, 'offline', true);
   await giveTo(page, 'Hanne');
-  await expect(chip(page)).toHaveText('Hanne has it');
+  await says(page, 'Hanne has it');
   await turn(page, 'offline', false);
   await settled(page);
   await expect.poll(() => given(page)).toContain('lead hanne');
-  await expect(chip(page)).toHaveText('Hanne has it');
+  await says(page, 'Hanne has it');
   standInOnly(page, 'the server says no when somebody is taken out in the same moment: server/team/whose.test.ts');
-  await page.evaluate(() => { window.standIn.refuseNext = { text: 'This person may not answer in this mailbox.', fix: 'Choose somebody else.', of: 'act' }; });
+  // He was taken out a moment ago, and this page has not heard of it.
+  await page.evaluate(() => { (window.standIn as unknown as { access: Map<string, Map<string, string>> }).access.get('hello')!.delete('tomas'); });
   await giveTo(page, 'Tomás');
-  await expect(toasts(page)).toContainText('This person may not answer in this mailbox.');
-  await expect(chip(page)).toHaveText('Hanne has it');
+  await expect(toasts(page)).toContainText('This person can not open this mailbox. Share it with them first.');
+  await says(page, 'Hanne has it');
 });
 
 test('a task out of such a thread is for the one who has it', async ({ page }) => {
   await open(page);
   await turn(page, 'gives', 'tomas', ['lead'], 'hanne');
   await openRow(page, 'lead');
-  await expect(chip(page)).toHaveText('Hanne has it');
+  await says(page, 'Hanne has it');
   if (isPhone(page)) await button(page, 'Task').tap(); else await page.keyboard.press('t');
   await expect(page.getByLabel('Person').locator('option:checked')).toHaveText('Hanne Vik');
 });
@@ -349,11 +358,13 @@ test('a rule gives such mail to a colleague from now on, and says so where she m
   await page.getByLabel('Do the same with the one that lies in the inbox now').check();
   await button(page, 'Always do this').click();
   await expect(toasts(page)).toContainText('1 mail filed, and new mail like this from now on.');
-  await expect(chip(page)).toHaveText('Hanne has it');
+  await says(page, 'Hanne has it');
   await expect(page.locator('.ruled')).toContainText('A rule gave this to Hanne Vik.');
   await inbox(page);
   await turn(page, 'mailFrom', 'again', 'henrik', 'A second website');
-  await expect(has(page, 'again')).toHaveAccessibleName('Hanne has it');
+  await openRow(page, 'again');
+  await says(page, 'Hanne has it');
+  await inbox(page);
   await turn(page, 'shareWith', 'hello', 'hanne', null);
   await openSettings(page);
   await expect(page.locator('.kept-rule')).toContainText('Hanne Vik may not answer in this mailbox any more, so this rule does nothing.');
@@ -379,8 +390,8 @@ test('two threads that become one keep the one who was given it last', async ({ 
   await open(page);
   await turn(page, 'gives', 'tomas', ['po'], 'tomas'); if (isReal(page)) await later(page, 1000); await turn(page, 'gives', 'tomas', ['cloudinv'], 'ines');
   await openRow(page, 'po');
-  await expect(chip(page)).toHaveText('Tomás has it');
+  await says(page, 'Tomás has it');
   await turn(page, 'join', 'po', 'cloudinv');
-  await expect(chip(page)).toHaveText('You have it');
-  expect(await current(page)).toBe('po');
+  await says(page, 'You have it');
+  await expect(page.locator('.thread-head')).toContainText('Invoice 2041 has no PO number');
 });
