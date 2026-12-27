@@ -588,6 +588,8 @@ export class Mail {
   }
   /** What the browser says about its network. */
   network(up: boolean) {
+    // The lines break before the browser says why, and until then it looked as if the server were away.
+    if (!up && !this.line.up && this.line.why === 'server') { this.line = { ...this.line, why: 'device' }; this.changed(); }
     if (!up && this.line.up) { this.line = { up: false, since: this.world.now(), why: 'device' }; this.stale = true; this.pulses = 0; this.beat_(); this.changed(); }
     if (up) { this.nudge?.(); this.stream?.now(); if (this.phase === 'in') void this.network_(); }
   }
