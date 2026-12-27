@@ -177,6 +177,31 @@ test('whoever closes the form on that slow way stays here, with what they type n
   await page.waitForTimeout(1500);
   await expect(task.locator('#task-title')).toHaveValue('Ask for a cooler grey');
 });
+test('when the next page is so slow that the form wakes, whoever types on in it stays here with all of it', async ({ page }) => {
+  await open(page, 'asks'); await openRow(page, 'proof');
+  const window_ = page.getByRole('dialog', { name: 'New event' }), place = window_.getByLabel('Place');
+  let go!: () => void;
+  const slow = new Promise<void>((done) => { go = done; });
+  await page.route(/[?&]code=code-/, async (route) => { await slow; await route.fulfill({ status: 200, contentType: 'text/html', body: 'Somewhere else' }).catch(() => {}); });
+  await more(page, 'Make an event');
+  await place.fill('Studio 2');
+  // The 20 seconds are one here. And nobody can type from outside while the next page comes.
+  await page.evaluate(() => {
+    const real = window.setTimeout;
+    window.setTimeout = ((run: () => void, ms?: number, ...rest: unknown[]) => real(run, ms === 20_000 ? 1000 : ms, ...rest)) as typeof window.setTimeout;
+    real(() => {
+      const field = [...document.querySelectorAll<HTMLInputElement>('.dialog input')].find((one) => one.value === 'Studio 2')!;
+      sessionStorage.setItem('wakes', String(field.closest('[inert]') === null));
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, 'Studio 3'); field.dispatchEvent(new Event('input', { bubbles: true }));
+    }, 2500);
+  });
+  await window_.getByRole('button', { name: 'Allow in Deft' }).click({ noWaitAfter: true });
+  await page.waitForTimeout(3500);
+  go();
+  await page.waitForTimeout(1500);
+  await expect(place).toHaveValue('Studio 3');
+  expect(await page.evaluate(() => sessionStorage.getItem('wakes'))).toBe('true');
+});
 test('a page', async ({ page }) => {
   await open(page); await openRow(page, 'proof');
   const window_ = page.getByRole('dialog', { name: 'Save to Knowledge' });

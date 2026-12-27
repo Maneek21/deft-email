@@ -31,6 +31,12 @@ export function noteBack(m: Mail, { what }: Pick<Waiting, 'what'>): void {
 }
 /** What this person has begun, as this browser has it now: another window can have changed it. */
 export function hear(m: Mail): Map<string, string> { m.begun_ = { session: '', texts: new Map() }; return m.begun(); }
+/** Another window has written notes. Where this one holds words of its own of the same note, because the browser had no room for them, what was typed there stands with them now. `was` and `is`: the notes of this browser before and after. */
+export function heard(m: Mail, was: string | null, is: string | null): void {
+  const who = m.session?.who && nameOf(m.session.who), of = (all: string | null) => (JSON.parse(all ?? '{}') as Record<string, Record<string, string>>)[who!] ?? {};
+  if (who && !m.keeper.isLeaving()) for (const [id, mine] of Object.entries(m.keeper.notesHere()[who] ?? {})) { const there = of(is)[id]; if (mine && there && there !== of(was)[id]) m.keeper.keepNotes(who, { [id]: both(there, mine) }); }
+  hear(m); m.changed();
+}
 /** Where a question about a thread is kept, among the notes. */
 export const questionOf = (id: string) => `defty ${id}`;
 export const isQuestion = (name: string) => name.startsWith('defty ');

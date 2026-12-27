@@ -19,17 +19,19 @@ export const useTyped = (on: boolean): void => { useUnsaved(on); useEffect(() =>
 /** The one way out of a form without saving it: Escape, Cancel, a press beside it and the way back of a phone all come here. It asks when the person has typed or changed something, and only then. */
 export function useLeave(changed: boolean, go: () => void): () => unknown { useTyped(changed); return () => asks(changed, go) || go(); }
 // The page is loaded anew, or the tab is closed: the browser asks in its own words. For drafts, which it keeps, write/index.tsx sees to that. Notes that the browser did not take for good lie in this tab alone.
-let kept = 0, asked = false, halt = () => {};
+let kept = 0, asked = false, halt = () => {}, before = () => {};
 addEventListener('beforeunload', (event) => { const along = kept; kept = 0; if ((get().typed ?? 0) > along || Object.keys(mail.keeper.notesHere()).length) { asked = true; event.preventDefault(); } });
 /** Goes to another page for a permission. `goes`: what was typed in the form that it is pressed in is kept for the way back, so nothing is asked about that one. It takes until the page has gone, however slow the line is. Whoever was asked by the browser and is still here has stayed.
- * That counts for this one way out: whoever loads the page anew or closes the tab meanwhile is asked. And whoever closes the form does not go. */
+ * That counts for this one way out: whoever loads the page anew or closes the tab meanwhile is asked. And whoever closes the form does not go.
+ * After 20 seconds the form wakes, for whoever has pressed Stop. The page can still come then, but not any more once somebody types on. */
 export const goFor = (url: string, goes: boolean): Promise<void> => new Promise((done) => {
   let over = false;
-  const end = () => { if (over) return; over = true; kept = 0; halt = () => {}; done(); };
-  kept = Number(goes); asked = false; halt = () => { window.stop(); end(); };
+  const end = () => { if (over) return; over = true; kept = 0; halt = before = () => {}; removeEventListener('input', stay); done(); }, stay = () => { window.stop(); end(); }, wake = () => { if (over) return; addEventListener('input', stay); done(); };
+  before(); before = end;
+  kept = Number(goes); asked = false; halt = stay;
   addEventListener('pageshow', end, { once: true });
   location.assign(url);
-  setTimeout(() => { if (asked) end(); }, 1500); setTimeout(end, 20_000);
+  setTimeout(() => { if (asked) wake(); }, 1500); setTimeout(wake, 20_000);
 });
 /** Whether the person has made something else of what stood there first. */
 export const differs = <T extends object>(now: T, first: T): boolean => (Object.keys(now) as (keyof T)[]).some((one) => now[one] !== first[one]);
