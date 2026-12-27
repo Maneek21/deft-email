@@ -3,6 +3,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Copy, nameOf } from './copy.ts';
 import { Mail, type Say } from './mail.ts';
+import { found } from './reading.ts';
 import type { Query } from './rows.ts';
 import { StandIn, type Options } from './stand-in/server.ts';
 import { start as begin } from './start.ts';
@@ -933,6 +934,11 @@ test('without a permission nobody looks whether an earlier press has made it: th
   expect(mail.unsure[0]!.open).toMatchObject({ text: 'Email gave no clear answer, so nobody knows whether this was saved in Deft.' });
   expect([mail.unsure[0]!.open!.no, mail.unsure[0]!.open!.anew, mail.deft!.eventsAsk]).toEqual([undefined, undefined, true]);
   expect(said).toMatchObject([{ text: 'No.', needs: { for: 'events', thread: 'proof', ask: { in: { key: kept.key } } } }]);
+  // News of it makes nobody ask as long as the permission is missing: that would only be asked for again.
+  const line = mail.unsure[0];
+  found(mail, [{ key: kept.key }] as Parameters<typeof found>[1]);
+  await new Promise((go) => setTimeout(go, 60));
+  expect([mail.unsure.length, mail.unsure[0] === line, mail.waiting.length, said.length]).toEqual([1, true, 0, 1]);
   // The first press is refused in the same way, and that is certain.
   answers.push(no('needs-events', 403));
   expect(await mail.make({ name: 'makeEvent', at: { id: 'proof' }, in: { key: crypto.randomUUID(), title: 'Two', start: 1, end: 2, place: '' } }, 'proof', { kind: 'event', kept: { ...kept, title: 'Two' } })).toEqual({ is: 'not' });

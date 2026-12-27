@@ -106,8 +106,8 @@ export async function left(m: Mail) {
   for (const old of m.unsure) if (mine.some((one) => pressOf(one.what) === pressOf(old.what))) m.settled(old);
   const sorted = (some: Waiting[]) => some.sort((a, b) => a.n - b.n);
   m.waiting = sorted([...m.waiting, ...mine.filter((one) => !one.open)]); m.unsure = sorted([...m.unsure, ...mine.filter((one) => one.open)]);
-  // What is there already was told while nobody held these lines.
-  if (mine.some((one) => one.open)) found(m, [...[...m.links.values()].flat(), ...m.came.flatMap(({ link }) => link ?? [])]);
+  // What is there already was told while nobody held these lines. A page that is open has asked for its own: two that ask because of each other's answers would never end.
+  if (mine.some((one) => one.open && !open.has(one.by!))) found(m, [...[...m.links.values()].flat(), ...m.came.flatMap(({ link }) => link ?? [])]);
   m.lay(); m.changed();
   void m.run();
 }
@@ -119,7 +119,10 @@ export async function left(m: Mail) {
 export function found(m: Mail, links: DeftLink[]) {
   for (const one of m.unsure) {
     const [key, instead] = keysOf(one).map((key) => links.some((link) => link.key === key));
-    if (key && one.what.is === 'ask' && one.what.card) void load(() => import('./out.ts')).then((out) => out.elsewhere(m, one)).catch(() => { /* It stands there as it is. */ });
+    const card = one.what.is === 'ask' && one.what.card;
+    // Without the permission for events the server does not say it either, and would only be asked for that again.
+    if (key && card && card.kind === 'event' && m.deft?.eventsAsk) continue;
+    if (key && card) void load(() => import('./out.ts')).then((out) => out.elsewhere(m, one)).catch(() => { /* It stands there as it is. */ });
     else if (key) m.settled(one);
     else if (instead && one.open?.again) { const now: Waiting = { ...one, open: { text: one.open.again, fix: null, no: true } }; m.unsure = m.unsure.map((x) => (x === one ? now : x)); m.keepWaiting(now); m.changed(); }
   }

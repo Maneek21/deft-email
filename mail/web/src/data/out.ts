@@ -89,8 +89,9 @@ export async function runLane(m: Mail, lane: Lane): Promise<void> {
         m.tries[lane] = 0;
         // Only Deft itself can say no to something that may have been made before. Where our server refuses the press itself, the same again never helps.
         // Whether the permission is there is looked at before that press is looked for, so without it nobody knows either. With it the same again helps.
-        const known = error.code === 'not-known' || error.code === 'cannot-find', needs = needsOf(m, now, error);
-        if (makes(now) && (known || (tried && error.code !== 'deft-said-no') || (needs && isThere(m, now, makes(now)!.in.key)))) {
+        // It can have been made with this key in another window: then it is there, or a line that nobody knows of stands here.
+        const known = error.code === 'not-known' || error.code === 'cannot-find', needs = needsOf(m, now, error), before = (key: string) => isThere(m, now, key) || m.unsure.some((x) => !x.open!.no && makes(x)!.in.key === key);
+        if (makes(now) && (known || (tried && error.code !== 'deft-said-no') || (needs && before(makes(now)!.in.key)))) {
           // The thing is there by now, but it can have the words of the same card in another window. The same press once more, and the server says so.
           if (now.what.is === 'ask' && now.what.card && isThere(m, now, makes(now)!.in.key) && !onceMore(m).has(now.n)) {
             onceMore(m).add(now.n);

@@ -8,6 +8,7 @@ import { Browser, file, inside, settle, texts, until, write, type Tab } from './
 import { addFiles } from './upload.ts';
 import { tryAgainFor } from '../deft/drafts.ts';
 import { heard, noting } from '../deft/notes.ts';
+import { found } from './reading.ts';
 
 const DAY = 86_400_000, WORDS = 'deft-email:words';
 let it: Browser;
@@ -465,6 +466,46 @@ test('nobody knows what became of a card, and the same card is refused in anothe
   it.kill(two);
   await settle(100);
   expect(one.mail.unsure.map((x) => x.open!.no)).toEqual([undefined]);
+});
+/** The answers of the server to every task from now on, or its own. */
+const taskSays = () => { const real = it.server.fetch, now = { says: null as [string, number] | null, asked: 0 }; it.server.fetch = async (url, init) => { if (!/\/task$/.test(String(url))) return real(url, init); now.asked++; return now.says ? Response.json({ error: { code: now.says[0], text: 'No.', fix: null } }, { status: now.says[1] }) : real(url, init); }; return now; };
+test('two open windows show the same line of which nobody knows, it is there, and the permission is missing: they do not go on asking because of each other', async () => {
+  const one = await it.open(), key = crypto.randomUUID(), task = taskSays();
+  await one.mail.open('proof');
+  task.says = ['not-known', 409];
+  expect(await give(one, 'Ask the mill', key)).toEqual({ is: 'open' });
+  await until(async () => (await it.waits(one)).length === 1);
+  task.says = ['needs-events', 403];
+  const two = await it.open(), links = [{ key }] as Parameters<typeof found>[1];
+  await until(() => two.mail.unsure.length === 1);
+  // Both have heard that it is there, and the second one asks, as when its mail is opened.
+  for (const { mail } of [one, two]) mail.came.push({ at: 0, link: links[0]! });
+  found(two.mail, links);
+  await settle(200);
+  const { asked } = task;
+  await settle(300);
+  expect([task.asked, one.mail.unsure.map((x) => x.open!.no), two.mail.unsure.map((x) => x.open!.no)]).toEqual([asked, [undefined], [undefined]]);
+});
+test('a card is saved in a window that shows that nobody knows of it already, and the permission is gone: that no makes nothing certain either', async () => {
+  const one = await it.open(), key = crypto.randomUUID(), task = taskSays(), text = 'Ask the mill';
+  await one.mail.open('proof');
+  task.says = ['deft-said-no', 409];
+  expect(await give(one, text, key)).toEqual({ is: 'not' });
+  await until(async () => (await it.waits(one)).length === 1);
+  const two = await it.open();
+  await two.mail.open('proof');
+  await until(() => two.mail.unsure.length === 1);
+  task.says = ['not-known', 409];
+  it.clock += 1000;
+  const line = one.mail.unsure[0]!, again = give(one, text, key);
+  one.mail.settled(line);
+  expect(await again).toEqual({ is: 'open' });
+  await until(() => two.mail.unsure.length === 1 && !two.mail.unsure[0]!.open!.no);
+  task.says = ['needs-events', 403];
+  it.clock += 1000;
+  expect(await give(two, text, key)).toEqual({ is: 'open' });
+  await settle(100);
+  expect([one, two].map(({ mail }) => mail.unsure.map((x) => x.open!.no))).toEqual([[undefined], [undefined]]);
 });
 test('the permission is gone when the same card is saved in a second window: nobody says that it was not saved, and tried again nothing is made twice', async () => {
   let gone = true;
