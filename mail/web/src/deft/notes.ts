@@ -17,10 +17,10 @@ export function noting(m: Mail, id: string, text: string): string {
   // Signed out in another window, which has emptied this place.
   if (!who || m.keeper.isLeaving()) return text;
   // Somebody else can have signed in there. Theirs is not touched.
-  const knew = m.begun_.texts.get(id), all = m.foreign() ? new Map<string, string>() : m.begun(), { [id]: there, ...others } = m.keeper.notes(nameOf(who));
+  const knew = m.begun_.texts.get(id), all = m.foreign() ? new Map<string, string>() : m.begun(), { [id]: there } = m.keeper.notes(nameOf(who));
   if (there !== undefined && there !== knew) text = text.trim() ? both(there, text) : there;
   if (text.trim()) all.set(id, text); else all.delete(id);
-  m.keeper.keepNotes(nameOf(who), text.trim() ? { ...others, [id]: text } : others);
+  m.keeper.keepNotes(nameOf(who), { [id]: text.trim() && text });
   return text;
 }
 /** A note that was not taken: all of its words stand in the field of its thread again, before what was begun there since. */

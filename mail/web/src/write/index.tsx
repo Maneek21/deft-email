@@ -41,7 +41,7 @@ export function compose(mode: Mode, more: Partial<Body> = {}): void {
   void fetched(() => import('../ui/Thread.tsx')).then(go.begin, () => { go.end(); away(); });
 }
 type Answer = Exclude<Mode, 'new'>;
-/** `answer` comes from answer.ts, when the editor is loaded. `soon`: an answer was asked for and has not begun yet, so what is typed belongs to it. `ahead`: a draft that was begun by typing, and what was typed, until its editor is there. `now` is what stands in the draft by that. `to`: it is for the line To, where a new message to nobody begins, and `text` is only the address that is not finished. `over`: whoever went on to another button means that one, and what was typed stays. */
+/** `answer` comes from answer.ts, when the editor is loaded. `soon`: an answer was asked for and has not begun yet, so what is typed belongs to it. `ahead`: a draft that was begun by typing, and what was typed, until its editor is there. `now` is what stands in the draft by that. `to`: it is for the line To, where a new message to nobody begins: `text` is only the address that is not finished, and `before` are those that are. `over`: whoever went on to another button means that one, and what was typed stays. */
 export const begins: { answer?: (thread: string, mode: Answer) => void; soon: { id: string; mode: Answer; row?: ReturnType<typeof mail.book.row>; end: () => void } | null; ahead: { key: string; before: string; text: string; now: string; to?: boolean; over?: boolean } | null } = { soon: null, ahead: null };
 const unsaved = () => get().unsaved && (toast('Save what you changed here first.'), true);
 const first = (id: string) => calledBefore.get(id) ?? id;
@@ -84,14 +84,14 @@ export function typeAhead(sign: string): boolean {
   if (ahead.over || !(letter || back || sign === 'Enter' || sign === 'Tab')) return false;
   // Another tab has written in it: that stays, and this goes on below it.
   if (!to && one.body.html !== ahead.now) { ahead.before = one.body.html ?? ''; ahead.text = ''; }
-  // The one that is not finished stands there too, and goes on. Without letters, Backspace takes out the last one. Whom another tab has put in stays.
-  const at = !to ? -1 : half ? to.findLastIndex((x) => x.email === half) : back && !ahead.text ? to.length - 1 : -1;
+  // The one that is not finished stands there too, and goes on. Without letters, Backspace takes out the last one that was typed here. Whom another tab has put in stays.
+  const at = !to ? -1 : half ? to.findLastIndex((x) => x.email === half) : back && !ahead.text ? to.findLastIndex((x) => ahead.before.split('\n').includes(x.email)) : -1;
   if (to && at >= 0) to.splice(at, 1);
   ahead.text = back ? ahead.text.slice(0, -1) : ahead.text + (letter ? sign : '\n');
   if (to) {
     const [now] = ahead.text.split(/[,;\n]/), email = now!.trim();
     if (email) to.push({ name: '', email });
-    if (now !== ahead.text) ahead.text = '';
+    if (now !== ahead.text) { ahead.text = ''; ahead.before += `\n${email}`; }
   }
   mail.drafts.write(one.id, to ? { to } : { html: ahead.now = ahead.before + asHtml(ahead.text) });
   // The store of this browser can need a moment longer than the next reload.
@@ -124,6 +124,6 @@ export function putAway(one = mail.drafts.all.get(get().writing ?? '')): void {
 }
 
 // ── Sending, for screens that are there before the editor ────────
-type Going = Omit<typeof import('./going.ts'), 'goes' | 'hours'>;
+type Going = Omit<typeof import('./going.ts'), 'goes'>;
 const going = <K extends keyof Going>(name: K) => async (...all: Parameters<Going[K]>): Promise<Awaited<ReturnType<Going[K]>> | undefined> => { const how = await fetched(() => import('./going.ts')).catch(away); return how ? await (how[name] as (...all: unknown[]) => ReturnType<Going[K]>)(...all) as Awaited<ReturnType<Going[K]>> : undefined; };
 export const sendDraft = going('sendDraft'), stopSending = going('stopSending'), leaveList = going('leaveList');

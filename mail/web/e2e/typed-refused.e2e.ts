@@ -192,6 +192,13 @@ test('a permission that Deft wants after an answer was lost leaves it open what 
   await expect.poll(async () => { await page.clock.runFor(500); return toasts(page).innerText(); }).toContain('Deft must first allow Email to make events.');
   await expect(line(page)).toContainText('Nobody knows whether “Look at the proof” was saved in Deft.');
   await expect(toasts(page)).not.toContainText('was not saved in Deft');
+  // Back from there it stands above its mail still, and the same press goes on. No card opens in which a change would be lost.
+  await toasts(page).getByRole('button', { name: 'Allow in Deft' }).click();
+  await expect(line(page)).toContainText('Nobody knows whether “Look at the proof” was saved in Deft.');
+  await expect(event).toHaveCount(0);
+  await line(page).getByRole('button', { name: 'Try again' }).click();
+  await expect(page.locator('a.chip')).toHaveCount(1);
+  await expect(line(page)).toHaveCount(0);
 });
 
 test('"Open it again" in a message asks before it takes the place of a card with something typed in it', async ({ page }) => {

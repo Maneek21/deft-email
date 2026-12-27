@@ -131,6 +131,29 @@ test('a label that is made for a mail takes nothing from what was opened since',
   await expect(task.locator('#task-title')).toHaveValue('Ask for a cooler grey');
 });
 
+test('a folder that is made for a mail takes nothing from what was opened since, and leaves the thread open', async ({ page }) => {
+  standInOnly(page, 'an answer that is held back, and a mailbox with folders');
+  test.skip(isPhone(page), 'The settings cover the list there.');
+  await open(page);
+  await page.evaluate(() => { const it = window.standIn as unknown as { boxes: { id: string; folders?: boolean }[]; box: (id: string) => object; tell: (event: object) => void }; for (const one of it.boxes) { one.folders = true; it.tell({ is: 'mailbox', mailbox: it.box(one.id) }); } });
+  await openRow(page, 'proof');
+  await page.keyboard.press('l');
+  await page.getByRole('menuitem', { name: 'New folder' }).click();
+  const window_ = page.getByRole('dialog', { name: 'New folder' }), task = page.getByRole('dialog', { name: 'New task' });
+  await window_.getByLabel('Name').fill('Travel');
+  const one = await hold(page, /^POST .*labels$/);
+  await page.keyboard.press('Enter');
+  await one.held();
+  await page.keyboard.press('Escape');
+  await expect(window_).toHaveCount(0);
+  await newTask(page);
+  await task.locator('#task-title').fill('Ask for a cooler grey');
+  await one.go();
+  await expect(toasts(page)).toContainText('Moved to Travel.');
+  await expect(page.getByRole('dialog', { name: 'Throw it away?' })).toHaveCount(0);
+  await expect(task.locator('#task-title')).toHaveValue('Ask for a cooler grey');
+});
+
 test('an event rests while Deft is asked for the permission, and whoever closes it meanwhile stays here', async ({ page }) => {
   standInOnly(page, 'an answer that is held back');
   await open(page, 'asks');

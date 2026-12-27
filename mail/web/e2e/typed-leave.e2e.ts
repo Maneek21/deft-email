@@ -1,7 +1,7 @@
 /** Whatever was typed in a form goes only after a question, the same one everywhere. Without a word of the person nothing is asked. */
 import { expect, type Locator, type Page } from '@playwright/test';
 import { newTask } from './deft-states.ts';
-import { command, openSettings, reply, toasts } from './hand.ts';
+import { command, goTo, openSettings, reply, toasts } from './hand.ts';
 import { openReplies } from './habit-states.ts';
 import { ALWAYS, fromThread, openAway, ruleWindow, tried } from './rule-states.ts';
 import { isPhone, open, openRow, row, standInOnly, test } from './page.ts';
@@ -102,6 +102,8 @@ test('on the way to a permission the browser asks for whatever does not go along
   await button(page, 'Switch it on').click();
   await button(page, 'Go to Google').click();
   await expect.poll(() => told).toEqual(['beforeunload']);
+  await expect(button(page, 'Go to Google')).toHaveAttribute('aria-busy', 'false', { timeout: 6000 });
+  // They have stayed, and so has what they typed.
   await expect(window_.getByRole('textbox', { name: 'Your words' })).toHaveValue('I am away.');
   await expect(name).toHaveValue('Studio');
 });
@@ -167,6 +169,17 @@ test('a rule', async ({ page }) => {
   await away(page).click();
   await expect(page.getByRole('dialog', { name: ALWAYS })).toHaveCount(0);
 });
+test('the browser asks before the page goes with half a word in the menu of a rule', async ({ page }) => {
+  await open(page);
+  await fromThread(page, 'lena'); await tried(page);
+  const asks = () => page.evaluate(() => { const event = new Event('beforeunload', { cancelable: true }); dispatchEvent(event); return event.defaultPrevented; }), half = page.getByRole('textbox', { name: 'An address, or a domain' });
+  await page.locator('.rule-says .rule-word').first().click();
+  expect(await asks()).toBe(false);
+  await half.pressSequentially('lena@quist');
+  await expect.poll(asks).toBe(true);
+  await half.fill('');
+  await expect.poll(asks).toBe(false);
+});
 test('"Save as reply"', async ({ page }) => {
   await open(page); await reply(page);
   await page.keyboard.type('We are open from nine to five.');
@@ -188,6 +201,29 @@ test('what was typed for Defty stays with its mail, and goes without a question'
     await begin();
     await expect(field, name).toHaveValue(words);
   }
+  // By everything else that leads away from it.
+  if (isPhone(page)) {
+    await page.getByRole('navigation', { name: 'This thread' }).getByRole('button', { name: 'Archive' }).click();
+    await expect(panel).toHaveCount(0);
+    await toasts(page).getByRole('button', { name: 'Undo' }).click();
+  } else {
+    await goTo(page, 'Inbox');
+    for (const id of ['ravi', 'lena']) await row(page, id).getByRole('checkbox').click({ force: true });
+    await expect(panel).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await openRow(page, 'ravi');
+    await openRow(page, 'proof');
+    if (!await panel.count()) await begin();
+    await expect(field, 'chosen rows').toHaveValue(words);
+    await command(page, 'saltmarsh proof'); await page.keyboard.press('Escape');
+    await button(page, /^New message/).first().click();
+    await expect(page.locator('.composer')).toBeVisible();
+    await button(page, 'Close, keep as draft').click();
+  }
+  await expect(question(page)).toHaveCount(0);
+  await openRow(page, 'proof');
+  if (!await panel.count()) await begin();
+  await expect(field).toHaveValue(words);
   // Also when the page is loaded anew, and beside no other mail.
   await page.reload();
   await openRow(page, 'ravi');
