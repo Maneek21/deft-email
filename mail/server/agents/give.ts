@@ -149,8 +149,9 @@ export async function wholeOf(deps: Deps, who: Agent, thread: Thread, point: Poi
 export async function wordsOf(deps: Pick<Deps, 'store'>, { html, quoted, missing }: Message, first: boolean): Promise<SeenWords> {
   if (missing !== null) return { text: '', left: [] };
   const own = await look(deps, html), older = first && quoted ? await look(deps, quoted) : null;
-  if (!older?.text) return own;
-  return { text: `${own.text}\n\n${older.text.split('\n').map((line) => `> ${line}`).join('\n')}`.trim(), left: [...own.left, ...older.left] };
+  if (!older) return own;
+  // Nothing of it can be left to see, and still words were left out.
+  return { text: older.text ? `${own.text}\n\n${older.text.split('\n').map((line) => `> ${line}`).join('\n')}`.trim() : own.text, left: [...own.left, ...older.left] };
 }
 /** How it stands with a mail of ours. One that has gone needs no words. */
 const sendingOf = ({ outgoing: out }: Message): string | null => (!out || out.state === 'accepted' ? null : [STATE[out.state].row, ...(out.state === 'scheduled' ? [time(out.goesAt)] : [])].join(': '));
