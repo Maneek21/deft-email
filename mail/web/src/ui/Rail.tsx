@@ -1,11 +1,11 @@
 import '../styles/later.css';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BookOpen, CalendarDays, CircleCheck, Circle, CircleDotDashed, CircleSlash, Lock, Mail, Plus, type LucideIcon } from 'lucide-react';
 import type { DeftLink } from '../../../shared/types.ts';
 import { GONE, goneTip, isDone, linkTo, localDay, useBeside, useWaiting } from '../deft/links.tsx';
 import { notesOf, noting, waitingNotes } from '../deft/notes.ts';
 import { show } from '../lib/actions.ts';
-import { intoThread } from '../lib/commands.ts';
+import { into, intoThread } from '../lib/commands.ts';
 import { addNote } from '../lib/deeds.ts';
 import { mail, set, useApp, useMail, whenBack } from '../lib/store.ts';
 import { dayDiff, dueWord, when, whenFull } from '../lib/time.ts';
@@ -64,6 +64,9 @@ function Notes({ id, shared }: { id: string; shared: boolean }) {
   useMail((m) => m.notes.get(id)); useMail((m) => m.came);
   const notes = notesOf(mail, id), waiting = JSON.parse(useMail((m) => JSON.stringify(waitingNotes(m, id)))) as ReturnType<typeof waitingNotes>, me = useMail((m) => m.me?.person), [text, setText] = useState(() => mail.begun().get(id) ?? ''), back = useMail((m) => m.begun().get(id) ?? '');
   const write = (next: string) => { setText(next); noting(mail, id, next); };
+  // Asked for before the field was here. Whoever types somewhere else by now stays there.
+  const field = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { if (into.note !== id) return; into.note = null; if (!document.activeElement?.matches('input, textarea, [contenteditable="true"]')) field.current?.focus(); }, [id]);
   // A note that was not taken comes back into the field.
   useEffect(() => { if (back.trim()) setText(back); }, [back]);
   const say = () => { const words = text.trim(); if (!words) return; write(''); void addNote(id, words, shared); };
@@ -73,7 +76,7 @@ function Notes({ id, shared }: { id: string; shared: boolean }) {
     {notes.map((one) => line(one.id, one.who, when(one.at), one.text, shared && one.own))}
     {me && waiting.map((one, i) => line(`waiting-${i}`, me.id, shared && one.shared ? 'Saving, for the team' : 'Saving, for you alone', one.text, shared && !one.shared))}
     <form className="note-form" onSubmit={(event) => { event.preventDefault(); say(); }}>
-      <textarea id="team-note" className="input" rows={2} maxLength={10_000} aria-label={shared ? 'Private note for the team' : 'Private note'} placeholder={notes.length ? (shared ? 'Answer, or add a note' : 'Add a note') : shared ? 'A note only your team can see' : 'A note only you can see'} value={text} onChange={(event) => write(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); say(); } if (event.key === 'Escape' && !event.currentTarget.closest('[role="dialog"]')) { event.preventDefault(); intoThread(id); } }} />
+      <textarea ref={field} id="team-note" className="input" rows={2} maxLength={10_000} aria-label={shared ? 'Private note for the team' : 'Private note'} placeholder={notes.length ? (shared ? 'Answer, or add a note' : 'Add a note') : shared ? 'A note only your team can see' : 'A note only you can see'} value={text} onChange={(event) => write(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); say(); } if (event.key === 'Escape' && !event.currentTarget.closest('[role="dialog"]')) { event.preventDefault(); intoThread(id); } }} />
       {text.trim() && <button type="submit" className="btn secondary small">Add note</button>}
     </form>
   </section>;

@@ -485,7 +485,26 @@ test('a notice that stands there when the page opens pushes nothing down', async
   expect([...new Set(await page.evaluate(() => (window as unknown as { tops: number[] }).tops))]).toHaveLength(1);
 });
 
-
+test('the note that is asked for before it is here has the keyboard when it comes, unless somebody types elsewhere by then', async ({ page }) => {
+  test.skip(isPhone(page), 'a keyboard');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  for (const elsewhere of [false, true]) {
+    let come = () => {};
+    const late = new Promise<void>((done) => { come = done; });
+    await page.route('**/Rail-*.js', async (route) => { await late; await route.continue(); });
+    await open(page);
+    await openRow(page, 'proof');
+    await page.keyboard.press('Shift+n');
+    await expect(page.locator('#team-note')).toHaveCount(0);
+    if (elsewhere) await page.locator('#mail-search').click();
+    // Longer than a moment.
+    await page.waitForTimeout(400);
+    come();
+    await expect(page.locator('#team-note')).toBeVisible();
+    await expect(page.locator(elsewhere ? '#mail-search' : '#team-note')).toBeFocused();
+    await page.unroute('**/Rail-*.js');
+  }
+});
 test('Escape out of a private note, and folding all messages, leave the keyboard in the thread', async ({ page }) => {
   test.skip(isPhone(page), 'a keyboard');
   await page.setViewportSize({ width: 1440, height: 900 });
