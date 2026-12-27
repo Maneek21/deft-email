@@ -26,10 +26,15 @@ function begin(thread: Thread, mode: Exclude<Mode, 'new'>) {
 export function answer(id: string, mode: Exclude<Mode, 'new'>, typed = '', late = false): void {
   const thread = mail.threads.get(id), here = () => Boolean(mail.threads.get(id)?.messages.length), waiting = mail.drafts.ofThread(id), turns = waiting && waiting.body.mode !== mode && !mail.sending(waiting.id);
   if (!waiting && thread && !sends(mail.mailbox(thread.mailbox))) { toast('You may not send from this mailbox.', { fix: 'Ask whoever shares it with you for more.' }); return; }
-  // The key came before the text did. The answer begins as soon as it is here, and until then no key is one for the thread. Nobody waits for that longer than a moment.
+  // The key came before the text did. The answer begins as soon as it is here, and until then no key is one for the thread. Nobody waits for that longer than a moment, but whoever is in the middle of a sentence is not stopped in it: the next letter would archive the thread.
   if (!here() && (!waiting || turns) && !late && mail.line.up && !mail.missing.has(id)) {
-    const go = soon(id, mode, (all) => answer(id, mode, all, true), typed), end = () => { stop(); clearTimeout(clock); go(); };
-    const stop = mail.subscribe(() => { if (here() || mail.missing.has(id)) end(); }), clock = setTimeout(end, 4000);
+    const one = soon(id, mode, (all) => answer(id, mode, all, true), typed);
+    let said = false;
+    const look = (late = mail.missing.has(id)) => {
+      if (begins.soon === one && !here() && (!late || one.typed)) { if (late && !said) { said = true; toast('The text of this thread is not here yet. What you type waits for it.', { ms: 8000 }); } return; }
+      stop(); clearTimeout(clock); one.begin();
+    };
+    const stop = mail.subscribe(() => look()), clock = setTimeout(() => look(true), 4000);
     void mail.open(id);
     return;
   }

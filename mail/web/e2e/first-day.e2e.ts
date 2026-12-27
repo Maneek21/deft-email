@@ -220,13 +220,30 @@ test('what was typed for a reply that has not begun is offered again, also when 
   await button(page, 'Write it').click();
   await expect(editor(page)).toHaveText('Yes');
   await page.keyboard.press('Escape');
-  // Nobody waits longer than a moment, and the words are not lost by that either.
-  await slow(7000);
+  // Longer than a moment: whoever is in the middle of a sentence goes on with it, and no letter is a key for the thread.
+  await slow(6000);
   await rows.nth(5).click(); await page.keyboard.press('r'); await page.keyboard.type('Soon');
-  await expect(toasts).toContainText('“Soon” is in no reply yet.', { timeout: 6000 });
+  await expect(toasts).toContainText('What you type waits for it.', { timeout: 6000 });
   await expect(page.locator('.composer')).toHaveCount(0);
-  await button(page, 'Write it').click();
-  await expect(editor(page)).toHaveText('Soon', { timeout: 6000 });
+  await page.keyboard.type(', else e');
+  await expect(editor(page)).toHaveText('Soon, else e', { timeout: 6000 });
+  await expect(toasts).not.toContainText('archived');
+});
+test('a reply that waits for the text takes no keyboard out of another field, and offers what was typed', async ({ page }) => {
+  test.skip(isPhone(page));
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  await openRow(page, 'lead');
+  await put(page, { slow: 1500 });
+  await turn(page, 'mailFrom', 'more', 'lena', 'One more thing');
+  await row(page, 'more').locator('[data-main]').click();
+  await page.keyboard.press('r'); await page.keyboard.type('Hi');
+  const note = page.locator('#team-note');
+  await note.focus();
+  await expect(page.locator('.toasts')).toContainText('“Hi” is in no reply yet.');
+  await page.waitForTimeout(2500);
+  await expect(page.locator('.composer')).toHaveCount(0);
+  await expect(note).toBeFocused();
 });
 test('the menu of a mail does what it says, also when the mail counts as read meanwhile', async ({ page }) => {
   test.skip(isPhone(page));

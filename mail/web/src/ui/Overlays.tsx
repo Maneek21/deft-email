@@ -94,8 +94,8 @@ function Palette() {
   const commands = useMemo(() => (q ? [...ready, ...more].flatMap((one) => { const n = fits(q, nameOfCommand(one), `${one.name} ${one.note ?? ''}`, one.id); return n === null ? [] : [{ one, n }]; }).sort((x, y) => x.n - y.n).slice(0, 7).map((x) => x.one) : ready), [q, ready, more]);
   // Only rows that are here already. The whole mail is searched with "/".
   const rows = useMemo(() => { const words = q.split(/\s+/); return q.length < 2 ? [] : [...mail.book.base.values()].filter((row) => { const all = `${row.subject} ${row.people.map((one) => `${one.name} ${one.email}`).join(' ')}`.toLowerCase(); return words.every((word) => all.includes(word)); }).sort((a, b) => b.at - a.at).slice(0, 5); }, [q]);
-  // Whatever was typed can be a word in a mail too. Over another window, or a setting that is not saved, it is not offered: what was typed there would be lost by a word that is no command.
-  const alone = useMemo(() => !get().overlay?.under && !get().unsaved, []), total = commands.length + rows.length + Number(q !== '' && alone);
+  // Whatever was typed can be a word in a mail too. Over another window or the settings it is not offered: what was typed there would be lost by a word that is no command.
+  const alone = useMemo(() => !get().overlay?.under && !get().setup, []), total = commands.length + rows.length + Number(q !== '' && alone);
   const run = (i: number) => {
     // Whatever was open under it goes too: the command is for the mail.
     set({ overlay: null });
