@@ -27,7 +27,7 @@ export function pressed(row: ThreadRow, one: Do, sawAt: number, labels: Readonly
     case 'read': return !one.read || !newer ? { ...row, unread: !one.read } : row;
     case 'star': return { ...row, starred: one.star };
     case 'group': return { ...(one.group === 'needs' ? row : unasked(row)), group: one.group, why: one.group === 'rest' ? null : one.group === row.group ? row.why : one.group === 'needs' ? 'You moved it here' : 'You are waiting for an answer' };
-    case 'own': return { ...row, owner: one.person };
+    case 'own': return { ...(one.person === null ? row : heard(row)), owner: one.person };
     // New mail in it goes along too: it is what skips the inbox from now on.
     case 'mute': return one.on ? { ...seen(row), muted: true, places: [...new Set(row.places.map((place) => (place === 'inbox' || place === 'snoozed' ? 'archive' : place)))], snoozedUntil: null } : heard(row);
     case 'label': {

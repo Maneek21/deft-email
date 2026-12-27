@@ -68,7 +68,7 @@ In Email itself you may not find these at once:
 - **A reminder.** The bell beside **Send** reminds you if nobody answers: the mail then comes back to the top of your inbox, and until then it stands under **Waiting**.
 - **A time in your own words.** In **Snooze**, **Remind me** and **Send later** you can type it: `fri 9`, `in 2 weeks`, `jan 24`. The first line says what was understood, and Enter takes it.
 - **Send and archive.** The arrow beside **Send** takes the thread out of the inbox together with your answer. Under **Preferences** in the settings you can have it always.
-- **Mute.** Key `m`: new mail in this thread skips the inbox and says nothing, until you write in it or somebody names you in a note. `is:muted` finds what is muted.
+- **Mute.** Key `m`: new mail in this thread skips the inbox and says nothing, until you write in it, somebody names you in a note, or it is given to somebody. `is:muted` finds what is muted.
 - **By hand.** Drag a row, or all chosen ones, onto a place, a folder or a label in the menu at the left. The box over the list chooses all of them at once.
 - **Saved replies.** A text you often write can be kept. Type `/` at the beginning of an empty line to call it, and change yours in the settings.
 - **A mailbox you share.** In its settings you choose whose name others see on its mail.

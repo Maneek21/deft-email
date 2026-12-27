@@ -72,7 +72,8 @@ function plan(action: Action, mailbox: string, messages: StoredMessage[], known:
     case 'group': return { steps: [], group: action.group };
     case 'own':
       if (known.own && !known.own.can(mailbox)) throw known.own.reads(mailbox) ? new Refusal(409, 'not-allowed', 'This person may not answer in this mailbox.', 'Choose somebody else.') : new Refusal(409, 'not-allowed', 'This person can not open this mailbox.', 'Share it with them first.');
-      return { steps: [], owner: known.own?.person ?? null };
+      // Whoever is given one hears of it again.
+      return { steps: [], owner: known.own?.person ?? null, ...(known.own ? { mute: false } : {}) };
     case 'remind': return { steps: [], wait: action.at === null ? 'over' : { at: action.at } };
     case 'mute': return action.on ? { steps: to(of('inbox', 'snoozed'), 'archive'), wait: 'seen', mute: true } : { steps: [], mute: false };
   }

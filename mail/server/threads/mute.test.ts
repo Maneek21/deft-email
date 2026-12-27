@@ -172,6 +172,13 @@ describe('who', () => {
     expect(row().muted).toBe(true);
     await note(['u_jonas']);
     expect(row().muted).toBeUndefined();
+    // Given to somebody it ends too, and an undo brings back both.
+    await mute(true, jonas);
+    const id = randomUUID(), give = (person: string | null, id = randomUUID()) => it.maya.ask('act', { in: { id, threads: [{ id: thread(), seen: row().version }], do: 'own', person } });
+    expect([(await give(null)).status, row().muted]).toEqual([200, true]);
+    expect([(await give('u_maya', id)).status, row().owner, row().muted]).toEqual([200, 'u_maya', undefined]);
+    expect([(await it.maya.ask('undo', { params: { id } })).status, row().owner, row().muted]).toEqual([200, null, true]);
+    await give('u_maya');
     await writes({ from: INES });
     expect(await list('inbox', hanne)).toEqual(['Plan']);
   });

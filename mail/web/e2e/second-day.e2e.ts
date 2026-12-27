@@ -294,6 +294,27 @@ test('a row is dragged onto the archive, and comes back with undo', async ({ pag
   await settled(page);
   expect(await moves(page)).toEqual(['move']);
 });
+test('a row of a shared mailbox is dragged onto “Given to me”, and onto “Nobody has it” again', async ({ page }) => {
+  test.skip(isPhone(page), 'It is for the mouse.');
+  await open(page);
+  // One of a mailbox that is not shared is nobody's to give.
+  await take(page, 'proof', nav(page, /^Given to me/));
+  await expect(nav(page, /^Given to me/)).not.toHaveAttribute('data-takes', '');
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await take(page, 'lead', nav(page, /^Given to me/));
+  await expect(card(page)).toHaveText('1 thread to you');
+  await expect(nav(page, /^Nobody has it/)).not.toHaveAttribute('data-takes', '');
+  await page.mouse.up();
+  await expect(toasts(page)).toContainText('You have it now.');
+  await expect(row(page, 'lead').locator('.row-has')).toHaveAccessibleName('You have it');
+  await take(page, 'lead', nav(page, /^Nobody has it/));
+  await expect(card(page)).toHaveText('1 thread to nobody');
+  await page.mouse.up();
+  await expect(toasts(page)).toContainText('Nobody has it now.');
+  await settled(page);
+  expect(await moves(page)).toEqual(['own', 'own']);
+});
 test('all chosen rows go together, onto a label and into a folder of their mailbox', async ({ page }) => {
   test.skip(isPhone(page), 'It is for the mouse.');
   await open(page); await wide(page);

@@ -70,7 +70,7 @@ A muted thread is one row in the workspace file (`mutes`), beside `snoozes`, so 
 
 New mail in it goes the way of a rule: in the step that stores the mail, after the rules had their say, it is filed in the archive as an action that nobody pressed. So the inbox never shows it, no device is told, the provider hears of it once, and mail that a rule has filed already is not moved again. A thread that sleeps and is muted does not wake up in the inbox.
 
-It ends when a mail of ours has gone in that thread, also from another program, when a note names somebody in it, and when somebody puts it back into the inbox, here or elsewhere, or snoozes it. Ending it moves nothing. Who waits for an answer in it is still told when nobody has written; the answer itself lies in the archive.
+It ends when a mail of ours has gone in that thread, also from another program, when a note names somebody in it, when it is given to somebody, and when somebody puts it back into the inbox, here or elsewhere, or snoozes it. Ending it moves nothing. Who waits for an answer in it is still told when nobody has written; the answer itself lies in the archive.
 
 ## Rules
 

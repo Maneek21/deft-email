@@ -630,7 +630,7 @@ export class StandIn {
         const folder_ = what.do === 'label' && this.labels.find((one) => one.id === what.label)?.kind === 'folder';
         // What somebody does by hand counts, and an answer that is on its way takes nothing along any more.
         if (['move', 'snooze', 'mute'].includes(what.do) || folder_) for (const id of this.leaves.keys()) if (this.outgoing.get(id)?.thread === here.id) this.leaves.delete(id);
-        if ((what.do === 'move' && what.to === 'inbox') || what.do === 'snooze' || (folder_ && !what.on)) here.muted = false;
+        if ((what.do === 'move' && what.to === 'inbox') || what.do === 'snooze' || (folder_ && !what.on) || (what.do === 'own' && what.person !== null)) here.muted = false;
         const put = (place: Place) => { for (const one of here.messages) if (one.since <= seen && (one.place !== 'sent' || place === 'bin')) one.place = place; };
         switch (what.do) {
           case 'move': put(what.to); here.snoozedUntil = null; break;
