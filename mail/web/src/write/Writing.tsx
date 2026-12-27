@@ -35,6 +35,8 @@ import { Choose, OnItsWay, Waits } from './Underway.tsx';
 import './write.css';
 
 begins.answer = answer;
+// Another tab has written in the same draft. What stands in this editor goes on as the other version of it.
+mail.onParted = (from, to) => { const { writing } = get(); if (writing && mail.drafts.all.now(writing) === from) set({ writing: to }); };
 const TITLES = { reply: 'Reply', all: 'Reply all', forward: 'Forward', new: 'New message' };
 /** After the last key, and at the latest a second after the first one: whoever writes without a pause is saved each second. */
 const PAUSE = 400, LONGEST = 1000;
@@ -73,8 +75,8 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   const { to = [], cc = [], bcc = [], files = [], subject = '', signature = true, quote = true, mode, html = '', from = '', answers = null, remind = null } = one.body, fresh = useApp((s) => s.alone) || !one.body.thread;
   /** An answer that was begun before the text of its mail was here lacks what it answers, and whom it goes to. */
   const lacks = mode !== 'new' && !answers && !one.draft?.writtenBy && !one.author && one.body.thread, comes = Boolean(lacks && thread?.id === lacks && thread.messages.length);
-  /** What was typed before this editor was here stands in it already, and the next letter goes on with it. */
-  const [ahead] = useState(() => begins.ahead?.key === one.key), [late, setLate] = useState(false);
+  /** What was typed before this editor was here stands in it already, and the next letter goes on with it: in the text, or in the line To. */
+  const [early] = useState(() => (begins.ahead?.key === one.key ? begins.ahead : null)), ahead = early !== null && !early.to, [late, setLate] = useState(false);
   /** The server has no such thread any more, and takes no answer to a mail that is not there. The words can still go. */
   const orphan = useMail((m) => { const its = one.body.thread; return Boolean(its && !m.book.row(its) && m.missing.get(its)?.status === 404); });
   const section = useRef<HTMLElement>(null), rich = useRef<Rich>(null!), pick = useRef<HTMLInputElement>(null), pickPicture = useRef<HTMLInputElement>(null), later = useRef<HTMLButtonElement>(null), bell = useRef<HTMLSpanElement>(null);
@@ -279,7 +281,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   const outside = box?.shared ? nameOutside(box, senders.find((x) => `${x.mailbox} ${x.email}` === sender)?.name ?? box.sendAs.find((x) => x.email === from)?.name ?? '', mail.me?.person.name ?? '') : null;
   const bellButton = <span ref={bell} className="bell"><IconButton icon={Bell} size={phone ? 20 : 15} label="Remind me if nobody answers" aria-haspopup="dialog" aria-pressed={remind !== null} onClick={pickRemind} /></span>;
   const own = box?.signature.trim() ? box.signature : '';
-  const people = (line: Line, label: string, value: Address[]) => <People label={label} value={value} whole={whole} others={[...to, ...cc, ...bcc].filter((x) => !value.includes(x))} focus={line === focus.line ? focus.n : 0} wrong={bad?.line === line ? bad.text : null} typed={typed} onChange={(next) => write({ [line]: next })} />;
+  const people = (line: Line, label: string, value: Address[]) => <People label={label} start={line === 'to' && early?.to ? early.text : ''} value={value} whole={whole} others={[...to, ...cc, ...bcc].filter((x) => !value.includes(x))} focus={line === focus.line ? focus.n : 0} wrong={bad?.line === line ? bad.text : null} typed={typed} onChange={(next) => write({ [line]: next })} />;
 
   return (
     <section ref={leaving} className={`composer${fresh ? ' fresh' : ''}`} data-whole={whole || undefined} aria-label={TITLES[mode]} onKeyDown={keys}

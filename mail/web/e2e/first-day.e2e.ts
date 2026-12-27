@@ -227,6 +227,21 @@ test('a reply that waits for the text does not open over what the person has gon
   await rest();
   await expect(page.locator('.composer')).toHaveCount(0);
 });
+test('what is typed for a new message before the editor is here stands in To', async ({ page }) => {
+  test.skip(isPhone(page));
+  let come!: () => void;
+  const late = new Promise<void>((go) => { come = go; });
+  await page.route('**/Thread-*.js', async (route) => { await late; await route.continue(); });
+  await open(page);
+  await expect(page.locator('.row[data-row]').first()).toBeVisible();
+  await page.keyboard.press('c'); await page.keyboard.type('adaa'); await page.keyboard.press('Backspace');
+  come();
+  const to = page.getByLabel('To', { exact: true });
+  await expect(to).toBeFocused();
+  await expect(to).toHaveValue('ada');
+  await page.keyboard.type('@post.example,');
+  await expect(page.locator('.to-chip')).toHaveText([/ada@post\.example/]);
+});
 test('what is typed before the editor and the store are here is there after a reload, and Tab goes on to other buttons', async ({ page, quiet }) => {
   test.skip(isPhone(page));
   let away = true;
