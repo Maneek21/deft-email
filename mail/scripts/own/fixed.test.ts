@@ -4,7 +4,7 @@ import type { ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import type { Page } from '../../test/help/server.ts';
-import { install, later, NOW, numbered, putTogether, root, signIn, type Computer } from '../test/computer.ts';
+import { install, later, NOW, numbered, putTogether, root, signIn, until, type Computer } from '../test/computer.ts';
 import { desk, OPEN } from '../test/desk.ts';
 import { packed, standIn } from '../test/github.ts';
 import { readSettings } from './settings.ts';
@@ -127,7 +127,8 @@ test('nothing that u finds takes the place of this version unless it is a whole,
     one.mark();
     one.type('u');
     await one.shows(words).catch((error: Error) => { throw new Error(`${name}: ${error.message}`); });
-    expect([name, github.asked.filter((path) => path !== LIST && path !== `${FOLDER}${NEXT}`), existsSync(it.places.fresh), readSettings(it.places).version, (await page.ask('me')).status]).toEqual([name, [], false, version, 200]);
+    await until(() => !existsSync(it.places.fresh), `${name}: the folder that was fetched stays`);
+    expect([name, github.asked.filter((path) => path !== LIST && path !== `${FOLDER}${NEXT}`), readSettings(it.places).version, (await page.ask('me')).status]).toEqual([name, [], version, 200]);
   }
   expect([await versionAt(base), await drafts(page), readSettings(it.places).replaced]).toEqual([NOW, [DRAFT], replaced]);
 }, 180_000);
@@ -147,5 +148,7 @@ test('a place of one\'s own for new versions is asked and GitHub is not, and a l
   two.mark();
   two.type('u');
   await two.shows(`You have version ${NEXT}, and the newest one to be had is ${NOW}. That is an older one, so Email stays as it is.`);
-  expect([await versionAt(base), existsSync(it.places.fresh), github.asked]).toEqual([NEXT, false, ['here/mine', 'here/mine']]);
+  // What was fetched goes right after the window has said it.
+  await until(() => !existsSync(it.places.fresh), 'the folder that was fetched stays');
+  expect([await versionAt(base), github.asked]).toEqual([NEXT, ['here/mine', 'here/mine']]);
 }, 180_000);
