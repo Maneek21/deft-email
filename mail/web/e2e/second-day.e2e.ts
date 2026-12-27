@@ -422,6 +422,11 @@ test('when more is in the place than is here, the bar says so', async ({ page })
   await page.getByRole('heading', { name: 'All mail' }).hover(); await box(page).click();
   const [, n = '', of = ''] = /^([\d,]+) of ([\d,]+) chosen$/.exec((await page.locator('.chosen-bar p').textContent())!) ?? [], count = (text: string) => Number(text.replace(/,/g, ''));
   expect(count(n)).toBeGreaterThan(20); expect(count(of)).toBeGreaterThan(2400); expect(count(of)).toBeGreaterThan(count(n));
+  // How many a search would find in the end nobody knows, but that there is more.
+  await page.keyboard.press('Escape'); await page.keyboard.press('/'); await page.keyboard.type('the');
+  await expect(page.locator('.search-line')).toContainText('More than');
+  await page.getByRole('heading', { name: 'Search' }).hover(); await box(page).click();
+  await expect(page.locator('.chosen-bar p')).toHaveText(/^\d+ chosen, and there is more$/);
 });
 
 // ── The next one, and three small ones ──────────────────────────
