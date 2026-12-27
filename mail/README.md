@@ -249,7 +249,7 @@ Each version has a name, and this guide names the newest one. So read it [here](
    git describe --tags
    ```
 
-   *It says `mail-v` and a number.* When it says anything else, you have a copy from before there were versions. Then write down what `git rev-parse HEAD` says.
+   *It says `mail-v` and a number.* When it says anything else, you have a copy from before there were versions. Then write down what `git rev-parse HEAD` says. After an update that did not get to its end it names the new version already: the one that runs stands in the settings, under **Backup and server**.
 
    **Go on only when the number in step 3 is higher than yours.** Now and then a version is taken back, and then this guide names the one before for a while. Stay on yours until there is a higher one: an older one may not be able to read your data.
 2. **Keep a backup from before.** This makes a new one, and puts it with its files into a folder of its own, where it is not tidied away. It can take some minutes:
@@ -257,7 +257,7 @@ Each version has a name, and this guide names the newest one. So read it [here](
    ```sh
    NOW=email-$(date -u +%Y-%m-%dT%H-%M-%S)
    docker compose restart email &&
-   docker compose exec -e NOW=$NOW email sh -c 'cd /backups && for i in $(seq 150); do new=$(ls | grep "^email-[0-9-]*T[0-9-]*Z[.]backup$" | tail -1); [ "$new" \> "$NOW" ] && break; sleep 2; done; [ "$new" \> "$NOW" ] && to=before-$(date -u +%Y-%m-%d-%H%M%S) && mkdir $to && cp $new $to && (test ! -d files || cp -r files $to) && ls -d $PWD/$to/*.backup || echo "No new backup was put aside. Do not update yet."'
+   docker compose exec -e NOW=$NOW email sh -c 'cd /backups && for i in $(seq 150); do new=$(ls | grep "^email-....-..-..T..-..-..-...Z[.]backup$" | tail -1); [ "$new" \> "$NOW" ] && break; sleep 2; done; [ "$new" \> "$NOW" ] && to=before-$(date -u +%Y-%m-%d-%H%M%S) && mkdir $to && cp $new $to && (test ! -d files || cp -r files $to) && ls -d $PWD/$to/*.backup || echo "No new backup was put aside. Do not update yet."'
    ```
 
    *It says where the backup lies: `/backups/before-` and so on.* Write that down too. When it says that none was put aside, look at `docker compose logs email` and at whether the disk is full, and do this step again. What somebody writes from now on is not in it, so go on with step 3 at once.
@@ -269,7 +269,7 @@ Each version has a name, and this guide names the newest one. So read it [here](
    docker compose up -d --build --wait
    ```
 
-   *It says `Healthy` again, and everybody goes on where they were.* Email brings its data to the new form by itself. When it stops with words of `git`, nothing was changed yet: put that right first. Files of Email that you have changed yourself stay as they are, and `git` names them with an `M`: then this version runs with your changes. In the settings, under **Backup and server**, an owner or admin sees which version runs.
+   *It says `Healthy` again, and everybody goes on where they were.* Email brings its data to the new form by itself. When it stops with words of `git`, nothing was changed yet: put that right first. When it stops while it builds, the version from before goes on running: put right what it says, and go on from step 2. Files of Email that you have changed yourself stay as they are, and `git` names them with an `M`: then this version runs with your changes. In the settings, under **Backup and server**, an owner or admin sees which version runs.
 
 **Go back.** Write the version you had in place of `mail-v0.0.0`:
 
@@ -347,7 +347,7 @@ That file has `DEFT_URL` and `DEFT_EMAIL_URL` as above, and:
 | `DEFT_EMAIL_PORT`, `DEFT_EMAIL_HOST` | Where it listens: `8790` and `127.0.0.1`. |
 | `DEFT_EMAIL_WORKSPACE` | The id of your workspace, in place of the address in the log. The window in [Deft](#email-inside-deft) shows it. |
 
-The proxy, the address in the log and the other settings are the same. Let your system start it and keep it running. To update, start it anew and wait until a new file lies in the folder with the backups, make a copy of that folder, stop it, take the new version with `git fetch --tags` and `git checkout` as [above](#update), run the first line again, and start it. The way back is the same. To bring back a backup, stop it, put the key into its place, run `node --env-file=/etc/deft-email.env dist/server/store/restore.js`, and start it. It takes the newest one. After an update name the one from before behind it: the whole path of the file in the copy that you made.
+The proxy, the address in the log and the other settings are the same. Let your system start it and keep it running. To update, start it anew, wait until a new file whose name ends in `.backup` lies in the folder with the backups, and write that name down. Make a copy of that folder, stop Email, take the new version with `git fetch --tags` and `git checkout` as [above](#update), run the first line again, and start it. The way back is the same. To bring back a backup, stop it, put the key into its place, run `node --env-file=/etc/deft-email.env dist/server/store/restore.js`, and start it. It takes the newest one. After an update name the one from before behind it: the whole path of the file in the copy that you made.
 
 **On people's devices.** Everybody can install Email from their browser, also on a phone, and choose in the settings whether a device tells them about new mail, and about mail that comes back, while Email is closed. For that the server must be able to open https addresses on the internet: it sends each notice, closed for that one browser, to the push service of the browser's maker. Nobody needs an account for it.
 
