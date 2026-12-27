@@ -121,7 +121,8 @@ const byKey = (letters: string) => async (at: At) => { await at.mail(); await ke
 const hour = (at: At) => at.page.locator('#pick-time');
 const newReply = async (at: At) => { await at.settings(); const form = at.page.getByRole('form', { name: 'New saved reply' }); if (!await form.count()) await at.press(at.page.getByRole('button', { name: 'New saved reply' })); };
 const defty = async (at: At) => { await at.mail(); if (!await at.page.getByRole('region', { name: 'Defty' }).count()) await key('d')(at); await expect(ask(at)).toBeVisible({ timeout: at.patience * 2 }); }, ask = (at: At) => at.page.getByLabel('What should Defty do?');
-const rule = async (at: At) => { if (await at.page.locator('.rule-says').count()) return; await at.mail(); await key('.')(at); await at.press(at.page.getByRole('menuitem', { name: 'Always do this with such mail' })); await at.press(at.page.getByRole('button', { name: 'Only some of it' })); await at.press(at.page.getByRole('menuitem', { name: 'With words in the subject' })); };
+const ruleWord = async (at: At) => { await at.press(at.page.getByRole('button', { name: 'Only some of it' })); await at.press(at.page.getByRole('menuitem', { name: 'With words in the subject' })); };
+const rule = async (at: At) => { if (await at.page.locator('.rule-says').count()) return; await at.mail(); await key('.')(at); await at.press(at.page.getByRole('menuitem', { name: 'Always do this with such mail' })); await ruleWord(at); };
 const note = (at: At) => at.page.getByRole('textbox', { name: 'Private note' });
 const named = (label: string) => (at: At) => at.page.getByLabel(label, { exact: true }), inWindow = (label: string) => (at: At) => dialog(at).getByLabel(label, { exact: true });
 
@@ -148,7 +149,9 @@ export const PLACES: Place[] = [
   setting('connect', 'the address of a mailbox to connect', { make: own, open: async (at) => { const field = at.page.locator('.big-input[type="email"]'); if (await field.count()) return; await at.settings(); await at.press(at.page.getByRole('button', { name: 'Connect a mailbox' })); }, type: into((at) => at.page.locator('.big-input[type="email"]')), field: (at) => at.page.locator('.big-input[type="email"]'), close: undefined! }),
   over('away', 'the words of the automatic reply', { thread: false, open: async (at) => { await at.menu('Out of office'); }, type: into((at) => at.page.getByRole('textbox', { name: 'Your words' })), field: (at) => at.page.getByRole('textbox', { name: 'Your words' }), save: 'Switch it on', twice: true }),
   over('away-days', 'the days of the automatic reply', { thread: false, make: () => HOUR, open: async (at) => { await at.menu('Out of office'); }, type: (at, words) => inWindow('Until')(at).fill(words), field: inWindow('Until') }),
-  over('rule', 'the words of a rule', { open: rule, type: into((at) => at.page.locator('#rule-typed')), field: (at) => at.page.locator('#rule-typed'), close: undefined! }),
+  over('rule', 'the words of a rule', { open: rule, type: into((at) => at.page.locator('#rule-typed')), field: (at) => at.page.locator('#rule-typed'), close: undefined!,
+    // The menu of the word goes, and its window stays. What was typed stands in the menu again when that is opened.
+    back: async (at) => { if (await at.page.locator('.rule-says').count() && !await at.page.locator('#rule-typed').count()) await ruleWord(at); else await rule(at); } }),
   over('rule-whole', 'a rule that is put together and not saved', { open: rule, type: async (at, words) => { await into((x) => x.page.locator('#rule-typed'))(at, words); await at.page.keyboard.press('Enter'); await expect(at.page.locator('.rule-says')).toContainText(words); }, field: (at) => at.page.locator('.rule-says'), save: 'Always do this' }),
   over('save-as', 'the name of a reply that is saved out of a mail', { is: 'window', key: undefined!, open: async (at) => { await write('reply')(at); await into(editor)(at, 'We are open from nine to five.'); await at.press(composer(at).getByRole('button', { name: 'Saved replies' })); await at.press(at.page.getByRole('menuitem', { name: /Save as/ }).or(at.page.getByRole('option', { name: /Save/ })).or(at.page.locator('.dialog, .menu').getByRole('button', { name: /Save/ })).first()); }, type: into(inWindow('Name')), field: inWindow('Name'), save: 'Save' }),
   over('snooze', 'an hour to snooze until', { key: 'b', make: () => HOUR, open: byKey('b'), type: (at, words) => hour(at).fill(words), field: hour, close: undefined! }),
@@ -188,9 +191,11 @@ const sees = async (place: Place, at: At, words: string, ms: number): Promise<bo
 const drafts = (way: Way, words: string) => (way.one.store.db.prepare('SELECT thread, body FROM drafts WHERE sent_at IS NULL').all() as { thread: string | null; body: string }[]).filter((one) => one.body.replace(/&nbsp;/g, ' ').includes(words));
 const notes = (way: Way, words: string) => (way.one.store.db.prepare('SELECT text FROM notes').pluck().all() as string[]).filter((one) => one.includes(words));
 /** The page says that something would be gone. */
-const ASKS = /not saved|Save what you changed|only in this page|is lost|are lost|and lose|changed somewhere else|Two versions/;
+const ASKS = /not saved|Save what you changed|only in this page|is lost|are lost|and lose|changed somewhere else|Two versions|\d+ versions of this draft|Throw it away\?/;
 const says = async (at: At): Promise<void> => { const all = await at.page.locator('[role="alert"], .toast, .stop, h1, h2').allInnerTexts().catch(() => []); for (const one of all) if (ASKS.test(one)) at.asked.push(one.replace(/\s+/g, ' ').slice(0, 160)); };
 
+/** The page asks before it throws away what was typed. */
+const throws = (at: At) => at.page.getByRole('dialog', { name: 'Throw it away?' });
 /** Goes away. True: the person was asked, and has not gone. */
 async function leave(place: Place, exit: Exit, at: At, words: string): Promise<boolean> {
   const { way } = at, { page } = at, context = page.context();
@@ -214,7 +219,10 @@ async function leave(place: Place, exit: Exit, at: At, words: string): Promise<b
       if (at.phone) await at.list();
       await at.press(way.row(LUNCH).locator('[data-main]'));
       return false;
-    case 'folder': await at.folder('Sent'); return false;
+    case 'folder':
+      // The question stands in the way of the folder.
+      await at.folder('Sent').catch(async (error: Error) => { if (!await throws(at).count()) throw error; });
+      return false;
     case 'again': await shut(); await key(place.key!)(at); return false;
     case 'kind': await shut(); await key(place.other!)(at); return false;
     case 'reload': await page.reload({ waitUntil: 'commit' }); return false;
@@ -231,8 +239,8 @@ async function leave(place: Place, exit: Exit, at: At, words: string): Promise<b
       const box = page.getByRole('dialog', { name: 'Sign out of Email?' });
       await expect(box).toBeVisible({ timeout: at.patience * 2 });
       await page.waitForTimeout(300);
-      // It counts drafts, and presses that have not gone out. Nobody hears of anything else that was typed.
-      if (place.is === 'draft') await says(at);
+      // It counts drafts, presses that have not gone out, notes and questions that were begun, and forms.
+      await says(at);
       if (at.asked.length) return true;
       await at.press(box.getByRole('button', { name: /^Sign out/ }));
       await expect(page.getByRole('heading', { name: 'You are signed out' })).toBeVisible({ timeout: at.patience * 3 });
@@ -294,13 +302,19 @@ async function become(place: Place, exit: Exit, at: At, words: string): Promise<
   // What closes is drawn a moment longer.
   await at.page.waitForTimeout(500);
   await says(at);
+  // Whoever is asked and wants to keep it finds it as it was.
+  if (await throws(at).count()) {
+    await at.press(throws(at).getByRole('button', { name: 'Keep it' }));
+    return await sees(place, at, words, at.patience) ? { is: 'asked', how: 'Throw it away?' } : { is: 'LOST', how: 'the page asked, and after "Keep it" the words are gone' };
+  }
+  const before = at.asked.length;
   let there = await sees(place, at, words, 300);
   if (!there) {
     if (['reload', 'tab', 'back', 'restart', 'offline', 'error'].includes(exit)) await at.page.locator('.row[data-row], .settings, .thread').first().waitFor({ timeout: at.patience * 5 }).catch(() => {});
     there = await sees(place, at, words, 300);
   }
   let trouble = '';
-  if (!there) { await (place.back ?? place.open)(at).catch((error: Error) => { trouble = error.message.split('\n')[0]!; }); await says(at); there = await sees(place, at, words, at.patience * 0.6); }
+  if (!there) { await (place.back ?? place.open)(at).catch((error: Error) => { trouble = error.message.split('\n')[0]!; }); await says(at); if (!before && at.asked.length) at.asked.unshift('(only when coming back)'); there = await sees(place, at, words, at.patience * 0.6); }
   if (place.is === 'draft') {
     const slow = ['stay', 'mail'].includes(exit) ? 3000 : at.speed === 'quick' ? 12_000 : 30_000, saved = () => drafts(way, words);
     const lies = await until(() => saved().length > 0, '', slow).catch(() => false);
