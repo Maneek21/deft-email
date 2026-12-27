@@ -127,8 +127,8 @@ export function onKey(event: KeyboardEvent) {
   if (key === 'mod+k') { if (at('[data-editor]')) return; event.preventDefault(); if (s.overlay?.kind === 'palette') closeTop(); else openOver('palette'); return; }
   if (key === 'Escape') { event.preventDefault(); return begins.soon ? begins.soon.end() : back(); }
   if (typing || (!bySecondHand(event) && (event.altKey || (isMac ? event.ctrlKey : event.metaKey)))) return;
-  // An answer that has no field yet: what is typed goes into it.
-  if (!key.startsWith('mod+') && typeAhead(event.key)) return event.preventDefault();
+  // An answer that has no field yet: what is typed goes into it, unless something lies over it.
+  if (!s.overlay && !s.setup && !key.startsWith('mod+') && typeAhead(event.key)) return event.preventDefault();
   if (key === '?') return take(KEYS.get(key));
   if (!free(s)) return;
   if (/^(shift\+)?(Enter| )$/.test(key) && at(press)) return;
