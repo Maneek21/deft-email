@@ -1,4 +1,5 @@
 /** From the press of Send on: what waits, what can be stopped or taken back, and what became of it. The same for the mails that one press makes: an answer to an invitation, and leaving a list. */
+import { flushSync } from 'react-dom';
 import type { Message, Outgoing } from '../../../shared/types.ts';
 import { pressOf, type LaterAsk, type Waiting } from '../data/waiting.ts';
 import { ask } from '../lib/actions.ts';
@@ -15,7 +16,9 @@ const heldUntil = (out: Outgoing) => { const most = Date.now() + (mail.me?.setti
 /** Sends a draft and shows for how long it can be taken back. Without a line, or while a file goes up, it waits, and says so. */
 export async function sendDraft(id: string, how: { sure?: boolean; goAt?: number; people?: number } = {}): Promise<void> {
   const fresh = !mail.drafts.all.get(id)?.body.thread;
-  set({ writing: null, ...(fresh && isPhone() ? { opened: false } : {}) });
+  flushSync(() => set({ writing: null, ...(fresh && isPhone() ? { opened: false } : {}) }));
+  // The editor had the keyboard. It goes to the thread in the list, so that the next key goes on from there.
+  if (document.activeElement === document.body) document.querySelector<HTMLElement>('.row[data-current="true"] [data-main], [data-thread-scroll]')?.focus({ preventScroll: true });
   // An answer that waits says so at the foot of its thread.
   const stop = () => stopSending(id), waits = !fresh ? 0 : !mail.line.up ? toast('You are offline. This goes out when you are back.', { undo: stop }) : mail.uploads.of(id).length ? toast('This goes out when its files are uploaded.', { undo: stop }) : 0;
   const out = await mail.send(id, how);

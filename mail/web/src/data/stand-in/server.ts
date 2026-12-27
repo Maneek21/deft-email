@@ -194,8 +194,10 @@ export class StandIn {
     };
   }
   private plainRow(held: Held, last: Mail, writers: Map<string, Address>, sending: ThreadRow['sending']): Omit<ThreadRow, 'places'> {
+    // A mail that has not gone yet moves nothing in the list, as on the real server.
+    const { at } = held.messages.findLast((one) => !/held|queued|sending|scheduled/.test(one.outgoing?.state ?? '')) ?? last;
     return {
-      id: held.id, mailbox: held.mailbox, subject: held.subject, snippet: last.text.replace(/\s+/g, ' ').slice(0, 200), at: last.at, count: held.messages.length,
+      id: held.id, mailbox: held.mailbox, subject: held.subject, snippet: last.text.replace(/\s+/g, ' ').slice(0, 200), at, count: held.messages.length,
       people: [...writers.values()].map((who) => { const known = [...PEOPLE.values()].find((one) => one.email === who.email); return { ...who, team: Boolean(known?.team), me: this.boxes.some((one) => one.email === who.email) || known?.id === ME }; }),
       unread: held.messages.some((one) => one.unread), starred: held.starred, files: held.messages.reduce((n, one) => n + one.files.filter((x) => !x.inline).length, 0),
       labels: held.labels, group: held.group, why: sending === 'refused' ? 'Your reply was not sent' : held.why, due: held.due, snoozedUntil: held.snoozedUntil, owner: held.owner, draft: held.draft, sending,

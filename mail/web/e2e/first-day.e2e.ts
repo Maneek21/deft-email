@@ -168,3 +168,19 @@ test('R pressed before the text of the mail is here begins the reply as soon as 
   await expect(editor(page)).toBeFocused();
   await expect(page.locator('.toast')).toHaveCount(0);
 });
+test('answered by keys alone: after each Send the keyboard is on the thread in the list, and j goes to the one below', async ({ page }) => {
+  test.skip(isPhone(page));
+  await open(page);
+  const order = await page.locator('.row [data-main]').evaluateAll((all) => all.slice(0, 4).map((one) => one.closest<HTMLElement>('.row')!.dataset.row)), current = page.locator('.row[data-current="true"]');
+  for (const id of order) {
+    await page.keyboard.press('j');
+    await expect(current).toHaveAttribute('data-row', id!);
+    await page.keyboard.press('r');
+    await expect(editor(page)).toBeFocused();
+    await page.keyboard.type('Yes, please.');
+    await page.keyboard.press('Control+Enter');
+    await expect(editor(page)).toHaveCount(0);
+    expect(await page.evaluate(() => document.activeElement?.closest<HTMLElement>('.row')?.dataset.row)).toBe(id);
+    await expect(current).toBeInViewport();
+  }
+});
