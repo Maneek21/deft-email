@@ -35,7 +35,7 @@ export type Waiting = {
   /** It was handed over, and no clear answer came. */
   tried?: boolean;
   /** Something for Deft of which nobody can say whether it is there. It goes out no more by itself: the person looks, or tries the same again. In words. */
-  open?: { text: string; fix: string | null; /** Asking again never helps. The person looks in Deft, and makes it anew when it is missing. */ anew?: boolean };
+  open?: { text: string; fix: string | null; /** Asking again never helps. The person looks in Deft, and makes it anew when it is missing. */ anew?: boolean; /** Deft has refused it, so it is certain that nothing was saved. `text` and `fix` say why, and the card with what was typed opens again. */ no?: boolean; /** Why the one that was made anew was refused. */ again?: string };
 };
 /** The same for the same press, in whatever tab and after whatever was written down of it since. */
 export const pressOf = (what: Pressed): string => (what.is === 'act' ? `act ${what.id}` : what.is === 'undo' ? `undo ${what.id}` : what.is === 'send' ? `send ${what.key}` : `ask ${JSON.stringify(what.ask)}`);
