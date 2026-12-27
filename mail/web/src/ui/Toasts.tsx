@@ -2,7 +2,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Undo2, X } from 'lucide-react';
 import { dismiss, holdToasts, useApp } from '../lib/store.ts';
-import '../write/stay.ts';
 import { IconButton, usePhone } from './bits.tsx';
 
 /** Said once to a screen reader, and seen going down. */
