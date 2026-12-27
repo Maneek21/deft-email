@@ -1,10 +1,14 @@
 /** Where one can go, with names: in the wide menu, and in the window that opens from the narrow one and on a phone. */
 import { useState } from 'react';
-import { ChevronDown, ChevronRight, Mails, MoreHorizontal, Pencil, Users } from 'lucide-react';
+import { ChevronDown, ChevronRight, Mails, MoreHorizontal, Pencil, ShieldAlert, Trash2, Users } from 'lucide-react';
 import { goTo } from '../lib/actions.ts';
-import { set, useApp, useMail } from '../lib/store.ts';
+import { set, useApp, useMail, type Place } from '../lib/store.ts';
 import { Avatar, MenuButton, usePhone } from './bits.tsx';
-import { LabelMark, MainPlaces } from './Shell.tsx';
+import { ICON, LabelMark, MainPlaces } from './Shell.tsx';
+
+/** The pictures of the places behind "More". */
+const MORE = { all: Mails, spam: ShieldAlert, bin: Trash2 };
+export const iconFor = (where: Place) => ({ ...ICON, ...MORE })[where]!;
 
 /** The letter of a mailbox, in a tint of its own. */
 export function BoxMark({ id, name }: { id: string; name: string }) {
@@ -19,7 +23,7 @@ export function Places({ onGo }: { onGo?: () => void }) {
   const mine = (labels ?? []).filter((one) => !box || one.mailbox === box), several = !box && new Set(mine.map((one) => one.mailbox)).size > 1, sorts = (mailboxes ?? []).some((one) => (!box || one.id === box) && one.may !== 'read');
   return <nav aria-label="Places" className="places">
     {!phone && !onGo && <p className="nav-label">Mail</p>}<MainPlaces named onGo={onGo} />
-    <button type="button" className="nav-row" aria-expanded={open} onClick={() => setMore(!open)}>{open ? <ChevronDown size={16} strokeWidth={1.5} aria-hidden="true" /> : <ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" />}<span className="grow">More</span></button>{open && <MainPlaces named rest onGo={onGo} />}
+    <button type="button" className="nav-row" aria-expanded={open} onClick={() => setMore(!open)}>{open ? <ChevronDown size={16} strokeWidth={1.5} aria-hidden="true" /> : <ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" />}<span className="grow">More</span></button>{open && <MainPlaces named more={MORE} onGo={onGo} />}
     {mailboxes && mailboxes.length > 0 && <><p className="nav-label">Mailboxes</p>
       {mailboxes.length > 1 && <button type="button" className="nav-row" aria-current={box === null ? 'true' : undefined} data-all onClick={() => { goTo(where, { box: null }); onGo?.(); }}><Mails size={16} strokeWidth={1.5} aria-hidden="true" /><span className="grow">All mailboxes</span></button>}
       {mailboxes.map((one) => <button key={one.id} type="button" className="nav-row" aria-current={box === one.id ? 'true' : undefined} onClick={() => { goTo(where, { box: one.id }); onGo?.(); }}><BoxMark id={one.id} name={one.name} /><span className="grow ellipsis">{one.name}</span>{one.health.state === 'signed-out' ? <span className="small-text tone-review">Signed out</span> : one.shared ? <Users size={13} strokeWidth={1.5} role="img" aria-label="Shared" /> : null}</button>)}</>}

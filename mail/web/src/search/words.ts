@@ -15,6 +15,11 @@ export function marksOf(typed: string): RegExp | null {
   const words = terms(typed).filter((one) => !one.not && ['', 'from', 'to', 'cc', 'subject'].includes(one.key)).map((one) => safe(one.value));
   return words.length ? new RegExp(`(?<![\\p{L}\\p{N}])(${words.sort((a, b) => b.length - a.length).join('|')})`, 'giu') : null;
 }
+/** For people who share a mailbox. */
+export const TEAM_HELP = { example: 'with:me', says: 'given to you, or with:nobody' };
+/** The letters behind "with:" at the end, from the first one on, or null where one does not say whose. */
+export const lastWith = (typed: string): string | null => /(?:^|\s)-?with:"?([^":]*)$/i.exec(typed)?.[1] ?? null;
+export const swapWith = (typed: string, name: string): string => typed.replace(/with:"?[^":]*$/i, `with:${/\s/.test(name) ? `"${name.replace(/"/g, '')}"` : name} `);
 /** The letters at the end that may be the beginning of a name. */
 export const lastWord = (typed: string): string => /(?:^|\s)([^\s:"-][^\s:"]+)$/.exec(typed)?.[1] ?? '';
 export const swapLast = (typed: string, who: Address): string => `${typed.slice(0, typed.length - lastWord(typed).length)}from:${who.name ? `"${who.name.replace(/"/g, '')}"` : who.email} `;

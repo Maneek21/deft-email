@@ -30,7 +30,7 @@ export const into = { thread: null as string | null, named: null as string | nul
 export const intoThread = (id: string) => { into.thread = id; const here = document.querySelector<HTMLElement>(`[data-thread-scroll="${CSS.escape(id)}"]`); if (here) { into.thread = null; here.focus(); } };
 const inThread = (detail: string) => () => dispatchEvent(new CustomEvent('thread-key', { detail }));
 // Archive is also what one does to a thread, and the two stand in one list.
-const place = (id: string, name: string, keys: string[] = []): Command => ({ id: `go-${id}`, name, keys, group: 'Go to', run: () => goTo(id as 'inbox') });
+export const place = (id: string, name: string, keys: string[] = []): Command => ({ id: `go-${id}`, name, keys, group: 'Go to', run: () => goTo(id as 'inbox') });
 /** What the person has marked in one of the messages. Each has a page of its own. */
 export const selected = () => [...document.querySelectorAll<HTMLIFrameElement>('.mail-frame')].flatMap((one) => { const text = one.contentDocument?.getSelection()?.toString().trim(); return text ? [{ text, message: Number(one.closest<HTMLElement>('[data-message]')?.dataset.message) - 1 }] : []; })[0];
 
@@ -97,7 +97,9 @@ export const boxCommands = (): Command[] => [{ id: 'box-all', name: 'All mailbox
 export const command = (id: string) => COMMANDS.find((one) => one.id === id)!;
 export function runCommand(id: string) { const one = command(id); if (!one.ready || one.ready()) one.run(); }
 
-const KEYS = new Map(COMMANDS.flatMap((one) => one.keys.map((key) => [key, one] as const)));
+/** Some commands come with the windows (`add`). */
+const byKey = (key: string) => COMMANDS.find((one) => one.keys.includes(key));
+export const add = (before: string, ...some: Command[]) => COMMANDS.splice(COMMANDS.findIndex((one) => one.id === before), 0, ...some);
 const NAMES: Record<string, string> = { mod: MOD, shift: 'Shift', ArrowDown: '↓', ArrowUp: '↑', Escape: 'Esc' };
 /** "shift+u" and "g i" as the caps to draw. */
 export const caps = (key: string) => key.split(/[+ ](?=.)/).map((one) => NAMES[one] ?? (one.length === 1 ? one.toUpperCase() : one));
@@ -136,16 +138,16 @@ export function onKey(event: KeyboardEvent) {
     if (sign === 'Backspace') soon.typed = typed.slice(0, -1); else if (sign === 'Enter') soon.typed += '\n'; else if (sign.length < 2 && !key.startsWith('mod+')) soon.typed += sign; else return;
     return event.preventDefault();
   }
-  if (key === '?') return take(KEYS.get(key));
+  if (key === '?') return take(byKey(key));
   if (!free(s)) return;
   if (/^(shift\+)?(Enter| )$/.test(key) && at(press)) return;
   if (/^(shift\+)?(Arrow\w+|Home|End|Page\w+)$/.test(key) && at(walk)) return;
   // All of the text one reads, and not all of the list.
   if (key === 'mod+a' && (at('.reader, .rail') || !listShown(s))) { if (at('iframe, .rail')) return; event.preventDefault(); return inThread('mark')(); }
-  if (begun && begun.spot === spot(s) && Date.now() - begun.at < 1200 && event.key.length === 1) return take(KEYS.get(`${begun.key} ${key.replace('shift+', '')}`));
+  if (begun && begun.spot === spot(s) && Date.now() - begun.at < 1200 && event.key.length === 1) return take(byKey(`${begun.key} ${key.replace('shift+', '')}`));
   if (key === 'g' || key === '*') { first = { key, at: Date.now(), spot: spot(s) }; return; }
   if (/^[1-9]$/.test(key)) return take(boxCommands()[Number(key) - 1]);
-  take(KEYS.get(key));
+  take(byKey(key));
 }
 /** One step back: what lies on top, and at the end the keyboard goes to the list. */
 export function back() {

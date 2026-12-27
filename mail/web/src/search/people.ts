@@ -1,7 +1,8 @@
 /** People one can write to or look for: from the mail on this device at once, then from the server. */
 import { useEffect, useState } from 'react';
 import type { Address } from '../../../shared/types.ts';
-import { mail } from '../lib/store.ts';
+import { callName, mail, whoHas } from '../lib/store.ts';
+import { answering } from '../team/give.ts';
 import { nameOf } from '../lib/text.ts';
 import { isAddress } from '../write/address.ts';
 
@@ -43,3 +44,9 @@ export function usePeople(text: string): Known[] {
 }
 /** The name that belongs to an address, when this device knows one. */
 export const nameHere = (email: string): string => here().get(email.toLowerCase())?.name ?? '';
+/** Who has something in a shared mailbox, for `with:`. With no letters yet it begins with oneself and with nobody. `alone`: no "with:" stands there, so only colleagues are meant, and one of them is enough. */
+export function holders(text: string, alone: boolean): { name: string; says: string }[] {
+  const q = text.trim().toLowerCase(), me = mail.me?.person.id, all = [...new Map((mail.me?.mailboxes ?? []).flatMap((box) => answering(box).map((one) => [one.id, one] as const))).values()].filter((one) => one.id !== me);
+  const them = all.filter((one) => fits(one, q)).map((one) => ({ name: callName(one.id)!, says: whoHas(one.id) }));
+  return alone ? (q.length > 1 ? them.slice(0, 1) : []) : [...('me'.startsWith(q) ? [{ name: 'me', says: 'You have it' }] : []), ...('nobody'.startsWith(q) ? [{ name: 'nobody', says: 'Nobody has it' }] : []), ...them].filter((one) => one.name.toLowerCase() !== q).slice(0, 5);
+}

@@ -4,6 +4,7 @@ import type { Attachment, Away, Group, Invite, Mailbox, Remind, Reply, Rule, Rul
 import { fetched } from '../data/client.ts';
 import { Mail } from '../data/mail.ts';
 import { placeOf } from '../data/session.ts';
+import { firstName } from './text.ts';
 import { day, now } from './time.ts';
 import { tabsOf } from '../data/tabs.ts';
 import type { EventDraft, PageDraft, TaskDraft } from '../deft/drafts.ts';
@@ -12,7 +13,7 @@ export type Overlay = Shown & { /** What stood there before this was opened over
 type Shown =
   | { kind: 'palette' } | { kind: 'help' } | { kind: 'details' } | { kind: 'menu' } | { kind: 'boxes' } | { kind: 'sign-out' }
   /** `at`: where the right button was pressed. */
-  | { kind: 'snooze' | 'move' | 'label' | 'more' | 'remind'; ids: string[]; at?: DOMRect }
+  | { kind: 'snooze' | 'move' | 'label' | 'more' | 'remind' | 'give'; ids: string[]; at?: DOMRect }
   /** The labels and folders themselves, of one mailbox or of all. `chosen`: a new one is for these threads. */
   | { kind: 'labels'; box?: string; chosen?: string[] }
   | { kind: 'files'; files: Attachment[]; at: number; message: string; thread: string; /** What Deft had to say, when the person comes back from there. */ told?: string }
@@ -32,10 +33,12 @@ type Shown =
   | { kind: 'away'; box?: string; kept?: Partial<Away> };
 export type Toast = { id: number; text: string; fix?: string | null | undefined; undo?: (() => void) | undefined; action?: { label: string; run: () => void } | undefined; /** The actions it speaks of. When one is refused, the message goes. */ acts?: string[]; /** Counts down to this moment behind the text. */ until?: number; /** It asks something, and this is the no. */ no?: true };
 
+/** What the list shows. What one has lies in two lists, and they stand on one screen. */
+export type Place = Exclude<Where, 'mine-elsewhere'>;
 /** The settings, at one of their parts. */
 export type SetPart = 'boxes' | 'ways' | 'replies' | 'rules' | 'agents' | 'here';
 export type State = {
-  where: Where; box: string | null; label: string | null;
+  where: Place; box: string | null; label: string | null;
   current: string | null; /** On a phone the thread takes the whole screen. */ opened: boolean;
   /** The draft in the editor, by its id in `mail.drafts`. `alone`: it does not stand under a thread, as it is a new message or its thread is not here. */
   writing: string | null; alone: boolean;
@@ -103,6 +106,11 @@ export const useMail = <T>(select: (m: Mail) => T): T => useSyncExternalStore(ma
 export const noLine = (m: Mail = mail) => (m.line.why === 'server' ? 'Email does not answer' : 'You are offline'), whenBack = (m: Mail = mail) => (m.line.why === 'server' ? 'when Email answers again' : 'when you are back online');
 /** In a mailbox of others somebody may only read, or only read and sort. */
 export const sends = (box: Mailbox | undefined) => box?.may !== 'read' && box?.may !== 'sort';
+/** Somebody else uses one of these mailboxes too. Without that nobody hears of whose a thread is. */
+export const inTeam = (m: Mail = mail) => m.me?.mailboxes.some((one) => one.shared) ?? false;
+/** What a colleague is called: by the first name, and by all of it when two of them have that one. */
+export const callName = (id: string, m: Mail = mail): string | null => { const who = m.person(id), first = who && firstName(who); return first ? (m.me!.mailboxes.some(({ people = [] }) => people.some((one) => one.id !== id && firstName(one) === first)) ? who!.name : first) : null; };
+export const whoHas = (id: string, m: Mail = mail) => (id === m.me?.person.id ? 'You have it' : `${callName(id, m) ?? 'A colleague'} has it`);
 /** Whether the person may answer in the mailbox of this thread, and whether they may sort it. What the server would refuse is not offered. */
 export const maySend = (id: string | null | undefined, m: Mail = mail) => { const row = id ? m.book.row(id) : undefined; return !row || sends(m.mailbox(row.mailbox)); };
 export const maySort = (id: string | null | undefined, m: Mail = mail) => { const row = id ? m.book.row(id) : undefined; return !row || m.mailbox(row.mailbox)?.may !== 'read'; };

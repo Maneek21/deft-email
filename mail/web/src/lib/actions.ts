@@ -1,9 +1,9 @@
 /** What the buttons and keys do. */
-import type { ThreadRow, Where } from '../../../shared/types.ts';
+import type { ThreadRow } from '../../../shared/types.ts';
 import { fetched } from '../data/client.ts';
 import type { Do } from '../data/rows.ts';
-import { onScreen, queries, threadIds } from './lists.ts';
-import { closeOverlay, dismiss, get, idle, isPhone, mail, maySort, set, toast, type State } from './store.ts';
+import { forTeam, onScreen, queries, threadIds } from './lists.ts';
+import { closeOverlay, dismiss, get, idle, isPhone, mail, maySort, set, toast, type Place, type State, type Toast } from './store.ts';
 import { many } from './text.ts';
 
 /** The threads of the list that is on the screen. While a search has nothing to show there are none, whatever list lies under it. */
@@ -65,8 +65,10 @@ export function targets(s: State = get()): string[] {
 }
 /** Of what was chosen only what the list still shows stays chosen. */
 export function prune() { const { selected } = get(); if (!selected.size) return; const there = new Set(visible()); if ([...selected].some((id) => !there.has(id))) set({ selected: new Set([...selected].filter((id) => there.has(id))) }); }
-export function goTo(where: Where, more: { box?: string | null; label?: string | null } = {}) {
-  const box = more.box === undefined ? get().box : more.box;
+export function goTo(where: Place, more: { box?: string | null; label?: string | null } = {}) {
+  const box = more.box === undefined && !forTeam(where) ? get().box : more.box ?? null;
+  // A mailbox that is chosen there opens its own inbox.
+  if (box && forTeam(where)) where = 'inbox';
   mail.current = null;
   set({ where, box, label: more.label ?? null, search: null, selected: new Set(), current: null, opened: false, writing: null, overlay: null, asking: null, setup: null, above: 0 });
   mail.look(queries(get()));
@@ -91,7 +93,7 @@ export const choose = (id: string) => set((s) => ({ selected: new Set([...s.sele
 export const chooseBy = (is: (row: ThreadRow) => boolean) => set({ selected: new Set(visible().filter((id) => { const row = mail.book.row(id); return row !== undefined && is(row); })) });
 
 // ── Changes that can be taken back ──────────────────────────────
-export function change(ids: string[], what: Do, text: string | ((n: number) => string), leaves = false, then: 'next' | 'previous' = 'next') {
+export function change(ids: string[], what: Do, text: string | ((n: number) => string), leaves = false, then: 'next' | 'previous' = 'next', more: Pick<Toast, 'action'> = {}) {
   // Whom one waits for touches no mail, so reading is enough for it.
   if (what.do !== 'remind') ids = ids.filter((id) => maySort(id));
   if (!ids.length) return;
@@ -102,7 +104,7 @@ export function change(ids: string[], what: Do, text: string | ((n: number) => s
   set({ selected: new Set(), overlay: null });
   // On a phone the list comes back; beside the list, the next thread opens.
   if (leaves && wasOpen && ids.includes(wasOpen)) { if (s.opened && isPhone()) { mail.current = null; set({ current: null, opened: false }); } else show(next ?? null); }
-  toast(typeof text === 'string' ? text : text(ids.length), { acts: done.acts, undo: () => { done.undo(); if (wasOpen && ids.includes(wasOpen) && !isPhone()) show(wasOpen); } });
+  toast(typeof text === 'string' ? text : text(ids.length), { ...more, acts: done.acts, undo: () => { done.undo(); if (wasOpen && ids.includes(wasOpen) && !isPhone()) show(wasOpen); } });
 }
 function after(ids: string[], list: string[], then: 'next' | 'previous') {
   // What has left the list already is looked for where it stood.

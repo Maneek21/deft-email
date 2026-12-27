@@ -5,13 +5,13 @@ import { fetched } from '../data/client.ts';
 import { archive, archiveWord, checkMail, choose, keepPlace, prune, show, targets, toggleSelect, toInbox, visible } from '../lib/actions.ts';
 import { intoThread } from '../lib/commands.ts';
 import { letters, onLetters } from '../lib/letters.ts';
-import { GROUPS, isRead, itemsOf, placeOf, queries, type Item } from '../lib/lists.ts';
-import { framed, get, mail, maySort, set, useApp, useMail, useToday, whenBack } from '../lib/store.ts';
+import { forTeam, GROUPS, isRead, itemsOf, placeOf, queries, type Item } from '../lib/lists.ts';
+import { framed, get, inTeam, mail, maySort, set, useApp, useMail, useToday, whenBack, whoHas } from '../lib/store.ts';
 import { clock, dayDiff, dueWord, when, whenIn } from '../lib/time.ts';
 import { firstName, gist, names, pieces, unanswered } from '../lib/text.ts';
 import { enter, leave } from '../search/enter.ts';
 import { compose } from '../write/index.tsx';
-import { IconButton, usePhone } from './bits.tsx';
+import { Avatar, IconButton, usePhone } from './bits.tsx';
 import { Later, part } from './Part.tsx';
 import { LabelMark, useWideMenu } from './Shell.tsx';
 import { STATE } from '../lib/sending.ts';
@@ -72,7 +72,7 @@ const Row = memo(function Row({ row, found, marks, top, height, current, chosen,
       <div className="row-slide" onPointerDown={phone && may ? down : undefined}>
         <button type="button" data-main className="row-main" tabIndex={tab ? 0 : -1} aria-current={current || undefined} onClick={press}>
           <span className="row-1"><span className="row-names"><span className="sr-only">{row.unread ? 'Unread. ' : ''}</span><bdi><Marked text={names_} marks={marks} /></bdi>{row.count > 1 && <span className="row-count"><span className="sr-only">, </span>{row.count}<span className="sr-only"> messages. </span></span>}</span>
-            {row.starred && <Star size={12} strokeWidth={1.7} className="row-star" role="img" aria-label="Starred" />}{row.files > 0 && <Paperclip size={12} strokeWidth={1.7} className="row-clip" role="img" aria-label="Has a file" />}<time dateTime={new Date(row.at).toISOString()}>{when(row.at)}</time></span>
+            {row.owner && <Has id={row.owner} box={row.mailbox} />}{row.starred && <Star size={12} strokeWidth={1.7} className="row-star" role="img" aria-label="Starred" />}{row.files > 0 && <Paperclip size={12} strokeWidth={1.7} className="row-clip" role="img" aria-label="Has a file" />}<time dateTime={new Date(row.at).toISOString()}>{when(row.at)}</time></span>
           <span className="row-2"><span className="row-subject" dir="auto"><Marked text={row.subject || '(no subject)'} marks={marks} />{!tall && <span className="row-snippet"> {found !== undefined ? pieces(found).map(([words, is], i) => (is ? <mark key={i}>{words}</mark> : words)) : line ?? snippet}</span>}</span>
             {held ? <span className="row-box">{held}</span> : held === null && (draft || (row.draft && !mail.drafts.leaving.has(row.draft))) && <span className="row-draft">Draft</span>}<Labels ids={row.labels} not={label} />{mailbox?.shared && <span className="row-box">{mailbox.name}</span>}</span>
           {tall && <span className="row-3"><span className="row-why" dir="auto">{line ?? snippet}</span>{row.due && !wrong ? <span className="due" data-soon={dayDiff(row.due) <= 1 || undefined}><Clock size={11} strokeWidth={2} aria-hidden="true" /><span className="sr-only">Due </span>{dueWord(row.due)}</span> : null}</span>}
@@ -88,6 +88,8 @@ const Row = memo(function Row({ row, found, marks, top, height, current, chosen,
     </div>
   );
 });
+/** Whose it is, in a shared mailbox. */
+function Has({ id, box }: { id: string; box: string }) { const who = useMail((m) => m.person(id)), says = useMail((m) => m.book.whose.shared.has(box) && whoHas(id, m)); return says && <span className="row-has" role="img" aria-label={says} data-tip={says}><Avatar who={who ?? { name: '', email: '' }} size={18} /></span>; }
 function Marked({ text, marks }: { text: string; marks: RegExp | null | undefined }) { return marks ? <>{text.split(marks).map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part))}</> : <>{text}</>; }
 function Labels({ ids, not }: { ids: string[]; not: string | null }) {
   const known = useMail((m) => m.book.labels), mine = ids.flatMap((id) => (id === not ? [] : known.get(id) ?? []));
@@ -195,7 +197,7 @@ export function Rows({ items, flat, marks }: { items: Item[]; flat: boolean; mar
   for (const i of [...heads.filter((one) => one < range.from), ...Array.from({ length: Math.max(0, to - range.from) }, (_, n) => range.from + n), ...heads.filter((one) => one >= to)]) {
     const item = items[i]!, top = tops[i]!, height = heights[i]!;
     if (item.kind === 'head') shown.push(<Head key={item.id} group={item.group} count={item.count} unread={item.unread} top={top} height={height} />);
-    else if (item.kind === 'none') shown.push(<p key={item.id} role="listitem" className="group-none" data-at={item.id} style={{ transform: `translateY(${top}px)`, height }}>{item.away ? `This mail comes ${whenBack()}.` : filling ? 'Nothing here yet.' : 'Nothing needs you right now.'}</p>);
+    else if (item.kind === 'none') shown.push(<p key={item.id} role="listitem" className="group-none" data-at={item.id} style={{ transform: `translateY(${top}px)`, height }}>{item.below ? 'Not in the inbox' : item.away ? `This mail comes ${whenBack()}.` : filling ? 'Nothing here yet.' : 'Nothing needs you right now.'}</p>);
     else if (item.kind === 'more') shown.push(<More key={item.id} top={top} rows={item.rows} row={waits ? size.big : size.small} scroll={scroll} />);
     else if (item.kind === 'draft') shown.push(<DraftRow key={item.id} draft={item.draft} top={top} height={height} current={writing === item.id} />);
     else if (item.kind === 'out') shown.push(<OutRow key={item.id} out={item.out} top={top} height={height} current={(current === item.out.thread && current !== null) || writing === item.id} />);
@@ -234,8 +236,8 @@ export function List() {
   const news = useApp((s) => s.news !== null), found = useApp((s) => s.found), chosen = useApp((s) => s.selected);
   const phase = useMail((m) => m.phase), labels = useMail((m) => m.book.labels), written = where === 'drafts' || where === 'scheduled', filling = useMail((m) => !written && fills(m, box ?? (label ? m.book.labels.get(label)?.mailbox : null) ?? null)), known = useMail((m) => m.written || !m.line.up);
   useEffect(() => { if (phase === 'in') mail.look(queries({ where, box, label })); }, [phase, where, box, label]);
-  // Its label was deleted, here or somewhere else.
-  const gone = phase === 'in' && label !== null && !labels.has(label);
+  // Its label was deleted, here or somewhere else, or no mailbox is shared any more.
+  const team = useMail(inTeam), gone = phase === 'in' && (label === null ? forTeam(where) && !team : !labels.has(label));
   useEffect(() => { if (gone) set({ where: 'inbox', label: null }); }, [gone]);
   const items = useSteady(useMemo(() => itemsOf(mail, { where, box, label }, collapsed), [rev, where, box, label, collapsed])); // eslint-disable-line react-hooks/exhaustive-deps
   // What has left the list is not chosen any more, before anybody can press something.

@@ -1,6 +1,6 @@
 /** What stands in the list only now and then: a draft, a mail on its way, and what is done with rows that were chosen. */
 import { useMemo } from 'react';
-import { Archive, Clock, Inbox, Mail, MoveRight, Star, Tag, Trash2, X } from 'lucide-react';
+import { Archive, Clock, Inbox, Mail, MoveRight, Star, Tag, Trash2, UserRoundPlus, X } from 'lucide-react';
 import type { Outgoing } from '../../../shared/types.ts';
 import type { Writing } from '../data/drafts.ts';
 import { archive, archiveWord, moveTo, targets, toggleStar } from '../lib/actions.ts';
@@ -9,6 +9,7 @@ import { STATE } from '../lib/sending.ts';
 import { mail, set, useApp, useMail } from '../lib/store.ts';
 import { gist, nameOf } from '../lib/text.ts';
 import { when, whenFull } from '../lib/time.ts';
+import { givable } from '../team/give.ts';
 import { openOut } from '../write/away.ts';
 import { openDraft } from '../write/index.tsx';
 import { IconButton, usePhone } from './bits.tsx';
@@ -37,7 +38,7 @@ export function OutRow({ out, top, height, current }: { out: Outgoing; top: numb
 }
 
 export function ChosenBar() {
-  const n = useApp((s) => s.selected.size), rev = useMail((m) => m.book.rev), word = useMemo(() => archiveWord(), [n, rev]), menu = (kind: 'snooze' | 'move' | 'label') => () => set({ overlay: { kind, ids: targets() } }), phone = usePhone();
-  return <div className="list-top chosen-bar"><h1 className="sr-only">Mail</h1><IconButton icon={X} label="Stop choosing" keys="Esc" onClick={() => set({ selected: new Set() })} /><p className="grow" role="status"><strong>{n}</strong><span className="long-word"> chosen</span></p>
-    <IconButton icon={word === 'Archive' ? Archive : Inbox} label={word} keys="E" onClick={() => archive()} /><IconButton icon={Clock} label="Snooze" keys="B" onClick={menu('snooze')} /><IconButton icon={Mail} label="Mark read or unread" onClick={() => toggleUnread()} />{!phone && <IconButton icon={Star} label="Star" keys="S" onClick={() => toggleStar()} />}<IconButton icon={Tag} label="Label" keys="L" onClick={menu('label')} /><IconButton icon={MoveRight} label="Move to" keys="V" onClick={menu('move')} /><IconButton icon={Trash2} label="Delete" keys="#" onClick={() => moveTo(targets(), 'bin')} /></div>;
+  const n = useApp((s) => s.selected.size), rev = useMail((m) => m.book.rev), word = useMemo(() => archiveWord(), [n, rev]), gives = givable(targets()).length > 0, menu = (kind: 'snooze' | 'move' | 'label') => () => set({ overlay: { kind, ids: targets() } }), phone = usePhone();
+  return <div className="list-top chosen-bar"><h1 className="sr-only">Mail</h1><IconButton icon={X} label="Stop choosing" keys="Esc" onClick={() => set({ selected: new Set() })} /><p className="grow" role="status"><strong>{n}</strong><span className={phone && gives ? 'sr-only' : 'long-word'}> chosen</span></p>
+    <IconButton icon={word === 'Archive' ? Archive : Inbox} label={word} keys="E" onClick={() => archive()} /><IconButton icon={Clock} label="Snooze" keys="B" onClick={menu('snooze')} /><IconButton icon={Mail} label="Mark read or unread" onClick={() => toggleUnread()} />{!phone && <IconButton icon={Star} label="Star" keys="S" onClick={() => toggleStar()} />}<IconButton icon={Tag} label="Label" keys="L" onClick={menu('label')} /><IconButton icon={MoveRight} label="Move to" keys="V" onClick={menu('move')} />{gives && <IconButton icon={UserRoundPlus} label="Give to" keys="H" onClick={() => set({ overlay: { kind: 'give', ids: givable(targets()) } })} />}<IconButton icon={Trash2} label="Delete" keys="#" onClick={() => moveTo(targets(), 'bin')} /></div>;
 }

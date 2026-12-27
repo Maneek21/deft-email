@@ -12,3 +12,7 @@
   .team-list li, .team-new { flex-wrap: wrap; padding-block: 8px; } .team-name { flex-basis: calc(100% - 100px); } .team .input[aria-label] { flex: 1 1 180px; min-height: 44px; margin-left: 42px; order: 3; } .team-list li > .icon-button { order: 2; } .team-right { flex-basis: 100%; padding-left: 42px; }
   .team-found button { min-height: 44px; } .team-line .btn { min-height: 44px; } .team-field .input { min-height: 44px; }
 }
+/* Give to: a name to type, and who may have it. */
+.menu-custom:has(> .give) { margin: 0; padding: 3px; border: 0; } .give { display: grid; gap: 6px; } .give .input { width: 100%; }
+.give-list { display: grid; max-height: min(19rem, 45dvh); overflow-y: auto; } .give-list:focus { outline: none; } .give-list .palette-row { gap: 10px; min-height: 38px; padding: 0 8px; font-size: .8125rem; } .give > p { padding: 4px 8px 8px; }
+@media (max-width: 45em) { .give .input { min-height: 44px; } .give-list { max-height: 58dvh; } .give-list .palette-row { gap: 13px; min-height: 48px; font-size: .9375rem; } }

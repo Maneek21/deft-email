@@ -18,7 +18,7 @@ const texts = new Map<string, Thread>([
   ['sent', { ...rows[1]!, messages: [mail('s1', { from: ME, mine: true, to: [who('Felix Brandt')], place: 'sent', text: 'Two benches, please.', at: NOW - 20 * DAY })] }],
 ]);
 const labels: Label[] = [{ id: 'l1', mailbox: 'ines', kind: 'label', name: 'Clients', color: null, unread: 0 }];
-const look = (typed: string) => { const { found, unsure } = searchHere(readTerms(typed, NOW), { rows, texts: (id) => texts.get(id), labels, mine: new Set([ME.email]) }); return { ids: found.map((one) => one.row.id), unsure }; };
+const look = (typed: string) => { const { found, unsure } = searchHere(readTerms(typed, NOW), { rows, texts: (id) => texts.get(id), labels, mine: new Set([ME.email]), me: 'u_ines', team: new Map([['hello', [{ id: 'u_ines', ...ME }, { id: 'u_ada', name: 'Ada Weber', email: 'ada@saltmarsh.example' }]]]) }); return { ids: found.map((one) => one.row.id), unsure }; };
 
 test('the words are read as the server reads them', () => {
   for (const typed of ['spring plan', '"spring plan" -draft', 'from:amara to:felix cc:"Lena Quist"', '-to:felix', 'in:archive -in:inbox in:clients label:Clients', 'before:2026-12-01 after:2026-11 before:1.12.2026', 'newer_than:2w -older_than:6m older:1y newer:3h', 'is:unread is:read is:starred has:file has:stars in:trash', 'before:tomorrow larger:5m from: is:odd', 'from: "Marcus Hale" 12:30', '„so“ -', 'subject:invoice subject:"-"']) expect(readTerms(typed, NOW).map(({ typed: _, ...one }) => one), typed).toEqual(readQuery(typed, NOW));

@@ -3,23 +3,24 @@ import { useEffect, useLayoutEffect, useMemo } from 'react';
 import { Search } from 'lucide-react';
 import type { Item } from '../lib/lists.ts';
 import { show } from '../lib/actions.ts';
-import { get, isPhone, mail, noLine, set, useApp, useMail } from '../lib/store.ts';
+import { get, inTeam, isPhone, mail, noLine, set, useApp, useMail } from '../lib/store.ts';
 import { many, nameOf } from '../lib/text.ts';
 import { Empty } from '../ui/Empty.tsx';
 import { Rows, Skeleton } from '../ui/List.tsx';
 import { enter, leave } from './enter.ts';
 import { deleted, useSearch } from './find.ts';
 import { FIELDS } from './here.ts';
-import { usePeople } from './people.ts';
-import { HELP, lastWord, marksOf, swapLast } from './words.ts';
+import { holders, usePeople } from './people.ts';
+import { HELP, lastWith, lastWord, marksOf, swapLast, swapWith, TEAM_HELP } from './words.ts';
 import './search.css';
 
 const put = (text: string) => { set({ search: text }); document.querySelector<HTMLInputElement>('#mail-search')?.focus(); };
-const Help = () => <div className="search-help" onBlur={leave}><p id="search-help">Search names, words and files. To narrow it down:</p><ul aria-labelledby="search-help">{HELP.map((one) => <li key={one.example}><button type="button" onClick={() => put(`${one.example} `)}><code>{one.example}</code><span>{one.says}</span></button></li>)}</ul></div>;
-/** Whoever is meant by the letters that were typed last. */
+const Help = () => { const team = useMail(inTeam); return <div className="search-help" onBlur={leave}><p id="search-help">Search names, words and files. To narrow it down:</p><ul aria-labelledby="search-help">{(team ? [...HELP.slice(0, 5), TEAM_HELP, ...HELP.slice(5)] : HELP).map((one) => <li key={one.example}><button type="button" onClick={() => put(`${one.example} `)}><code>{one.example}</code><span>{one.says}</span></button></li>)}</ul></div>; };
+/** Whoever is meant by the letters that were typed last: who wrote it, and in a shared mailbox who has it. */
 function People({ text }: { text: string }) {
-  const word = lastWord(text), people = usePeople(word).slice(0, 2);
-  return word && people.length ? <div className="search-people" role="group" aria-label="People">{people.map((one) => <button key={one.email} type="button" className="pill" title={one.email} onClick={() => put(swapLast(text, one))}><span className="ellipsis">From {nameOf(one)}</span></button>)}</div> : null;
+  const word = lastWord(text), people = usePeople(word).slice(0, 2), whose = lastWith(text), team = useMail(inTeam);
+  const has = team && (whose !== null || word) ? holders(whose ?? word, whose === null) : [], pill = (key: string, says: string, title: string, to: string) => <button key={key} type="button" className="pill" title={title} onClick={() => put(to)}><span className="ellipsis">{says}</span></button>;
+  return people.length || has.length ? <div className="search-people" role="group" aria-label="People">{people.map((one) => pill(one.email, `From ${nameOf(one)}`, one.email, swapLast(text, one)))}{has.map((one) => pill(`has ${one.name}`, one.says, `with:${one.name}`, whose === null ? `${text.slice(0, text.length - word.length)}${swapWith('with:', one.name)}` : swapWith(text, one.name)))}</div> : null;
 }
 
 /** Nothing stands behind "from:" yet, so nothing is asked, and nobody hears that nothing was found. "Invoice:" is a word like any other. */
@@ -49,7 +50,7 @@ export function Results({ text: typed_ }: { text: string }) {
   }, [items, found, text, box]);
   useEffect(() => () => { if (get().search === null) set({ found: null }); }, []);
 
-  if (!text.trim()) return <Help />;
+  if (!text.trim()) return <><People text={typed_} /><Help /></>;
   const n = items.filter((one) => one.kind === 'thread').length, count = !found ? 'Searching' : found.problem ? 'The search did not work' : n ? `${found.cursor ? `More than ${many(n, 'thread')}` : many(n, 'thread')} found${found.here ? ' on this device' : ''}` : found.more === 'asking' ? 'Nothing here yet' : 'Nothing found';
   return <>
     <div className="search-line" aria-busy={busy}><p><span role="status" className={items.length || !found || found.more === 'asking' ? undefined : 'sr-only'}>{count}{name ? ` in ${name}` : ''}</span>{found?.more === 'asking' && <span className="search-more" role="status"><span className="ring" aria-hidden="true" />Still looking at your mail provider</span>}{found?.more === 'slow' && <button type="button" className="text-link search-more" onClick={again}>Your mail provider is slow. Look again</button>}{found?.more === 'away' && <button type="button" className="text-link search-more" onClick={again}>Your mail provider could not be asked, so there may be more. Look again</button>}</p>

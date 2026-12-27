@@ -7,6 +7,7 @@ import { Trouble } from '../data/client.ts';
 import { dismiss, mail, set, toast, useMail } from '../lib/store.ts';
 import { many } from '../lib/text.ts';
 import { IconButton } from '../ui/bits.tsx';
+import { takerName } from '../team/give.ts';
 import { back, remove, rulesOf, why } from './do.ts';
 import { inOne, namedIn, sentence } from './words.ts';
 
@@ -30,7 +31,7 @@ export function Rules() {
 
 let moved = 0;
 function One({ rule, at, list, may, look, next }: { rule: Rule; at: number; list: Rule[]; may: boolean; look: () => Promise<void>; /** Its line is gone: the keyboard goes on from there. */ next: () => void }) {
-  const line = useRef<HTMLDivElement>(null), walks = useRef(false), label = namedIn(useMail((m) => m.me?.labels ?? NONE), rule, useMail((m) => m.mailbox(rule.mailbox))), says = inOne(sentence(rule, label)), after = (all: Rule[]) => all[all.findIndex((one) => one.id === rule.id) + 1]?.id ?? null;
+  const line = useRef<HTMLDivElement>(null), walks = useRef(false), label = namedIn(useMail((m) => m.me?.labels ?? NONE), rule, useMail((m) => m.mailbox(rule.mailbox))), taker = useMail((m) => takerName(rule.then.give, m)) ?? rule.gives?.name, says = inOne(sentence(rule, label, taker)), nothing = rule.gone || (rule.gives?.gone && Object.keys(rule.then).length === 1), after = (all: Rule[]) => all[all.findIndex((one) => one.id === rule.id) + 1]?.id ?? null;
   const run = async (what: () => Promise<unknown>) => { try { await what(); await look(); return true; } catch (error) { toast(why(error)); return false; } };
   const put = (before: string | null) => mail.call('changeRule', { at: { id: rule.id }, in: { before } });
   // At the end of the list the button that was pressed rests, so the keyboard goes to the other one. The stream can bring the new order before the answer does.
@@ -48,8 +49,8 @@ function One({ rule, at, list, may, look, next }: { rule: Rule; at: number; list
     moved = toast(`The rule moved ${by === -1 ? 'up' : 'down'}.`, { ms: 4000, undo: back(async () => { if (after(await rulesOf(rule.mailbox)) !== before) throw new Trouble('moved-since', 'Somebody has changed the order since.', null); await put(was); }) });
   };
   const turn = (on: boolean) => mail.call('changeRule', { at: { id: rule.id }, in: { on } });
-  return <div ref={line} className="kept-rule" data-off={!rule.on || rule.gone || undefined}><p id={`says-${rule.id}`} className="grow">{says}</p>
-    <p className="small-text kept-did">{rule.gone ? <span className="tone-blocked">{rule.labelName ? `${rule.labelName} is` : 'Its label is'} not there any more, so this rule does nothing.{may && ' Change it, or remove it.'}</span> : <span className="quiet">{rule.on ? '' : 'Off. '}{rule.filed ? `${many(rule.filed, 'mail')} filed this month` : 'Nothing filed this month'}</span>}</p>
+  return <div ref={line} className="kept-rule" data-off={!rule.on || nothing || undefined}><p id={`says-${rule.id}`} className="grow">{says}</p>
+    <p className="small-text kept-did">{rule.gone ? <span className="tone-blocked">{rule.labelName ? `${rule.labelName} is` : 'Its label is'} not there any more, so this rule does nothing.{may && ' Change it, or remove it.'}</span> : rule.gives?.gone ? <span className="tone-blocked">{rule.gives.name} may not answer in this mailbox any more, so {nothing ? 'this rule does nothing' : 'nobody is given these. The rest of the rule is done'}.{may && (nothing ? ' Change it, or remove it.' : ' Change it to choose somebody else.')}</span> : <span className="quiet">{rule.on ? '' : 'Off. '}{rule.filed ? `${many(rule.filed, 'mail')} filed this month` : 'Nothing filed this month'}</span>}</p>
     {may && <span className="kept-do" role="group" aria-label={`For: ${says}`}><button type="button" className="btn ghost small" aria-describedby={`says-${rule.id}`} onClick={() => void run(() => turn(!rule.on)).then((done) => { if (done) toast(rule.on ? 'The rule is off.' : 'The rule is on again.', { ms: 4000, undo: back(() => turn(rule.on)) }); })}>{rule.on ? 'Switch off' : 'Switch on'}</button><span className="grow" />
       {list.length > 1 && <><IconButton icon={ArrowUp} size={14} data-do="up" label="Move this rule up" tip="Up" disabled={at === 0} onClick={() => void move(-1)} /><IconButton icon={ArrowDown} size={14} data-do="down" label="Move this rule down" tip="Down" disabled={at === list.length - 1} onClick={() => void move(1)} /></>}
       <IconButton icon={Pencil} size={14} label="Change this rule" tip="Change" onClick={() => set({ overlay: { kind: 'rule', box: rule.mailbox, rule } })} /><IconButton icon={Trash2} size={14} label="Remove this rule" tip="Remove" onClick={() => void run(() => remove(rule, after(list))).then((done) => { if (done) next(); })} /></span>}</div>;

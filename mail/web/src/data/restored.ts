@@ -35,7 +35,8 @@ export async function restored(m: Mail) {
     if (life !== m.life) return;
     m.take(me);
     const lost = [mails && `${many(mails, 'message')} that waited to be sent did not go`, others && `${many(others, 'change')} you made ${others === 1 ? 'was' : 'were'} not done`].filter(Boolean).join(', and '), unsure = things.length ? `Nobody knows whether ${many(things.length, 'thing')} for Deft ${things.length === 1 ? 'was' : 'were'} saved: look beside ${things.length === 1 ? 'its thread' : 'their threads'}. ` : '';
-    m.onRestored({ not: dropped.flatMap((one) => (one.what.is === 'act' ? [one.what.id] : [])), lost: `${lost ? `${lost[0]!.toUpperCase()}${lost.slice(1)}. ` : ''}${unsure}`, kept });
+    const said = `${lost ? `${lost[0]!.toUpperCase()}${lost.slice(1)}. ` : ''}${unsure}`;
+    m.onRestored({ not: dropped.flatMap((one) => (one.what.is === 'act' ? [one.what.id] : [])), lost: said, kept, text: `${said}${kept ? `${kept === 1 ? 'What you were writing is' : `${kept} things you were writing are`} kept in Drafts. It may have gone out already, so look in Sent before you send it.` : said ? 'Look at your mail and do it again.' : 'What happened in the last hours before that may be missing.'}` });
     m.drafts.saveAll();
     if (m.current) { void m.fetchThread(m.current); void m.beside(m.current); }
     await m.follow();

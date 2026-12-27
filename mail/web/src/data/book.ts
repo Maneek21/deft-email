@@ -4,7 +4,7 @@
  */
 import type { Group, Label, ThreadRow } from '../../../shared/types.ts';
 import type { Out } from './routes.ts';
-import { belongs, keyOf, newest, pressed, standsAt, type Before, type Do, type Query, type Seen } from './rows.ts';
+import { belongs, keyOf, newest, pressed, standsAt, type Before, type Do, type Query, type Seen, type Whose } from './rows.ts';
 
 export type Press = { id: string; do: Do; threads: Seen[] } | { id: string; undo: Record<string, Before> };
 export type List = {
@@ -20,6 +20,7 @@ export class Book {
   readonly base = new Map<string, ThreadRow>();
   readonly lists = new Map<string, List>();
   labels: ReadonlyMap<string, Label> = new Map();
+  whose: Whose = { me: '', shared: new Set() };
   /** Goes up with every change, so that a screen knows when to look again. */
   rev = 0;
   private presses: Press[] = [];
@@ -50,8 +51,8 @@ export class Book {
 
   /** The server decides what stands in a list. A row that has not moved since stays where the server put it, whatever we would say. */
   private stands(row: ThreadRow, old: ThreadRow | undefined, was: boolean, q: Query): boolean {
-    const moved = !old || String(old.places) !== String(row.places) || (q.label && String(old.labels) !== String(row.labels)) || (q.group && old.group !== row.group) || (q.where === 'starred' && old.starred !== row.starred) || old.draft !== row.draft || old.sending !== row.sending || old.waits?.back !== row.waits?.back || old.asks?.at !== row.asks?.at;
-    return moved || was === belongs(old, q) ? belongs(row, q) : was;
+    const moved = !old || String(old.places) !== String(row.places) || (q.label && String(old.labels) !== String(row.labels)) || (q.group && old.group !== row.group) || (q.where === 'starred' && old.starred !== row.starred) || old.owner !== row.owner || old.draft !== row.draft || old.sending !== row.sending || old.waits?.back !== row.waits?.back || old.asks?.at !== row.asks?.at;
+    return moved || was === belongs(old, q, this.whose) ? belongs(row, q, this.whose) : was;
   }
 
   /** Rows that this page has fetched by itself: hits of a search, mail beside a thread. The numbers of the server have them already. */
@@ -69,7 +70,7 @@ export class Book {
       this.base.set(row.id, row);
       this.told.set(row.id, ++this.clock);
       for (const list of this.lists.values()) {
-        const was = list.ids.has(row.id), before = was || Boolean(old && belongs(old, list.q)), now = this.stands(row, old, was, list.q);
+        const was = list.ids.has(row.id), before = was || Boolean(old && belongs(old, list.q, this.whose)), now = this.stands(row, old, was, list.q);
         if (now) list.ids.add(row.id); else list.ids.delete(row.id);
         // One that was not known here is new only when an event says so.
         if (!old && !fresh) continue;
@@ -83,7 +84,7 @@ export class Book {
       const old = this.base.get(id);
       this.told.set(id, ++this.clock); this.moved = this.clock;
       if (!old) { unsure = true; continue; }
-      for (const list of this.lists.values()) if (list.ids.delete(id) || belongs(old, list.q)) { list.total = Math.max(0, list.total - 1); if (old.unread) list.unread = Math.max(0, list.unread - 1); }
+      for (const list of this.lists.values()) if (list.ids.delete(id) || belongs(old, list.q, this.whose)) { list.total = Math.max(0, list.total - 1); if (old.unread) list.unread = Math.max(0, list.unread - 1); }
       this.base.delete(id);
     }
     this.lay();
@@ -98,7 +99,7 @@ export class Book {
   }
   private fillFromBase(list: List) {
     list.ids = new Set(); list.total = 0; list.unread = 0;
-    for (const row of this.base.values()) if (belongs(row, list.q)) { list.ids.add(row.id); list.total++; if (row.unread) list.unread++; }
+    for (const row of this.base.values()) if (belongs(row, list.q, this.whose)) { list.ids.add(row.id); list.total++; if (row.unread) list.unread++; }
   }
   list(q: Query): List {
     const key = keyOf(q);
@@ -115,7 +116,7 @@ export class Book {
     for (const row of page.threads) {
       const old = this.base.get(row.id);
       here.add(row.id);
-      if (old && old.version > row.version) { if (belongs(old, q)) list.ids.add(row.id); continue; }
+      if (old && old.version > row.version) { if (belongs(old, q, this.whose)) list.ids.add(row.id); continue; }
       // Told that it is gone while the page was on its way.
       if (!old && (this.told.get(row.id) ?? 0) > asked) continue;
       this.base.set(row.id, row);
@@ -152,7 +153,7 @@ export class Book {
     if (kept?.rev === this.rev) return kept.rows;
     const list = this.list(q), rows: ThreadRow[] = [];
     for (const id of list.ids) { const row = this.row(id); if (row && standsAt(row, q) >= list.until && (!this.over.has(id) || this.stands(row, this.base.get(id), true, q))) rows.push(row); }
-    for (const [id, row] of this.over) if (!list.ids.has(id) && standsAt(row, q) >= list.until && belongs(row, q)) rows.push(row);
+    for (const [id, row] of this.over) if (!list.ids.has(id) && standsAt(row, q) >= list.until && belongs(row, q, this.whose)) rows.push(row);
     rows.sort(newest(q));
     // The same rows in the same order stay the same array: nothing is drawn again for a change elsewhere.
     const same = kept && kept.rows.length === rows.length && rows.every((row, i) => row === kept.rows[i]);
@@ -164,7 +165,7 @@ export class Book {
     const list = this.list(q);
     let count = list.total, unread = list.unread;
     for (const [id, row] of this.over) {
-      const base = this.base.get(id)!, was = list.ids.has(id) || belongs(base, q), now = this.stands(row, base, list.ids.has(id), q);
+      const base = this.base.get(id)!, was = list.ids.has(id) || belongs(base, q, this.whose), now = this.stands(row, base, list.ids.has(id), q);
       count += Number(now) - Number(was); unread += Number(now && row.unread) - Number(was && base.unread);
     }
     return { count: Math.max(0, count), unread: Math.max(0, unread) };

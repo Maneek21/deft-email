@@ -15,7 +15,6 @@ import { into } from './src/lib/commands.ts';
 import { framed, get, idle, mail, set } from './src/lib/store.ts';
 import { threadIn } from './src/lib/text.ts';
 import { arriving, comesBack } from './src/setup/arrive.ts';
-import { leaveMailbox } from './src/team/gone.ts';
 import { App } from './src/ui/App.tsx';
 
 takeDoor();
@@ -23,7 +22,8 @@ document.documentElement.className = get().dark ? 'dark' : 'light';
 document.documentElement.toggleAttribute('data-framed', framed);
 createRoot(document.getElementById('root')!).render(<App />);
 
-mail.onGone = leaveMailbox;
+// It comes with the settings, right after the first list. A page that can not get it is an old one, and must not show what is gone.
+mail.onGone = (box, told) => void fetched(() => import('./src/team/gone.ts')).then((it) => it.leaveMailbox(box, told), () => location.reload());
 addEventListener('online', () => mail.network(true));
 addEventListener('offline', () => mail.network(false));
 addEventListener('storage', (event) => { if (event.key === SESSION || event.key === null) mail.outElsewhere(); });

@@ -92,6 +92,8 @@ export class Mail {
   rev = 0;
   onSay: (one: Say) => void = () => {};
   onArrived: (rows: ThreadRow[]) => void = () => {};
+  /** A colleague has given these threads to this person. */
+  onGiven: (by: string, threads: string[]) => void = () => {};
   /** The server offers a rule for what this action did. */
   declare onOffer?: (offer: NonNullable<Out<'act'>['offer']>, action: string) => void; /** One that came before the page could ask. */ declare offered?: Parameters<NonNullable<Mail['onOffer']>>;
   /** The session is over. */
@@ -318,7 +320,7 @@ export class Mail {
     this.tooOld = this.drafts.locked = kept.tooOld;
     if (kept.me) {
       this.me = kept.me; this.event = kept.event; this.phase = 'in';
-      this.book.setLabels(kept.me.labels);
+      this.tellBook(kept.me);
       this.book.recall(kept.rows);
       this.lay();
     }
@@ -334,7 +336,7 @@ export class Mail {
     me = { ...me, labels: [...me.labels.filter((one) => !labelled(one.mailbox)), ...(this.me?.labels ?? []).filter((one) => labelled(one.mailbox))] };
     this.me = me; this.tooOld = this.drafts.locked = false; this.stale = false;
     this.event ??= me.event;
-    this.book.setLabels(me.labels);
+    this.tellBook(me);
     this.lay();
     void this.copy?.save({ me, event: this.event }, this.world.now());
     this.changed();
@@ -626,8 +628,8 @@ export class Mail {
         void this.fill();
         break;
       }
-      // One that is new here comes with its lists and labels. Whoever may do something else in it finds other saved replies.
-      case 'mailbox': { const known = this.mailbox(event.mailbox.id); this.connected(event.mailbox); this.boxes.set(event.mailbox.id, { n, gone: false }); if (!known) void this.again(true); else if (known.may !== event.mailbox.may) this.repliesAgain(); break; }
+      // One that is new here comes with its lists and labels, and one that is shared now, or not any more, stands in other lists. Whoever may do something else in it finds other saved replies.
+      case 'mailbox': { const known = this.mailbox(event.mailbox.id); this.connected(event.mailbox); this.boxes.set(event.mailbox.id, { n, gone: false }); if (known?.shared !== event.mailbox.shared) void this.again(true); else if (known?.may !== event.mailbox.may) this.repliesAgain(); break; }
       case 'mailbox-gone': this.disconnected(event.id, true); this.boxes.set(event.id, { n, gone: true }); break;
       case 'labels': this.labelled.set(event.mailbox, n); this.patchMe((me) => ({ labels: [...me.labels.filter((one) => one.mailbox !== event.mailbox), ...event.labels] })); break;
       case 'draft': this.drafts.told(event.draft); break;
@@ -637,18 +639,13 @@ export class Mail {
       case 'link': this.cameIn({ link: event.link }); break;
       case 'note': this.cameIn({ note: event.note }); break;
       // Somebody else's thing is new, or stands otherwise. What this person may see of it the server says to them alone.
-      case 'look-again': {
-        const has = (id: string) => id === event.thread || this.beside_(id).some((one) => one.thread === event.thread);
-        // What is kept beside other threads may be what Deft does not show any more. It is asked for when they are opened.
-        for (const id of new Set([...this.links.keys(), ...this.panels.keys()])) if (id !== this.current && has(id)) { this.links.delete(id); this.panels.delete(id); }
-        if (this.current && has(this.current)) void this.beside(this.current);
-        break;
-      }
+      case 'look-again': void this.reading('lookAgain', event.thread); break;
       case 'writing': { const who = new Set(this.writers.get(event.thread)); if (event.on) who.add(event.who); else who.delete(event.who); this.writers.set(event.thread, who); break; }
       case 'refused': this.onSay({ text: event.text, fix: event.fix, ...(event.action ? { not: [event.action] } : {}) }); break;
       case 'searched': this.searched++; break;
       case 'replies': this.repliesAgain(); break;
       case 'rules': this.ruled++; break;
+      case 'given': this.onGiven(event.by, event.threads); break;
       case 'signed-out': if (n < this.began) break; if (event.why === 'refused') void this.wipe('refused'); else this.leave('ended'); return;
     }
     if (event.is !== 'threads') save(this.me && ['mailbox', 'mailbox-gone', 'labels'].includes(event.is) ? { me: this.me } : {});
@@ -684,7 +681,8 @@ export class Mail {
   }
   /** A label as it is now: a new one, or one with another name. Null: it is gone. The other pages hear of it from the server. */
   labelIs(was: string | null, now: Label | null) { this.patchMe(({ labels }) => ({ labels: [...labels.filter((one) => one.id !== was && one.id !== now?.id), ...(now ? [now] : [])] })); this.changed(); }
-  private patchMe(change: (me: Me) => Partial<Me>) { if (this.me) { this.me = { ...this.me, ...change(this.me) }; this.book.setLabels(this.me.labels); } }
+  private patchMe(change: (me: Me) => Partial<Me>) { if (this.me) { this.me = { ...this.me, ...change(this.me) }; this.tellBook(this.me); } }
+  private tellBook({ person, mailboxes, labels }: Me) { this.book.whose = { me: person.id, shared: new Set(mailboxes.filter((one) => one.shared).map((one) => one.id)) }; this.book.setLabels(labels); }
   // ── Links and notes ─────────────────────────────────────────────
   /** Everything of Deft that is shown beside a thread. */
   beside_(id: string): DeftLink[] { const panel = this.panels.get(id); return [...this.links.get(id) ?? [], ...(panel ? [...panel.tasks, ...panel.pages, ...panel.files] : [])]; }
@@ -715,7 +713,7 @@ export class Mail {
     if (life !== this.life) return;
     if (how) await how.restored(this); else { this.restoring = false; setTimeout(() => { if (life === this.life) void this.restored(); }, this.wait(3)); }
   }
-  onRestored: (what: { lost: string; kept: number; not: string[] }) => void = () => {};
+  onRestored: (what: { lost: string; kept: number; not: string[]; /** What the person is told. */ text: string }) => void = () => {};
 
   /** Notes that were begun and not said yet, by thread. They go with the session, so the next person never sees them, and come back with the one who wrote them. */
   begun(): Map<string, string> { const now = this.kept(), session = now?.session ?? ''; if (this.begun_.session !== session) { const left = now?.who ? this.keeper.notes(nameOf(now.who)) : {}; this.begun_ = { session, left, texts: new Map(Object.entries(left)) }; } return this.begun_.texts; }
@@ -813,7 +811,8 @@ export class Mail {
 
   // ── Beside the thread ───────────────────────────────────────────
   async beside(id: string): Promise<void> { await this.reading('beside', id); }
-  person(id: string): DeftPerson | undefined { return this.me?.person.id === id ? this.me.person : this.deft?.people.find((one) => one.id === id); }
+  /** Whoever shares a mailbox is known also when Deft has not answered. */
+  person(id: string): (Address & { id: string }) | undefined { const is = (one: { id: string }) => one.id === id; return this.me?.person.id === id ? this.me.person : this.deft?.people.find(is) ?? this.me?.mailboxes.flatMap((one) => one.people ?? []).find(is); }
   mailbox(id: string): Mailbox | undefined { return this.me?.mailboxes.find((one) => one.id === id); }
 
   // ── Pictures of a mail ──────────────────────────────────────────

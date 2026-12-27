@@ -61,7 +61,7 @@ export function useSearch(typed: string, box: string | null): { found: Found | n
       void textsHere().then((kept) => {
         if (stop.signal.aborted || who !== whose()) return;
         const rows = [...mail.book.base.keys()].flatMap((id) => { const row = mail.book.row(id)!; return !box || row.mailbox === box ? [row] : []; }), marks = marksOf(text);
-        const { found: all, unsure } = searchHere(readTerms(text, mail.world.now()), { rows, texts: (id) => mail.threads.get(id) ?? kept.get(id), labels: mail.me?.labels ?? [], mine: new Set([mail.me?.person.email ?? '', ...(mail.me?.mailboxes ?? []).flatMap((one) => [one.email, ...one.sendAs.map((x) => x.email)])].map((one) => one.toLowerCase())) });
+        const { found: all, unsure } = searchHere(readTerms(text, mail.world.now()), { rows, texts: (id) => mail.threads.get(id) ?? kept.get(id), labels: mail.me?.labels ?? [], me: mail.me?.person.id ?? '', team: new Map((mail.me?.mailboxes ?? []).flatMap((one) => (one.shared ? [[one.id, one.people ?? []] as const] : []))), mine: new Set([mail.me?.person.email ?? '', ...(mail.me?.mailboxes ?? []).flatMap((one) => [one.email, ...one.sendAs.map((x) => x.email)])].map((one) => one.toLowerCase())) });
         setFound({ text, box, hits: all.slice(0, 200).map(({ row, message }) => ({ thread: row, message: message?.id ?? '', text: message ? pieceOf(message.text, marks) : row.snippet })), cursor: null, pages: 1, more: 'no', here: true, unsure, problem: null }); setBusy(false);
       });
       return () => stop.abort();
