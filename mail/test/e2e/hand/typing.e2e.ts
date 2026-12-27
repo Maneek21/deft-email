@@ -120,7 +120,7 @@ const over = (id: string, name: string, more: Pick<Place, 'open' | 'type' | 'fie
 const byKey = (letters: string) => async (at: At) => { await at.mail(); await key(letters)(at); await expect(at.page.locator('.dialog, .menu').last()).toBeVisible({ timeout: at.patience * 2 }); };
 const hour = (at: At) => at.page.locator('#pick-time');
 const newReply = async (at: At) => { await at.settings(); const form = at.page.getByRole('form', { name: 'New saved reply' }); if (!await form.count()) await at.press(at.page.getByRole('button', { name: 'New saved reply' })); };
-const defty = async (at: At) => { await at.mail(); if (!await at.page.getByRole('region', { name: 'Defty' }).count()) await key('d')(at); await expect(ask(at)).toBeVisible({ timeout: at.patience * 2 }); }, ask = (at: At) => at.page.getByLabel('What should Defty do?');
+const defty = async (at: At) => { await at.mail(); if (!await at.page.getByRole('region', { name: 'Defty' }).count()) { /* Its key does nothing before the page knows that Defty is offered. */ await expect(at.page.getByRole('button', { name: 'Ask Defty' }).first()).toBeVisible({ timeout: at.patience * 2 }); await key('d')(at); } await expect(ask(at)).toBeVisible({ timeout: at.patience * 2 }); }, ask = (at: At) => at.page.getByLabel('What should Defty do?');
 const ruleWord = async (at: At) => { await at.press(at.page.getByRole('button', { name: 'Only some of it' })); await at.press(at.page.getByRole('menuitem', { name: 'With words in the subject' })); };
 const rule = async (at: At) => { if (await at.page.locator('.rule-says').count()) return; await at.mail(); await key('.')(at); await at.press(at.page.getByRole('menuitem', { name: 'Always do this with such mail' })); await ruleWord(at); };
 const note = (at: At) => at.page.getByRole('textbox', { name: 'Private note' });
@@ -334,6 +334,11 @@ async function become(place: Place, exit: Exit, at: At, words: string): Promise<
     if (there && !lies && !['stay', 'mail'].includes(exit)) return { is: 'LOST', how: 'it stands in the page, and the server never gets it' };
   }
   if (place.id === 'note') {
+    // Pressed in a tab that has closed since, it can lie in the store of the browser, and go out when the page is loaded anew.
+    if (!there && exit === 'twotabs' && !await until(() => notes(way, words).length > 0, '', 10_000).catch(() => false)) {
+      await at.page.reload({ waitUntil: 'commit' });
+      if (await until(() => notes(way, words).length > 0, '', 30_000).catch(() => false)) return { is: 'wrong place', how: 'the browser has it, and the tab that is open shows it and sends it only when it is loaded once more' };
+    }
     const all = notes(way, words);
     if (all.length > 1) return { is: 'twice', how: `${all.length} notes` };
     if (!there && all.length) return { is: 'kept', how: 'it is a note' };
