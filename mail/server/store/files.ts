@@ -55,9 +55,11 @@ export async function keepFile<T>({ store, config }: Needs, bytes: Uint8Array, n
   try {
     await mkdir(folder, { recursive: true, mode: 0o700 });
     const part = await open(`${path}.part`, 'wx', 0o600);
-    try { await part.writeFile(seal(bytes, key, file)); await part.sync(); } finally { await part.close(); }
+    const t0 = performance.now(); let t1 = 0, t2 = 0;
+    try { await part.writeFile(seal(bytes, key, file)); t1 = performance.now(); await part.sync(); t2 = performance.now(); } finally { await part.close(); }
     await rename(`${path}.part`, path);
     onDisk(folder);
+    { const t3 = performance.now(); if (t3 - t0 > 500) console.error(`SLOW file ${new Date().toISOString()} write ${Math.round(t1 - t0)} sync ${Math.round(t2 - t1)} folder ${Math.round(t3 - t2)}`); }
     return db.transaction(() => {
       db.prepare('INSERT INTO files (name, key, size) VALUES (?, ?, ?)').run(file, vault.seal(key.toString('base64'), `file ${file}`), bytes.length);
       return name(file);

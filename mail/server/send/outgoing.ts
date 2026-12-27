@@ -149,8 +149,10 @@ export async function send(deps: Deps, who: Who, id: string, pressed: Pressed): 
     if (db.prepare("SELECT 1 FROM outgoing WHERE draft = ? AND state = 'unsure' AND closed_at IS NULL").get(id)) throw new Refusal(409, 'may-have-gone', 'This may have gone out already, and nobody can say it for sure.', 'Look in Sent and say what is true. Then it can be sent.');
     return row;
   };
+  const t0 = performance.now(); let t1 = 0;
   const row = check(), draft = draftOf(row), at = store.now(), operation = newId('o'), undo = undoMs(deps, who.person.id);
   const { built, sender } = await freeze(deps, draft, { writer: who.person.name, operation, date: Math.max(pressed.at ?? 0, at + undo), zone: pressed.zone, signature: pressed.signature });
+  t1 = performance.now();
   tooBig(deps, row.mailbox, built.wire.length);
   const count = built.people.length;
   if (count > MANY_PEOPLE && pressed.people !== count) throw new Refusal(409, 'many-people', `Not sent yet. This mail goes to ${count} people.`, 'If that is right, send it to all of them.', count);
@@ -169,6 +171,7 @@ export async function send(deps: Deps, who: Who, id: string, pressed: Pressed): 
     // One that waits for a word of the person has no hour of its own, if they chose none.
     return { thread, answers, hold, state: hold ? 'on-hold' : later ? 'scheduled' : 'held', goesAt: later ? pressed.at! : hold ? now : now + undo };
   });
+  { const t2 = performance.now(); if (t2 - t0 > 700) console.error(`SLOW send ${new Date().toISOString()} all ${Math.round(t2 - t0)} build ${Math.round(t1 - t0)} keep ${Math.round(t2 - t1)}`); }
   if (out.id === operation) tellDraft(deps, id);
   return out;
 }
