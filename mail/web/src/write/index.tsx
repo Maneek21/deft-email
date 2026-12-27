@@ -3,12 +3,13 @@
  * both come with the thread and not with the first load, and so does what an answer begins with (answer.ts).
  * What is written is kept and sent through `mail.drafts`, `mail.uploads` and `mail.send`.
  */
-import type { Address } from '../../../shared/types.ts';
+import type { Address, Mailbox } from '../../../shared/types.ts';
 import { fetched } from '../data/client.ts';
+import type { Body } from '../data/versions.ts';
 import type { Waiting } from '../data/waiting.ts';
 import { show } from '../lib/actions.ts';
 import { isTyping } from '../lib/commands.ts';
-import { get, isPhone, mail, sends, set, subscribe, toast } from '../lib/store.ts';
+import { calledBefore, get, isPhone, mail, sends, set, subscribe, toast } from '../lib/store.ts';
 
 export type Mode = 'new' | 'reply' | 'all' | 'forward';
 /** A part of the page that was not here yet did not come. */
@@ -23,26 +24,32 @@ export const asHtml = (text: string) => text.split(/\r?\n/).map((line) => `<div>
 /** Starts writing: a new message, or an answer to the open thread. What a pressed mailto link brings along (the people, `subject`, `text`) stands in the new message, and nothing is sent by it. */
 export function compose(mode: Mode, more: { to?: Address[]; cc?: Address[]; bcc?: Address[]; subject?: string; text?: string } = {}): void {
   if (mode === 'new') {
-    const boxes = (mail.me?.mailboxes ?? []).filter(sends), box = boxes.find((one) => one.id === get().box) ?? boxes.find((one) => one.mine) ?? boxes[0];
+    const box = home();
     if (!box) { if (mail.me?.mailboxes.length) toast('You may not send from this mailbox.', { fix: 'Ask whoever shares it with you for more.' }); else set({ setup: 'connect' }); return; }
-    return openDraft(mail.drafts.write(null, { mode, mailbox: box.id, thread: null, answers: null, from: box.sendAs[0]?.email ?? box.email, to: more.to ?? [], cc: more.cc ?? [], bcc: more.bcc ?? [], subject: more.subject?.replace(/\s+/g, ' ').trim().slice(0, 2000) ?? '', html: more.text?.trim() ? asHtml(more.text.slice(0, 100_000)) : '', files: [], signature: true, quote: true }));
+    return openDraft(fresh(box, { to: more.to ?? [], cc: more.cc ?? [], bcc: more.bcc ?? [], subject: more.subject?.replace(/\s+/g, ' ').trim().slice(0, 2000) ?? '', html: more.text?.trim() ? asHtml(more.text.slice(0, 100_000)) : '' }));
   }
   const id = get().current;
   if (!id) return;
   // It is here as soon as a thread is, and begins at once: the next key is not one for the thread any more.
-  const { [id]: kept, ...typed } = get().typed;
-  if (kept) set({ typed });
-  if (begins.answer) return begins.answer(id, mode, kept?.text);
-  const go = soon(id, mode, (all) => begins.answer!(id, mode, all), kept?.text);
+  // Asked for once more, while it is waited for: what was typed by then goes along.
+  const typed = begins.soon?.typed;
+  if (typed) begins.soon!.typed = '';
+  if (begins.answer) return begins.answer(id, mode, typed);
+  const go = soon(id, mode, (all) => begins.answer!(id, mode, all), typed);
   void fetched(() => import('./answer.ts')).then(go.begin, () => { if (begins.soon === go) go.end(); away(); });
 }
 /** `answer` comes from answer.ts when that is loaded. `soon`: an answer was asked for and has not begun yet, so what is typed belongs to it. */
 export const begins: { answer?: (thread: string, mode: Exclude<Mode, 'new'>, typed?: string) => void; soon: { typed: string; end: () => void } | null } = { soon: null };
-/** What was typed for an answer that did not begin is kept for the next one there, and said: one press goes on with it. */
-export const words = (id: string, mode: Exclude<Mode, 'new'>, text: string) => {
-  set((s) => ({ typed: { ...s.typed, [id]: { mode, text } } }));
-  toast(`“${text}” is in no reply yet.`, { ms: 15000, action: { label: 'Write it', run: () => { if (get().unsaved) return void toast('Save what you changed here first.'); show(id, true); compose(mode); } } });
-};
+/** The mailbox a new mail begins in, where the person may send. */
+const home = (want = get().box) => { const boxes = (mail.me?.mailboxes ?? []).filter(sends); return boxes.find((one) => one.id === want) ?? boxes.find((one) => one.mine) ?? boxes[0]; };
+const fresh = (box: Mailbox, change: Partial<Body>) => mail.drafts.write(null, { mode: 'new', mailbox: box.id, thread: null, answers: null, from: box.sendAs[0]?.email ?? box.email, to: [], cc: [], bcc: [], subject: '', html: '', files: [], signature: true, quote: true, ...change });
+/** What was typed for an answer that could not begin is a draft like any other, and nothing of it is lost with the page. Whom it goes to and what it answers come with the text of the mail, in the editor. Where there is an answer already, or no such mail, it is a new message. */
+export function early(id: string, mode: Exclude<Mode, 'new'>, text: string): string | null {
+  const { current } = get(), thread = current && calledBefore.get(current) === id ? current : id, row = mail.book.row(thread), box = home(row?.mailbox);
+  return box ? fresh(box, { html: asHtml(text), subject: row?.subject ?? '', ...(row?.mailbox === box.id && !mail.drafts.ofThread(thread) ? { mode, thread } : {}) }) : null;
+}
+/** The same for somebody who has gone on to something else: it is said, and one press goes back to it. */
+export const words = (id: string, mode: Exclude<Mode, 'new'>, text: string) => { const draft = early(id, mode, text); if (draft) toast(`“${text}” is kept as a draft.`, { action: { label: 'Open it', run: () => openDraft(draft) } }); };
 /** Until an answer to this thread can begin. `begin` does nothing any more once the person has gone on to something else: another thread, a window, the settings, a search, a field to write in, or back to the list of a phone. */
 export function soon(id: string, mode: Exclude<Mode, 'new'>, begins_: (typed: string) => void, typed = '') {
   begins.soon?.end();
@@ -59,6 +66,8 @@ let fromList = false;
 export const beginAlone = () => { if (!get().writing) fromList = !get().opened; };
 /** Opens a draft, by its id in `mail.drafts`. */
 export function openDraft(id: string): void {
+  // A message at the foot can offer it over settings that somebody is in the middle of.
+  if (get().unsaved) return void toast('Save what you changed here first.');
   const thread = mail.drafts.all.get(id)?.body.thread ?? null;
   if (thread && (get().current !== thread || !get().opened)) show(thread, true);
   if (!thread) beginAlone();
