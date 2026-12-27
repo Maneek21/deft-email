@@ -64,15 +64,20 @@ export function Unsure({ id, one }: { id: string; one: Waiting }) {
   /** Another press, so another key. The old one is seen to when this one is saved. */
   const anew = () => { if (ask.name !== 'keepFile') set({ overlay: card ? { ...card, id, kept: { ...card.kept, key: crypto.randomUUID(), ...(one.open?.again ? {} : { instead: ask.in.key, first: title }) } } as Overlay : { kind: KIND[ask.name], id } }); };
   if (one.open?.no && card) return <div className="notice unsure" data-tone="review" role="alert"><AlertCircle size={16} strokeWidth={1.5} aria-hidden="true" /><p><strong>“{title}” was not saved in Deft.</strong> {one.open.text} {one.open.fix}</p>
-    <span className="unsure-do"><button type="button" className="btn ghost small" onClick={() => mail.settled(one)}>Leave it</button><button type="button" className="btn secondary small" onClick={() => set({ overlay: { ...card, id, kept: { ...card.kept, from: one.n } } as Overlay })}>Open it again</button></span></div>;
+    <span className="unsure-do"><button type="button" className="btn ghost small" onClick={() => mail.settled(one)}>Leave it</button><button type="button" className="btn secondary small" onClick={() => set({ overlay: fromLine(one, id) })}>Open it again</button></span></div>;
   const [words, name, run] = ask.name === 'keepFile' ? ['Look in your drive. If it is missing, save it once more.', 'Save it once more', again] : one.open?.anew ? [`${one.open.again ? `The new one was not saved: ${one.open.again} ` : ''}${one.open.text} ${one.open.fix ?? ''}`, 'It is missing, make it anew', anew] : ['Look there, or try the same again. What is there already is not made twice.', 'Try again', again];
   return <div className="notice unsure" data-tone="review" role="alert"><CircleHelp size={16} strokeWidth={1.5} aria-hidden="true" /><p><strong>Nobody knows whether “{title}” was saved in Deft.</strong> {words}</p>
     <span className="unsure-do"><button type="button" className="btn ghost small" onClick={() => mail.settled(one)}>Leave it</button><button type="button" className="btn ghost small" onClick={() => openInDeft(there, what)}>Look in Deft</button><button type="button" className="btn secondary small" onClick={run}>{name}</button></span></div>;
 }
 
+/** The card of a line above the mail, which is seen to when it is saved. */
+const fromLine = ({ n, what }: Waiting, id: string) => { const { card } = what as Extract<Waiting['what'], { is: 'ask' }>; return { ...card, id, kept: { ...card!.kept, from: n } } as Overlay; };
 /** Opens a card again from a message at the foot. That one can be older than what has happened since: what went to Deft once more is not typed in again, for nobody would look at the words. */
 export function reopen(card: Card, id: string): unknown {
   const is = (one: { key?: string | null } | undefined) => one?.key === card.kept.key;
+  // It still stands above the mail: then it opens from there, with the words and the key that it has now.
+  const line = mail.unsure.filter((one) => one.open?.no && one.what.is === 'ask' && one.what.card && [one.what.card.kept.key, one.what.card.kept.was].includes(card.kept.key)).at(-1);
+  if (line) return openFromFoot(fromLine(line, id));
   if (mail.beside_(id).some(is) || mail.came.some(({ link }) => is(link))) return toast('That went to Deft already.');
   if (mail.unsure.some((one) => !one.open?.no && is(makes(one)?.in))) return toast('Nobody knows whether that is in Deft already.', { fix: 'It stands above the mail, with what you can do.' });
   return mail.waiting.some((one) => is(makes(one)?.in)) ? toast('That is on its way to Deft already.') : openFromFoot({ ...card, id });

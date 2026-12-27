@@ -252,6 +252,32 @@ test('"Open it again" in an old message opens nothing once that has gone to Deft
   await expect(task).toHaveCount(0);
 });
 
+test('the same card is saved in another window with other words: the refused one still stands above the mail, and opens from there and from the old message', async ({ page }) => {
+  standInOnly(page, 'Deft refuses with words of our own');
+  await open(page);
+  await openRow(page, 'proof');
+  const task = card(page, 'New task'), save = task.getByRole('button', { name: /^Create task/ }), title = task.locator('#task-title'), old = toasts(page).getByRole('button', { name: 'Open it again' }).first();
+  await newTask(page);
+  await title.fill('Ask for a cooler grey');
+  await refuse(page, 'makeTask');
+  await save.click();
+  await expect(line(page)).toContainText('This project is closed.');
+  const [first] = await asked(page, /task$/);
+  // The other window.
+  await page.evaluate(async (body) => { await window.standIn.fetch('/api/threads/proof/task', { method: 'POST', headers: { authorization: 'Bearer stand-in', 'x-email-server': '1' }, body }); }, JSON.stringify({ ...first!.body as object, title: 'Ask for a grey' }));
+  await expect(line(page)).toContainText('One from another window is there already. What you typed here can be missing in it.');
+  await expect(page.locator('a.chip')).toHaveCount(1);
+  await again(page).click();
+  await expect(title).toHaveValue('Ask for a cooler grey');
+  await page.keyboard.press('Escape');
+  await expect(task).toHaveCount(0);
+  await old.click();
+  await expect(title).toHaveValue('Ask for a cooler grey');
+  await save.click();
+  await expect(page.locator('a.chip')).toHaveCount(2);
+  await expect(line(page)).toHaveCount(0);
+});
+
 test('"Open it again" in an old message opens nothing either while that waits for the line', async ({ page }) => {
   standInOnly(page, 'Deft refuses with words of our own');
   await open(page);

@@ -220,7 +220,7 @@ function slower(m: Mail, one: Waiting, answer: DeftLink) {
 /** What was typed on this card stands above the mail, with a key of its own from now on. */
 function apart(m: Mail, one: Waiting, text: string) {
   const what = one.what as Extract<Pressed, { is: 'ask' }>, key = crypto.randomUUID(), { instead: _, first: __, ...kept } = what.card!.kept;
-  lose(m, { ...one, what: { ...what, ask: { ...what.ask, in: { ...what.ask.in, key } }, card: { ...what.card, kept: { ...kept, key } } } as Pressed }, { text, fix: 'Open it again to save this one as well.', no: true });
+  lose(m, { ...one, what: { ...what, ask: { ...what.ask, in: { ...what.ask.in, key } }, card: { ...what.card, kept: { ...kept, key, was: kept.key } } } as Pressed }, { text, fix: 'Open it again to save this one as well.', no: true });
 }
 const FROM_ANOTHER = 'One from another window is there already. What you typed here can be missing in it.';
 /** Deft had refused this one, and has the thing of its card now, from another window. Where that window knew of this one, it took it out of the store, and nothing is left to say. */
