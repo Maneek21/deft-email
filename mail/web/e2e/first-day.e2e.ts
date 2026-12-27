@@ -1,7 +1,7 @@
 /** What somebody expects who comes from another mail program and opens this one for the first time. */
 import { expect, type Page } from '@playwright/test';
 import { command, editor } from './hand.ts';
-import { isPhone, open, openRow, row, test } from './page.ts';
+import { isPhone, open, openRow, row, test, turn } from './page.ts';
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
 const wider = async (page: Page) => { await page.setViewportSize({ width: 1440, height: 900 }); await button(page, 'Wide menu').click(); };
@@ -184,4 +184,18 @@ test('answered by keys alone: after each Send the keyboard is on the thread in t
     expect(await page.evaluate(() => document.activeElement?.closest<HTMLElement>('.row')?.dataset.row)).toBe(id);
     await expect(current).toBeInViewport();
   }
+});
+test('answered without a line: the list says that the reply waits to go out, and not that it is a draft', async ({ page }) => {
+  await open(page);
+  await openRow(page, 'ravi');
+  await page.getByRole('button', { name: 'Reply', exact: true }).click();
+  await editor(page).fill('On the train, more tonight.');
+  await turn(page, 'offline', true);
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  if (isPhone(page)) await button(page, 'Back to the list').click();
+  await expect(row(page, 'ravi')).toContainText('Waits to go out');
+  await expect(row(page, 'ravi')).not.toContainText('Draft');
+  await turn(page, 'offline', false);
+  await expect(row(page, 'ravi')).toContainText('Goes out in a moment');
+  await expect(row(page, 'ravi')).not.toContainText('Waits');
 });
