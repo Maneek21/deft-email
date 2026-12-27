@@ -25,13 +25,13 @@ export async function removeAll(places: Places, from: string, window: Window, ke
   if (!free) { await askRunning(places, 'stop'); free = await waitForLock(places.lock, { late: () => window.say('Email still runs, and finishes what it does. After that it is taken away.') }); }
   // A window that was killed may have left somebody at work: with the data, or on a version that is put together.
   for (const lock of [places.busy, places.building]) (await waitForLock(lock, { late: () => window.say('Email is still finishing its work. After that it is taken away.') }))();
-  let copies: string[] = [];
   if (keepData) {
     if (existsSync(places.change)) { free(); throw new Stop('Email was cut off in the middle of a change. Start it once, so that it can finish that. Then take it away. Nothing was removed.'); }
     // Whoever ran until now may have changed something. The next start puts the program together anew.
     const now: Settings = readSettings(places);
-    // By its name nobody can tell which copy is the newest: the clock may have been put back.
-    if (now.before?.copy) { const copy = join(places.before, now.before.copy); copies = deftsIn(copy).map((name) => join(copy, name, WORKSPACE)); }
+    // Said while it is still written down: by its name nobody can tell which copy is the newest, for the clock may have been put back.
+    const copy = now.before?.copy && join(places.before, now.before.copy), copies = copy ? deftsIn(copy).map((name) => join(copy, name, WORKSPACE)) : [];
+    if (copies.length) window.say(`\nYour data as it was right before the last update:\n${copies.map((file) => `  ${file}`).join('\n')}`);
     await saveSettings(places, { ...now, version: null, replaced: [], before: null, fell: null });
   }
   startAtLogin(places, false);
@@ -43,5 +43,5 @@ export async function removeAll(places: Places, from: string, window: Window, ke
   if (process.platform === 'win32') { free(); await unlock().catch(() => {}); } else { await unlock(); free(); }
   // Anything else in this folder is not ours.
   if (!readdirSync(places.home).length) rmdirSync(places.home);
-  window.say(`\nDone. ${keepData ? `Your data is still here, and the next start of Email finds it:\n  ${places.home}\n${copies.length ? `As it was right before the last update:\n${copies.map((file) => `  ${file}\n`).join('')}` : ''}` : 'In the settings of Deft you can also take away what Email may do there. '}What is left is the folder you ${isInside(places.home, from) ? 'downloaded. Put it into the bin.' : `started Email from. Put it into the bin:\n  ${from}`}`);
+  window.say(`\nDone. ${keepData ? `Your data is still here, and the next start of Email finds it:\n  ${places.home}\n` : 'In the settings of Deft you can also take away what Email may do there. '}What is left is the folder you ${isInside(places.home, from) ? 'downloaded. Put it into the bin.' : `started Email from. Put it into the bin:\n  ${from}`}`);
 }
