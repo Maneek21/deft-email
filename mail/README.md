@@ -104,7 +104,7 @@ When there is no newer version, when GitHub does not answer, or when only a part
 2. Start Email from the folder of the older version, as in step 3 at the top. If you do not have it any more, take the address of the download in step 2 and write the older number into it. *Mostly everything is there as you left it.*
 3. A newer version may have changed the form of your data. An older one cannot read that. Then the window says *"Your mail was last opened by a newer version of Email"*, and nothing is lost. Type `r`. In the folder that the window named in step 1, open `before`, then the folder there whose name begins with `version-` and the day of the update, then the one with the name of your Deft, and pull the file `workspace.db` into the window. *Your mail is as it was right before the update.* What you wrote since then is not in Email any more, but kept aside. Mail that was waiting is on hold, and you decide.
 
-`u` would bring the newer version again. So wait with it until there is one after that.
+`u` would bring the newer version again. So wait with it until there is one after that. If Email was to start with your computer, type `s` once more: step 1 has ended that.
 
 ## Take it away again
 
