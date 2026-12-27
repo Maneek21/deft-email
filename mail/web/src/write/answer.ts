@@ -2,7 +2,7 @@
 import type { Address, Attachment, Message, Thread } from '../../../shared/types.ts';
 import type { Body } from '../data/versions.ts';
 import { mail, sends, toast } from '../lib/store.ts';
-import { asHtml, begins, openDraft, soon, type Mode } from './index.tsx';
+import { asHtml, begins, openDraft, soon, words, type Mode } from './index.tsx';
 import { whoGets } from './who.ts';
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -28,19 +28,21 @@ export function answer(id: string, mode: Exclude<Mode, 'new'>, typed = '', late 
   if (!waiting && thread && !sends(mail.mailbox(thread.mailbox))) { toast('You may not send from this mailbox.', { fix: 'Ask whoever shares it with you for more.' }); return; }
   // The key came before the text did. The answer begins as soon as it is here, and until then no key is one for the thread. Nobody waits for that longer than a moment.
   if (!here() && (!waiting || turns) && !late && mail.line.up && !mail.missing.has(id)) {
-    const go = soon(id, (all) => answer(id, mode, all, true), typed), end = () => { stop(); clearTimeout(clock); go(); };
+    const go = soon(id, mode, (all) => answer(id, mode, all, true), typed), end = () => { stop(); clearTimeout(clock); go(); };
     const stop = mail.subscribe(() => { if (here() || mail.missing.has(id)) end(); }), clock = setTimeout(end, 4000);
     void mail.open(id);
     return;
   }
   // One draft for each thread: going back to it opens what is there, and another kind of answer turns it into that.
   if (waiting) {
+    // Without the text it stays the kind that it is, and words that were meant for another one do not go into it.
     if (turns && here()) turnInto(waiting.id, mode, thread!);
+    else if (turns) { openDraft(waiting.id); if (typed) words(id, mode, typed); else notHere(); return; }
     if (typed && !mail.sending(waiting.id)) mail.drafts.write(waiting.id, { html: `${waiting.body.html ?? ''}${asHtml(typed)}` });
     return openDraft(waiting.id);
   }
   const body = thread && begin(thread, mode);
-  if (!body) return notHere();
+  if (!body) { if (typed) words(id, mode, typed); else notHere(); return; }
   openDraft(mail.drafts.write(null, { ...body, html: typed && asHtml(typed), signature: true, quote: true }));
 }
 const notHere = () => { toast('The text of this thread is not here yet.', { ms: 3000 }); };

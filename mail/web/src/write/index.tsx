@@ -37,19 +37,21 @@ export function compose(mode: Mode, more: { to?: Address[]; cc?: Address[]; bcc?
   const id = get().current;
   if (!id) return;
   // It is here as soon as a thread is, and begins at once: the next key is not one for the thread any more.
-  if (begins.answer) return begins.answer(id, mode);
-  const go = soon(id, (typed) => begins.answer!(id, mode, typed));
+  if (begins.answer) return begins.answer(id, mode, more.text);
+  const go = soon(id, mode, (typed) => begins.answer!(id, mode, typed), more.text);
   void fetched(() => import('./answer.ts')).then(go, () => { begins.soon?.end(); away(); });
 }
 /** `answer` comes from answer.ts when that is loaded. `soon`: an answer was asked for and has not begun yet, so what is typed belongs to it. */
 export const begins: { answer?: (thread: string, mode: Exclude<Mode, 'new'>, typed?: string) => void; soon: { typed: string; end: () => void } | null } = { soon: null };
+/** What was typed for an answer that did not begin is said, and one press goes on with it. */
+export const words = (id: string, mode: Mode, text: string) => toast(`“${text}” is in no reply yet.`, { ms: 15000, action: { label: 'Write it', run: () => { show(id, true); compose(mode, { text }); } } });
 /** Until an answer to this thread can begin. The function that comes back begins it, and does nothing any more once the person has gone on to something else: another thread, a window, the settings, a search, or back to the list of a phone. */
-export function soon(id: string, begin: (typed: string) => void, typed = ''): () => void {
+export function soon(id: string, mode: Mode, begin: (typed: string) => void, typed = ''): () => void {
   begins.soon?.end();
-  const was = get(), one = { typed, end: () => { off(); if (begins.soon === one) begins.soon = null; } };
+  const was = get(), leave = () => { off(); if (begins.soon === one) begins.soon = null; }, one = { typed, end: () => { leave(); if (one.typed) words(id, mode, one.typed); } };
   const off = subscribe(() => { const now = get(); if (now.current !== id || (was.opened && !now.opened) || (['writing', 'overlay', 'setup', 'search', 'asking'] as const).some((what) => now[what] !== null && now[what] !== was[what])) one.end(); });
   begins.soon = one;
-  return () => { if (begins.soon === one) { one.end(); begin(one.typed); } };
+  return () => { if (begins.soon === one) { leave(); begin(one.typed); } };
 }
 
 /** The list was on the screen of the phone before, so it comes back after the editor. */

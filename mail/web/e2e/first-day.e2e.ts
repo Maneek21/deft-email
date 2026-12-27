@@ -1,7 +1,7 @@
 /** What somebody expects who comes from another mail program and opens this one for the first time. */
 import { expect, type Page } from '@playwright/test';
 import { command, editor, openSettings } from './hand.ts';
-import { isPhone, open, openRow, row, settled, test, turn } from './page.ts';
+import { isPhone, open, openRow, put, row, settled, test, turn } from './page.ts';
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
 const wider = async (page: Page) => { await page.setViewportSize({ width: 1440, height: 900 }); await button(page, 'Wide menu').click(); };
@@ -207,6 +207,62 @@ test('a reply that waits for the text does not open over what the person has gon
   await page.keyboard.press('j'); await page.keyboard.press('r'); await page.keyboard.press('Escape');
   await rest();
   await expect(page.locator('.composer')).toHaveCount(0);
+});
+test('what was typed for a reply that has not begun is offered again, also when the text does not come', async ({ page }) => {
+  test.skip(isPhone(page));
+  await open(page);
+  const slow = (ms: number) => put(page, { slow: ms }), toasts = page.locator('.toasts'), rows = page.locator('.row[data-row] [data-main]');
+  await slow(1500);
+  await page.keyboard.press('j'); await page.keyboard.press('r'); await page.keyboard.type('Yes');
+  await rows.nth(3).click();
+  await expect(toasts).toContainText('“Yes” is in no reply yet.');
+  await slow(0);
+  await button(page, 'Write it').click();
+  await expect(editor(page)).toHaveText('Yes');
+  await page.keyboard.press('Escape');
+  // Nobody waits longer than a moment, and the words are not lost by that either.
+  await slow(7000);
+  await rows.nth(5).click(); await page.keyboard.press('r'); await page.keyboard.type('Soon');
+  await expect(toasts).toContainText('“Soon” is in no reply yet.', { timeout: 6000 });
+  await expect(page.locator('.composer')).toHaveCount(0);
+  await button(page, 'Write it').click();
+  await expect(editor(page)).toHaveText('Soon', { timeout: 6000 });
+});
+test('the menu of a mail does what it says, also when the mail counts as read meanwhile', async ({ page }) => {
+  test.skip(isPhone(page));
+  await open(page);
+  const main = row(page, 'more').locator('[data-main]');
+  await turn(page, 'mailFrom', 'more', 'lena', 'One more thing');
+  await expect(main).toContainText('Unread');
+  await main.click(); await main.click({ button: 'right' });
+  const mark = page.getByRole('menuitem', { name: /^Mark read/ });
+  await expect(mark).toBeVisible();
+  await expect(main).not.toContainText('Unread');
+  await mark.click();
+  await settled(page);
+  await expect(main).not.toContainText('Unread');
+});
+test('a word that is no command does not close a setting that is not saved', async ({ page }) => {
+  test.skip(isPhone(page));
+  await open(page);
+  await openSettings(page);
+  const name = page.getByLabel(/^Name in the menu/).first();
+  await name.fill('Ines, at work');
+  await command(page, 'zeppelin'); await page.keyboard.press('Enter');
+  await expect(page.locator('.palette-row')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(name).toHaveValue('Ines, at work');
+});
+test('whoever may only read is told so when something is chosen, and is offered no settings that are not there', async ({ page }) => {
+  test.skip(isPhone(page));
+  await open(page);
+  for (const id of await page.evaluate(() => (window.standIn as unknown as { boxes: { id: string }[] }).boxes.map((one) => one.id))) await turn(page, 'may', id, 'read');
+  await row(page, 'ravi').locator('[data-main]').click({ modifiers: ['Control'] });
+  await expect(page.locator('.chosen-bar')).toContainText('You can only read this mail.');
+  await expect(page.locator('.chosen-bar').getByRole('button')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await command(page, 'filters');
+  await expect(page.locator('.palette-row')).toHaveText('Search all mail for “filters”');
 });
 test('an answer without a word that is sent all the same goes out', async ({ page }) => {
   await open(page);

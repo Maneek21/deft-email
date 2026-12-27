@@ -113,7 +113,12 @@ test('a mail whose answer is lost, in a tab that is then closed: the next one sa
   await send(page);
   await expect.poll(() => behind!.lostNow).toBe(1);
   await expect(waitsLine(page)).toContainText('Nobody knows yet whether your reply has gone out.');
-  if (!isPhone(page)) await expect(row(page, 'lead')).toContainText('May have gone out');
+  if (!isPhone(page)) {
+    await expect(row(page, 'lead')).toContainText('May have gone out');
+    // So does the list of drafts.
+    await page.keyboard.press('g'); await page.keyboard.press('d');
+    await expect(page.locator('.row')).toContainText('May have gone out');
+  }
   const two = await tab(page, false);
   await page.close();
   await two.goto(behind!.rig.config.url);

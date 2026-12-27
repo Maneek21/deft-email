@@ -3,8 +3,8 @@ import { createElement, useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, Ban, Bell, BellOff, BookmarkPlus, BookPlus, CalendarPlus, ChevronLeft, ChevronRight, Clock, CornerUpLeft, Download, FileCode, FolderPlus, Forward, ListFilter, Mail, MailOpen, Mails, MessageSquareText, MoveRight, Pencil, Plus, Printer, ReplyAll, Search, ShieldAlert, SquareCheck, Star, Tag, Trash2 } from 'lucide-react';
 import type { Attachment, Remind, ThreadRow } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
-import { archive, archiveWord, goTo, lacksStar, moveTo, show, toggleStar, toInbox, waitsFor } from '../lib/actions.ts';
-import { ask, block, download, hasUnread, original, putLabel, regroup, remind, snooze, toggleLabel, toggleUnread } from '../lib/deeds.ts';
+import { archive, archiveWord, goTo, lacksStar, markRead, moveTo, show, toggleStar, toInbox, waitsFor } from '../lib/actions.ts';
+import { ask, block, download, hasUnread, original, putLabel, regroup, remind, snooze, toggleLabel } from '../lib/deeds.ts';
 import { fits, seldom } from '../lib/also.ts';
 import { editor } from '../lib/back.ts';
 import { boxCommands, caps, COMMANDS, searchFor, type Command, type CommandGroup } from '../lib/commands.ts';
@@ -94,8 +94,8 @@ function Palette() {
   const commands = useMemo(() => (q ? [...ready, ...more].flatMap((one) => { const n = fits(q, nameOfCommand(one), `${one.name} ${one.note ?? ''}`, one.id); return n === null ? [] : [{ one, n }]; }).sort((x, y) => x.n - y.n).slice(0, 7).map((x) => x.one) : ready), [q, ready, more]);
   // Only rows that are here already. The whole mail is searched with "/".
   const rows = useMemo(() => { const words = q.split(/\s+/); return q.length < 2 ? [] : [...mail.book.base.values()].filter((row) => { const all = `${row.subject} ${row.people.map((one) => `${one.name} ${one.email}`).join(' ')}`.toLowerCase(); return words.every((word) => all.includes(word)); }).sort((a, b) => b.at - a.at).slice(0, 5); }, [q]);
-  // Whatever was typed can be a word in a mail too. Over another window it is not offered: what was typed there would be lost by a word that is no command.
-  const alone = useMemo(() => !get().overlay?.under, []), total = commands.length + rows.length + Number(q !== '' && alone);
+  // Whatever was typed can be a word in a mail too. Over another window, or a setting that is not saved, it is not offered: what was typed there would be lost by a word that is no command.
+  const alone = useMemo(() => !get().overlay?.under && !get().unsaved, []), total = commands.length + rows.length + Number(q !== '' && alone);
   const run = (i: number) => {
     // Whatever was open under it goes too: the command is for the mail.
     set({ overlay: null });
@@ -190,7 +190,7 @@ function moreItems(ids: string[], first: ThreadRow, at?: DOMRect): MenuItem[] {
     ...(at && ids.length === 1 ? [{ label: 'Make a task', icon: SquareCheck, keys: ['T'], run: () => setTimeout(() => set({ overlay: { kind: 'task', id: first.id } }), 0) }] : []),
     ...(phone && one && maySend(first.id) ? [{ label: 'Reply all', icon: ReplyAll, run: () => compose('all') }, { label: 'Forward', icon: Forward, run: () => compose('forward') }] as MenuItem[] : []),
     ...(phone && one ? [{ label: 'Save to Knowledge', icon: BookPlus, run: () => setTimeout(() => set({ overlay: { kind: 'save', id: ids[0]! } }), 0) }] as MenuItem[] : []),
-    ...(may ? [{ label: unread ? 'Mark read' : 'Mark unread', icon: unread ? MailOpen : Mail, keys: caps(unread ? 'shift+i' : 'shift+u'), run: () => { toggleUnread(ids); if (phone) set({ opened: false }); } },
+    ...(may ? [{ label: unread ? 'Mark read' : 'Mark unread', icon: unread ? MailOpen : Mail, keys: caps(unread ? 'shift+i' : 'shift+u'), run: () => { markRead(ids, Boolean(unread)); if (phone) set({ opened: false }); } },
     ...(phone ? [] : [{ label: starred ? 'Remove the star' : 'Star', icon: Star, keys: ['S'], run: () => toggleStar(ids) }]),
     { label: 'Label', icon: Tag, keys: ['L'], run: over('label') }, { label: 'Move to', icon: MoveRight, keys: ['V'], run: over('move') },
     ...(first.places.includes('inbox') || (at && back) ? [] : [{ label: 'Back to the inbox', icon: CornerUpLeft, run: () => moveTo(ids, 'inbox') }])] as MenuItem[] : []),

@@ -10,6 +10,6 @@ export function firstName({ name: name_, email }: Address): string {
   if (!name || name.includes('@')) return name || email.split('@')[0]!;
   // Some companies write the last name first, with a comma.
   const [, last = '', after = ''] = /^(\S+),\s+(\S+( \S+)?)$/.exec(name) ?? [], parts = (NO_FIRST.test(after.replaceAll('.', '').split(' ')[0]!) ? last : after || name).replaceAll(',', '').trim().split(/\s+/);
-  if (NO_PERSON.test(parts[0]!)) return name;
+  if (!parts[0] || NO_PERSON.test(parts[0])) return name;
   return /^(dr|prof|mr|mrs|ms)\.?$/i.test(parts[0]!) && parts.length > 1 ? `${parts[0]} ${parts.at(-1)}` : parts[0]!;
 }

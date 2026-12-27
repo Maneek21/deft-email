@@ -1,6 +1,6 @@
 /** What else people call the commands: the words of the programs that they come from. And the commands that Ctrl K offers only to somebody who looks for them. It comes with the windows. */
 import type { Command } from './commands.ts';
-import { framed, mail, set, type SetPart } from './store.ts';
+import { framed, mail, sends, set, type SetPart } from './store.ts';
 
 const ALSO: Record<string, string> = {
   archive: 'done file away', snooze: 'later remind', remind: 'follow up nudge', star: 'flag important pin', label: 'tag category folder', move: 'folder file', read: 'seen', unread: 'not read', spam: 'junk report phishing', delete: 'trash bin remove', rule: 'rules filter filters automatic', undo: 'take back',
@@ -14,7 +14,7 @@ const manages = () => Boolean(mail.me?.mailboxes.some((one) => one.may === 'mana
 /** They stand in the settings, where most people look for them once. */
 export const seldom = (): Command[] => [
   // Only what stands there for this person.
-  ...(manages() ? [settings('signature', 'Signature', 'boxes')] : []), settings('set-rules', 'Rules', 'rules'), settings('set-replies', 'Saved replies', 'replies'), settings('set-boxes', 'Mailboxes', 'boxes'), settings('set-ways', 'Preferences', 'ways'), ...(manages() ? [settings('set-agents', 'Agents', 'agents')] : []), ...(framed ? [] : [settings('set-here', 'This device', 'here')]),
+  ...(manages() ? [settings('signature', 'Signature', 'boxes')] : []), ...(manages() ? [settings('set-rules', 'Rules', 'rules')] : []), ...(mail.me?.mailboxes.some(sends) || mail.replies?.length ? [settings('set-replies', 'Saved replies', 'replies')] : []), settings('set-boxes', 'Mailboxes', 'boxes'), settings('set-ways', 'Preferences', 'ways'), ...(manages() ? [settings('set-agents', 'Agents', 'agents')] : []), ...(framed ? [] : [settings('set-here', 'This device', 'here')]),
   { id: 'connect', name: 'Connect a mailbox', keys: [], group: 'Go to', run: () => set({ setup: 'connect' }) },
   ...(mail.me?.mailboxes.some((one) => one.may !== 'read') ? [{ id: 'labels', name: 'Change labels and folders', keys: [], group: 'Go to' as const, run: () => set({ overlay: { kind: 'labels' } }) }] : []),
   { id: 'sign-out', name: 'Sign out', keys: [], group: 'Go to', run: () => set({ overlay: { kind: 'sign-out' } }) },
