@@ -156,6 +156,21 @@ test('whoever signs out by hand is told of everything else that would be lost wi
   expect(await lies(page, 'propose Friday')).toBe(false);
 });
 
+test('whoever signs out is told of a form in another window too', async ({ page }) => {
+  standInOnly(page, 'the second window opens on the same made-up server');
+  test.skip(isPhone(page), 'one window at a time there');
+  await open(page);
+  const two = await window2(page), asks = two.getByRole('dialog', { name: 'Sign out of Email?' });
+  await openRow(page, 'proof');
+  await newTask(page);
+  await page.locator('#task-title').fill('Ask for a cooler grey');
+  await signOut(two);
+  await expect(asks.getByRole('alert')).toHaveText('There is 1 form that is not saved. If you sign out now, it is lost.');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Throw it away' }).click();
+  await expect(asks.getByRole('alert')).toHaveCount(0);
+});
+
 test('a question to Defty goes along when its thread gets another name', async ({ page }) => {
   standInOnly(page, 'two threads become one');
   await open(page, 'defty');
