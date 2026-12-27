@@ -35,8 +35,6 @@ import { Choose, OnItsWay, Waits } from './Underway.tsx';
 import './write.css';
 
 begins.answer = answer;
-// Another tab has written in the same draft. What stands in this editor goes on as the other version of it.
-mail.onParted = (from, to) => { const { writing } = get(); if (writing && mail.drafts.all.now(writing) === from) set({ writing: to }); };
 const TITLES = { reply: 'Reply', all: 'Reply all', forward: 'Forward', new: 'New message' };
 /** After the last key, and at the latest a second after the first one: whoever writes without a pause is saved each second. */
 const PAUSE = 400, LONGEST = 1000;
@@ -76,12 +74,12 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   /** An answer that was begun before the text of its mail was here lacks what it answers, and whom it goes to. */
   const lacks = mode !== 'new' && !answers && !one.draft?.writtenBy && !one.author && one.body.thread, comes = Boolean(lacks && thread?.id === lacks && thread.messages.length);
   /** What was typed before this editor was here stands in it already, and the next letter goes on with it: in the text, or in the line To. */
-  const [early] = useState(() => (begins.ahead?.key === one.key ? begins.ahead : null)), ahead = early !== null && !early.to, [late, setLate] = useState(false);
+  const [early] = useState(() => (begins.ahead?.key === one.key ? begins.ahead : null)), ahead = early !== null && !early.to, /** An address that is not finished goes on in the field, and is no chip before it is. */ [half] = useState(() => (early?.to && early.text.split(/[,;] */).at(-1)) || ''), /** The keyboard goes to the text, and not to the line To. */ inText = Boolean((to.length && !early?.to) || lacks || ahead), [late, setLate] = useState(false);
   /** The server has no such thread any more, and takes no answer to a mail that is not there. The words can still go. */
   const orphan = useMail((m) => { const its = one.body.thread; return Boolean(its && !m.book.row(its) && m.missing.get(its)?.status === 404); });
   const section = useRef<HTMLElement>(null), rich = useRef<Rich>(null!), pick = useRef<HTMLInputElement>(null), pickPicture = useRef<HTMLInputElement>(null), later = useRef<HTMLButtonElement>(null), bell = useRef<HTMLSpanElement>(null);
   const [typing, setTyping] = useState(false), [marks, setMarks] = useState(''), [link, setLink] = useState<string | null>(null), [drop, setDrop] = useState(false), [stop, setStop] = useState<Stop | typeof NO_STOP | Changed | null>(null);
-  const [full, setFull] = useState(fresh || mode === 'forward' || !to.length), [copies, setCopies] = useState(cc.length + bcc.length > 0), [blind, setBlind] = useState(bcc.length > 0), [focus, setFocus] = useState<{ line: Line; n: number }>({ line: 'to', n: to.length || lacks || ahead ? 0 : 1 }), focusOn = (line: Line) => setFocus(({ n }) => ({ line, n: n + 1 })), [bad, setBad] = useState<{ line: Line; text: string } | null>(null);
+  const [full, setFull] = useState(fresh || mode === 'forward' || !to.length), [copies, setCopies] = useState(cc.length + bcc.length > 0), [blind, setBlind] = useState(bcc.length > 0), [focus, setFocus] = useState<{ line: Line; n: number }>({ line: 'to', n: inText ? 0 : 1 }), focusOn = (line: Line) => setFocus(({ n }) => ({ line, n: n + 1 })), [bad, setBad] = useState<{ line: Line; text: string } | null>(null);
   /** The assistant that wrote it, also when the person has gone on with it since. It chose the names, the subject and the files, so all of them stand there whole. */
   const by = one.draft?.writtenBy ?? one.author ?? null, whole = by !== null;
   // A line that somebody stands in is always there, whoever put them in. It stays when the last one is taken out.
@@ -120,8 +118,9 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
     clearTimeout(timer.current);
     timer.current = setTimeout(keep, Math.max(0, Math.min(PAUSE, dirty.current + LONGEST - performance.now())));
   }, [keep]);
-  // An answer was asked for. What it would have been needs the mail, and there is another one already.
-  useEffect(() => { if (ahead && mode === 'new') toast('The mail is not here yet, so this is a message of its own.'); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // An answer was asked for, and no new message (that one says where its letters go, `to`). What it would have been needs the mail, and there is another one already.
+  useEffect(() => { if (early && early.to === undefined && mode === 'new') toast('The mail is not here yet, so this is a message of its own.'); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { if (half) mail.drafts.write(id, { to: to.filter((one) => one.email !== half) }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // Mostly it comes at once, and then nothing has to be said.
   useEffect(() => { const clock = setTimeout(() => setLate(true), 700); return () => clearTimeout(clock); }, []);
   // With the text comes the rest. Whoever was added by hand stays.
@@ -134,7 +133,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   // The same draft was changed in another place, and nothing here waits to be saved.
   useEffect(() => { if (!dirty.current && html !== mail.uploads.named(mine.current)) { mine.current = html; rich.current.set(html); } }, [html]);
   // Together with the page: who types right after the press writes here, and not on the keys of the list.
-  useLayoutEffect(() => { if (to.length || lacks || ahead) rich.current.focus(mode === 'forward' && !lacks && !ahead ? undefined : 'end'); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { if (inText) rich.current.focus(mode === 'forward' && !lacks && !ahead ? undefined : 'end'); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     // Nothing is lost when the page is put away.
     const away = () => { if (document.visibilityState === 'hidden') { takeIn(); keep(); mail.leaveWords(); } }, gone = () => { takeIn(); keep(); mail.leaveWords(); };
@@ -282,7 +281,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   const outside = box?.shared ? nameOutside(box, senders.find((x) => `${x.mailbox} ${x.email}` === sender)?.name ?? box.sendAs.find((x) => x.email === from)?.name ?? '', mail.me?.person.name ?? '') : null;
   const bellButton = <span ref={bell} className="bell"><IconButton icon={Bell} size={phone ? 20 : 15} label="Remind me if nobody answers" aria-haspopup="dialog" aria-pressed={remind !== null} onClick={pickRemind} /></span>;
   const own = box?.signature.trim() ? box.signature : '';
-  const people = (line: Line, label: string, value: Address[]) => <People label={label} start={line === 'to' && early?.to ? early.text : ''} value={value} whole={whole} others={[...to, ...cc, ...bcc].filter((x) => !value.includes(x))} focus={line === focus.line ? focus.n : 0} wrong={bad?.line === line ? bad.text : null} typed={typed} onChange={(next) => write({ [line]: next })} />;
+  const people = (line: Line, label: string, value: Address[]) => <People label={label} start={line === 'to' ? half : ''} value={value} whole={whole} others={[...to, ...cc, ...bcc].filter((x) => !value.includes(x))} focus={line === focus.line ? focus.n : 0} wrong={bad?.line === line ? bad.text : null} typed={typed} onChange={(next) => write({ [line]: next })} />;
 
   return (
     <section ref={leaving} className={`composer${fresh ? ' fresh' : ''}`} data-whole={whole || undefined} aria-label={TITLES[mode]} onKeyDown={keys}

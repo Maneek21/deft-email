@@ -1,6 +1,8 @@
 @import './shared.css';
 @import '../rules/rules.css';
 /* What comes after the first list: the thread, what stands beside it, the windows, the settings and the sign-in. Whatever is loaded later brings it along, before its own. */
+.empty-icon { display: inline-flex; flex: none; width: 40px; height: 40px; align-items: center; justify-content: center; border-radius: var(--radius-md); background: var(--surface-container-high); color: var(--on-surface-variant); }
+.tone-review { color: var(--status-review-fg); } .dialog > .empty { padding: 26px 24px 22px; }
 /* ── A swipe, new mail above, and windows on a phone: nothing of it is there with the first list ── */
 .row[data-swipe="right"] .row-under { visibility: visible; background: var(--surface-container-high); } .row[data-swipe="right"] .row-under span:first-child, .row[data-swipe="left"] .row-under span:last-child { visibility: visible; } .row[data-swipe="left"] .row-under { visibility: visible; background: var(--surface-container-high); } .row[data-swipe="right"][data-far="true"] .row-under { background: var(--status-done-bg); color: var(--status-done-fg); } .row[data-swipe="left"][data-far="true"] .row-under { background: var(--status-review-bg); color: var(--status-review-fg); }
 .row:is([data-swipe="right"], [data-swipe="left"]) .row-slide { background: var(--surface); }
