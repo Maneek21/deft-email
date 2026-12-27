@@ -49,6 +49,8 @@ export class Mail {
   out: Out_ = { why: 'new', locked: null, problem: null };
   me: Me | null = null;
   deft: Out<'places'> | null = null;
+  /** When Deft was last asked for that. */
+  deftAsked = 0;
   line: Line;
   /** The copy was too old to show, and the server has not answered yet. */
   tooOld = false;
@@ -369,6 +371,7 @@ export class Mail {
   private async others() {
     // What is told, saved or sent while these lists are on their way is newer than they are.
     const life = this.life, was = new Map(this.outgoing);
+    this.deftAsked = this.world.now();
     const quiet = async <T>(ask: Promise<T>, take: (one: T) => void) => { try { const one = await ask; if (life === this.life) { take(one); this.changed(); } } catch { /* the screen says when there is no line */ } };
     await Promise.all([
       this.readDrafts().catch(() => {}),

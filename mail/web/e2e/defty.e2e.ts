@@ -65,6 +65,19 @@ test('turned on in Deft while no mail is open: whoever comes back finds the butt
   await expect(page.getByRole('button', { name: 'Ask Defty' })).toBeVisible();
 });
 
+test('turned on in Deft while somebody stays in the list: a minute after the page has asked, the first mail that is opened looks for it', async ({ page }) => {
+  // What a mail needs comes late to this page, and only then begins to run.
+  let letGo = () => {};
+  const late = new Promise<void>((go) => { letGo = go; });
+  await page.route(/\/(allow|look|cards|links|Thread|Overlays)-[^/]*\.js/, async (route) => { await late; await route.continue(); });
+  await open(page);
+  await page.evaluate(() => { (window.standIn as unknown as { options: { defty: boolean } }).options.defty = true; });
+  await page.clock.runFor(61_000);
+  letGo();
+  await openRow(page, 'home');
+  await expect(page.getByRole('button', { name: 'Ask Defty' })).toBeVisible();
+});
+
 test('turned off and on again while the panel is open: what it said is gone when it is offered again', async ({ page }) => {
   const turn = (on: boolean) => page.evaluate((on) => { (window.standIn as unknown as { options: { defty: boolean } }).options.defty = on; }, on), look = () => page.evaluate(() => dispatchEvent(new Event('focus')));
   await open(page, 'defty');

@@ -52,14 +52,12 @@ function whenHere(id: string, thread: string | null): void {
   const stop = mail.subscribe(() => { if (open()) end(); }), clock = setTimeout(() => end(), 10_000), end = () => { stop(); clearTimeout(clock); };
 }
 
-/** The page asks for it when it is loaded, a moment before this is here. */
-let asked = Date.now();
 /** Nothing of Defty is offered on this page, and somebody can have turned it on in Deft since it was asked. `back`: the person has just come back to this page. While they go from mail to mail it is asked once a minute. */
-export const lookForDefty = (back: boolean): void => { if (back || Math.abs(Date.now() - asked) > 60_000) void askPlaces(); };
+export const lookForDefty = (back: boolean): void => { if (back || Math.abs(Date.now() - mail.deftAsked) > 60_000) void askPlaces(); };
 
 /** What Deft offers, as it is now: a new project, a permission that was given or taken back. The cards show what is known and are brought up to date. */
 export async function askPlaces(): Promise<void> {
   const mine = mail.kept()?.session;
-  asked = Date.now();
+  mail.deftAsked = Date.now();
   try { const places = await mail.call('places'); if (mine && mail.kept()?.session === mine) { mail.deft = places; mail.changed(); } } catch { /* what is known stays */ }
 }
