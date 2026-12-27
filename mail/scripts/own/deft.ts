@@ -4,7 +4,7 @@ import tls from 'node:tls';
 import { namedBy } from '../../server/auth/named.ts';
 import { Ending } from './places.ts';
 
-/** Every permission the server asks for (SCOPES in server/auth/deft.ts). Written here again, because nothing is installed yet when this runs. A test compares the two. */
+/** Every permission without which Email does not go with a Deft (ALWAYS in server/auth/deft.ts). Asking Defty is none of them: a Deft without it lacks nothing else. Written here again, because nothing is installed yet when this runs. A test compares the two. */
 export const NEEDED = ['read:workspace', 'read:tasks', 'read:wiki', 'write:tasks', 'write:wiki', 'offline_access', 'write:workspace', 'write:calendar'];
 
 export type Found = { ok: true; deft: string; api: string } | { ok: false; text: string };

@@ -1,13 +1,10 @@
+import { firstName } from '../../../shared/first-name.ts';
 import type { Address, ThreadRow } from '../../../shared/types.ts';
 import { sinceDay } from './time.ts';
 
 export const many = (n: number, one: string, more = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : more}`;
+export { firstName };
 export const nameOf = (who: Address) => who.name || who.email;
-export function firstName(who: Address): string {
-  if (!who.name || who.name.includes('@')) return who.name || who.email.split('@')[0]!;
-  const parts = who.name.split(/\s+/);
-  return /^(dr|prof|mr|mrs|ms)\.?$/i.test(parts[0]!) && parts.length > 1 ? `${parts[0]} ${parts.at(-1)}` : parts[0]!;
-}
 /** Who a row is about: people from outside first, the latest writer before the others. */
 export function names(row: ThreadRow): string {
   const people = [...row.people].reverse(), others = people.filter((one) => !one.me), outside = others.filter((one) => !one.team);

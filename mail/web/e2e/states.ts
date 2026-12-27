@@ -2,6 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { isPhone, open, openRow, row, turn } from './page.ts';
 import { AGENT_STATES } from './agent-states.ts';
 import { DEFT_STATES } from './deft-states.ts';
+import { DEFTY_STATES } from './defty-states.ts';
 import { DEVICE_STATES } from './device-states.ts';
 import { command } from './hand.ts';
 import { MORE_STATES } from './more-states.ts';
@@ -79,7 +80,6 @@ export const STATES: State[] = [
   { name: '45-refused-change', go: async (page) => { await page.evaluate(() => { window.standIn.refuseNext = { text: 'Accounts is read only for you.', fix: 'Ask Tomás for more.' }; }); if (isPhone(page)) { await openRow(page, 'po'); await page.getByRole('button', { name: 'Archive' }).click(); } else await press('j', 'e')(page); await expect(page.getByText('Accounts is read only')).toBeVisible(); } },
   { name: '46-restored', go: async (page) => { await turn(page, 'offline', true); await page.waitForTimeout(150); await page.evaluate(() => document.querySelector<HTMLElement>('.row[data-row="po"] [data-main]')!.click()); await page.waitForTimeout(200); if (isPhone(page)) await page.getByRole('button', { name: 'Archive' }).click(); else await page.keyboard.press('e'); await turn(page, 'restore'); await turn(page, 'offline', false); await expect(page.getByText('brought back from a backup')).toBeVisible({ timeout: 40_000 }); } },
   { name: '47-text-not-here', go: async (page) => { await turn(page, 'offline', true); await page.evaluate(() => { location.hash = '#/t/arch4'; }); await expect(page.getByText('is not on this device')).toBeVisible(); } },
-  { name: '48-defty', query: 'defty', go: thread('home', async (page) => { await page.getByRole('button', { name: 'Ask Defty' }).click(); await page.getByRole('button', { name: 'What was agreed?' }).click(); await expect(page.getByText('You asked')).toBeVisible(); }) },
   { name: '49-sign-in', query: 'state=signed-out', go: async (page) => { await expect(page.getByRole('button', { name: 'Sign in with Deft' })).toBeVisible(); } },
   { name: '50-session-ended', go: async (page) => { await page.waitForTimeout(300); await turn(page, 'signOutAll', 'ended'); await expect(page.getByText('Welcome back, Ines')).toBeVisible(); } },
   { name: '51-refused-by-deft', go: async (page) => { await page.waitForTimeout(300); await turn(page, 'signOutAll', 'refused'); await expect(page.getByText('You cannot use Email here any more')).toBeVisible(); } },
@@ -93,7 +93,7 @@ export const STATES: State[] = [
   { name: '60-file-asks', query: 'asks', go: thread('proof', async (page) => { await page.getByRole('button', { name: /report-proof/ }).click(); await page.getByRole('button', { name: 'Save to Drive' }).click(); await expect(page.getByText('To save files')).toBeVisible(); }) },
   { name: '61-links', go: thread('proof', async (page) => { await linked(page); if (isPhone(page)) await page.getByRole('button', { name: 'Show details' }).click(); }) },
   { name: '55-small-phone-list', on: 'phone', size: { width: 320, height: 640 } },
-  ...WRITE_STATES, ...HABIT_STATES, ...RULE_STATES, ...AGENT_STATES, ...DEFT_STATES, ...MORE_STATES, ...DEVICE_STATES,
+  ...WRITE_STATES, ...HABIT_STATES, ...RULE_STATES, ...AGENT_STATES, ...DEFT_STATES, ...DEFTY_STATES, ...MORE_STATES, ...DEVICE_STATES,
 ];
 /** Brings a page into this state. */
 export async function enter(state: State, page: Page, site: string, theme: string): Promise<void> {

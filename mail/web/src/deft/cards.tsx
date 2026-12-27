@@ -13,7 +13,7 @@ import { Dialog } from '../ui/Dialog.tsx';
 import { allow, askPlaces, WHY } from './allow.ts';
 import type { Card, EventDraft, PageDraft, Project, TaskDraft } from './drafts.ts';
 import { became, linkTo } from './links.tsx';
-import { useLook } from './look.ts';
+import { useLook, usePlaces } from './look.ts';
 
 const close = closeOverlay;
 const uuid = () => crypto.randomUUID();
@@ -21,8 +21,6 @@ const uuid = () => crypto.randomUUID();
 const DATE = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 /** The last line of everything that goes to Deft. It opens the thread for whoever may read the mail, and for nobody else, and it carries the mark of this press. */
 const lastLine = (thread: string, key: string) => `Mail: ${backTo(location.origin, thread, key)}`;
-/** What Deft offers, as it is when a card opens. Whoever goes to Deft for a project or a permission finds it here when they come back. */
-const usePlaces = () => useEffect(() => { const look = () => void askPlaces(); look(); addEventListener('focus', look); return () => removeEventListener('focus', look); }, []);
 /** Why nothing can be chosen: there is no line, Deft is away, or it has no project for this person. */
 function NoDeft() {
   const up = useMail((m) => m.line.up), away = useMail((m) => m.deft?.away ?? true), guest = useMail((m) => m.me?.role === 'guest'), deft = useMail((m) => m.me?.workspace.url), none = up && !away;

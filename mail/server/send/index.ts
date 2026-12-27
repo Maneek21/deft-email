@@ -25,7 +25,7 @@ export const routes = (deps: Deps): Routes<'send'> => ({
   drafts: ({ who }) => ({ drafts: drafts(deps, who), server: deps.store.server() }),
   newDraft: ({ who, in: given }) => newDraft(deps, who, given),
   saveDraft: ({ who, params, in: given }) => saveDraft(deps, who, params.id, given),
-  dropDraft({ params }) { dropDraft(deps, params.id); return { ok: true }; },
+  dropDraft({ params, in: { seen } }) { dropDraft(deps, params.id, seen); return { ok: true }; },
   notNow: ({ params }) => notNow(deps, params.id),
   addFile: ({ who, params, request }) => addFile(deps, who, params.id, request),
   draftFile: ({ who, params }) => draftFile(deps, who, params.id, params.file),

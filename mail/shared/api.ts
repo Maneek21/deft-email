@@ -12,6 +12,7 @@
  * and reads everything again.
  */
 import { z } from 'zod';
+import { OWN_WORDS } from './defty.ts';
 import {
   Action, Address, Attachment, Away, DeftLink, DeftPerson, Draft, DraftBody, Id, Label, Mailbox, May, Message, Note, Outgoing, PersonPanel, Reply, Rule, RuleThen, RuleWhen, Thread, ThreadRow, Time, Where, Group,
 } from './types.ts';
@@ -93,7 +94,7 @@ export const Agent = z.object({ id: Id, name: z.string(), mailboxes: z.array(Id)
 
 export const api = {
   // Sign-in with Deft. The page opens `start`, Deft asks the person, and `finish` trades the one-time code for a session.
-  signInStart: route({ method: 'POST', path: '/api/auth/start', by: 'auth', open: true, in: z.object({ /** On the page of Deft, which is never in a frame. */ way: z.literal('page'), browser: z.string().min(20).max(200), /** One more permission for someone who is signed in: to save files, or to make events. The answer comes back through `finish` like a sign-in. */ alsoFor: z.enum(['files', 'events']).optional() }), out: z.object({ url: z.string() }) }),
+  signInStart: route({ method: 'POST', path: '/api/auth/start', by: 'auth', open: true, in: z.object({ /** On the page of Deft, which is never in a frame. */ way: z.literal('page'), browser: z.string().min(20).max(200), /** One more permission for someone who is signed in: to save files, to make events, or to ask Defty. The answer comes back through `finish` like a sign-in. */ alsoFor: z.enum(['files', 'events', 'defty']).optional() }), out: z.object({ url: z.string() }) }),
   signInFinish: route({ method: 'POST', path: '/api/auth/finish', by: 'auth', open: true, in: z.object({ code: z.string(), state: z.string(), /** The same secret this browser gave to `start`. */ browser: z.string().min(20).max(200) }), out: z.object({ session: z.string(), until: Time }) }),
   signOut: route({ method: 'POST', path: '/api/auth/out', by: 'auth', out: Ok }),
   me: route({ method: 'GET', path: '/api/me', by: 'auth', agent: 'read', out: Me }),
@@ -169,7 +170,8 @@ export const api = {
   saveDraft: route({ method: 'PUT', path: '/api/drafts/:id', by: 'send', agent: 'draft', in: DraftBody.partial().extend({ revision: z.number().int() }), out: z.object({ draft: Draft, /** Set when someone else had saved: both are kept, this is the other one. */ also: Draft.nullable() }) }),
   /** The person does not send what an agent asks them to send, at least not now. The question goes, and the draft stays as it is. */
   notNow: route({ method: 'POST', path: '/api/drafts/:id/not-now', by: 'send', out: Draft }),
-  dropDraft: route({ method: 'DELETE', path: '/api/drafts/:id', by: 'send', out: Ok }),
+  /** `seen`: only as long as it is still this revision. */
+  dropDraft: route({ method: 'DELETE', path: '/api/drafts/:id', by: 'send', in: z.object({ seen: z.coerce.number().int().optional() }), out: Ok }),
   /**
    * Freezes exactly this revision. A different newest revision is refused, so what goes out is what the person saw.
    * Pressed offline (`pressedAt`): it ends as `on-hold`, with the reason, when more than an hour has passed or the thread has mail newer than `seen`.
@@ -213,7 +215,7 @@ export const api = {
   unsubscribe: route({ method: 'POST', path: '/api/messages/:id/unsubscribe', by: 'send', in: z.object({ key: z.uuid(), /** What the page showed as `to`. Refused when it is not the same. */ to: z.string() }), out: z.union([z.object({ done: z.literal(true) }), z.object({ goTo: z.string() }), z.object({ outgoing: Outgoing })]) }),
   answerInvite: route({ method: 'POST', path: '/api/messages/:id/invite', by: 'send', in: z.object({ key: z.uuid(), answer: z.enum(['yes', 'maybe', 'no']) }), out: Outgoing }),
 
-  places: route({ method: 'GET', path: '/api/deft/places', by: 'deft', in: z.object({ /** Only projects with these words in their name. */ project: z.string().max(200).optional(), /** Only people with these words in their name. Deft lists 200 at once. */ person: z.string().max(200).optional() }), out: z.object({ projects: z.array(z.object({ id: Id, name: z.string(), seenBy: z.string() })), people: z.array(DeftPerson), pages: z.array(z.object({ audience: z.enum(['me', 'team']), seenBy: z.string() })), /** False until this Deft can run Defty without tools. The button is then not shown. */ canAskDefty: z.boolean(), /** True when Deft must be asked for one more permission first: `signInStart` with `alsoFor`. */ filesAsk: z.boolean(), eventsAsk: z.boolean(), /** Deft did not answer: what stands here is what it said before, and can be nothing. */ away: z.boolean(), /** Deft lists 100 projects at once. Then there may be more, and `project` finds them. */ moreProjects: z.boolean(), /** The first file makes a page "Files from mail" in the person's drive. */ firstFile: z.boolean() }) }),
+  places: route({ method: 'GET', path: '/api/deft/places', by: 'deft', in: z.object({ /** Only projects with these words in their name. */ project: z.string().max(200).optional(), /** Only people with these words in their name. Deft lists 200 at once. */ person: z.string().max(200).optional() }), out: z.object({ projects: z.array(z.object({ id: Id, name: z.string(), seenBy: z.string() })), people: z.array(DeftPerson), pages: z.array(z.object({ audience: z.enum(['me', 'team']), seenBy: z.string() })), /** Whose AI writes when this person asks Defty: its name, and Deft's mark for the exact place. `ask`: Deft must be asked for the permission first. Null: Defty is not there for them, and nothing of it is shown. */ defty: z.object({ provider: z.string(), to: z.string(), ask: z.boolean() }).nullable(), /** True when Deft must be asked for one more permission first: `signInStart` with `alsoFor`. */ filesAsk: z.boolean(), eventsAsk: z.boolean(), /** Deft did not answer: what stands here is what it said before, and can be nothing. */ away: z.boolean(), /** Deft lists 100 projects at once. Then there may be more, and `project` finds them. */ moreProjects: z.boolean(), /** The first file makes a page "Files from mail" in the person's drive. */ firstFile: z.boolean() }) }),
   /**
    * `text` is exactly what goes to Deft. The page shows it, and who will see it, before the person presses Save. The way back to the mail stands at its end,
    * with a short mark of the press (`backTo` in shared/back.ts). Where it is missing the server adds it.
@@ -226,8 +228,12 @@ export const api = {
   makeEvent: route({ method: 'POST', path: '/api/threads/:id/event', by: 'deft', in: z.object({ key: z.uuid(), title: z.string().min(1).max(500), start: Time, end: Time, place: z.string().max(500) }), out: DeftLink }),
   links: route({ method: 'GET', path: '/api/threads/:id/links', by: 'deft', out: z.object({ links: z.array(DeftLink) }) }),
   panel: route({ method: 'GET', path: '/api/threads/:id/panel', by: 'deft', out: PersonPanel }),
-  /** Defty reads only the messages named here. The answer comes over the event stream as `defty`. */
-  askDefty: route({ method: 'POST', path: '/api/threads/:id/defty', by: 'deft', in: z.object({ key: z.uuid(), messages: z.array(Id).min(1).max(50), want: z.enum(['reply', 'summary', 'question']), text: z.string().max(2000) }), out: Ok }),
+  /**
+   * Asks Defty once, only after a press. Defty reads the messages named here and nothing else, and what does not fit is said in `notes`, in words for a person. `key` belongs to one question: it is never asked a second time, whatever became of it, so after a lost answer
+   * (`defty-lost`) the person presses again, and that is another key. `to` is the mark that came with the name of the provider that stood on the page. `answers`: the message that a reply is for, one of `messages`. `begun`: a reply of the person lies on their page already, perhaps not saved yet.
+   * The end of the request ends the question. `draft`: the reply as a draft of the person. Null when it was no wish for one, when they have a reply here already, or when somebody has written since: then `text` alone has the words. They are kept nowhere.
+   */
+  askDefty: route({ method: 'POST', path: '/api/threads/:id/defty', by: 'deft', in: z.object({ key: z.uuid(), messages: z.array(Id).min(1).max(50), want: z.enum(['reply', 'agreed', 'ask']), answers: Id.nullable(), text: z.string().max(OWN_WORDS), to: z.string().min(1).max(200), begun: z.boolean() }), out: z.object({ text: z.string(), draft: Draft.nullable(), notes: z.array(z.string()) }) }),
 
   notes: route({ method: 'GET', path: '/api/threads/:id/notes', by: 'team', out: z.object({ notes: z.array(Note) }) }),
   /** `shared`: whether others could read this mailbox when the note was written, as the page said it then. The note is for them only with `true`, and only when others can read here now too. Otherwise it stays with its writer. */

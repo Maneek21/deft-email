@@ -3,8 +3,8 @@ import { routes, type In, type Name, type Out, type Places } from './routes.ts';
 
 export class Trouble extends Error {
   /** `offline`: nothing was reached. `later`: something is there but it does not answer as our server does. Everything else is the server's own code. */
-  readonly code: string; readonly text: string; readonly fix: string | null; readonly status: number; /** With `many-people`: how many the server counts. */ readonly people: number | null;
-  constructor(code: string, text: string, fix: string | null, status = 0, people: number | null = null) { super(text); this.code = code; this.text = text; this.fix = fix; this.status = status; this.people = people; }
+  readonly code: string; readonly text: string; readonly fix: string | null; readonly status: number; /** With `many-people`: how many the server counts. */ readonly people: number | null; /** With `defty-day`: when a new day begins. */ readonly at: number | null;
+  constructor(code: string, text: string, fix: string | null, status = 0, people: number | null = null, at: number | null = null) { super(text); this.code = code; this.text = text; this.fix = fix; this.status = status; this.people = people; this.at = at; }
   /** Trying the same again can help. */
   get passing() { return this.code === 'offline' || (this.status >= 500 && this.status !== 501) || this.status === 429 || this.status === 408; }
   /** Nobody answers. When our server itself says that something else is away (Deft, a mail server), the line is fine. */
@@ -34,7 +34,8 @@ export type Wire = {
   heard: (trouble: Trouble | null, session: string | null) => void;
 };
 
-const PATIENCE = 30_000;
+/** Defty writes for up to a minute. */
+const PATIENCE = 30_000, WRITES = 65_000;
 /** Files that came under another name. */
 const others = new Map<string, Promise<unknown>>();
 /** Brings a file of the page. Some browsers remember that one did not come, and never ask for it again. Then it is asked for under another name, once for everybody who needs it. */
@@ -50,7 +51,7 @@ export async function fetched<T>(part: () => Promise<T>): Promise<T> {
 /** A part of the page that comes after the first picture. When it can not be had now, that passes like a line that is away. */
 export const load = <T>(part: () => Promise<T>): Promise<T> => fetched(part).catch(() => { throw new Trouble('not-loaded', 'A part of Email could not be loaded.', 'It tries again by itself.', 503); });
 
-export async function request<K extends Name>(wire: Wire, name: K, ask: Ask<K> = {}, patience: number | null = PATIENCE): Promise<Response> {
+export async function request<K extends Name>(wire: Wire, name: K, ask: Ask<K> = {}, patience: number | null = name === 'askDefty' ? WRITES : PATIENCE): Promise<Response> {
   const [method, path] = routes[name].split(' ') as [string, string];
   const places = (ask.at ?? {}) as Record<string, string>;
   let url = path.replace(/:(\w+)/g, (_, key: string) => encodeURIComponent(places[key] ?? ''));
@@ -91,9 +92,9 @@ export async function call<K extends Name>(wire: Wire, name: K, ask: Ask<K> = {}
 }
 
 async function readTrouble(answer: Response): Promise<Trouble> {
-  let said: { code?: unknown; text?: unknown; fix?: unknown; people?: unknown } = {};
+  let said: { code?: unknown; text?: unknown; fix?: unknown; people?: unknown; at?: unknown } = {};
   try { said = ((await answer.json()) as { error?: typeof said }).error ?? {}; } catch { /* a page of a proxy, or nothing */ }
   const text = typeof said.text === 'string' ? said.text : null, fix = typeof said.fix === 'string' ? said.fix : null, { status } = answer;
   if (typeof said.code !== 'string' && (status >= 500 || status === 429 || status === 408)) return new Trouble('later', 'Email cannot answer right now.', 'It tries again by itself.', status);
-  return new Trouble(typeof said.code === 'string' ? said.code : status === 401 ? 'signed-out' : 'unknown', text ?? 'Email did not understand that.', fix, status, typeof said.people === 'number' ? said.people : null);
+  return new Trouble(typeof said.code === 'string' ? said.code : status === 401 ? 'signed-out' : 'unknown', text ?? 'Email did not understand that.', fix, status, typeof said.people === 'number' ? said.people : null, typeof said.at === 'number' ? said.at : null);
 }

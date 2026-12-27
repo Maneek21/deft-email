@@ -23,7 +23,8 @@ const wide = () => matchMedia(WIDE).matches;
 export const focusSearch = () => { flushSync(() => set({ opened: false, setup: null, search: get().search ?? '' })); document.querySelector<HTMLInputElement>('#mail-search')?.focus(); };
 export const showDetails = () => { if (wide()) set((s) => ({ rail: !s.rail })); else set({ overlay: { kind: 'details' } }); };
 export function writeNote() { flushSync(() => set(wide() ? { rail: true } : { overlay: { kind: 'details' } })); const go = () => document.querySelector<HTMLTextAreaElement>('#team-note')?.focus(); go(); if (document.activeElement?.id !== 'team-note') setTimeout(go, 50); }
-export const askDefty = () => { const id = seen(); if (id && mail.deft?.canAskDefty) set({ asking: id, writing: null }); };
+/** The panel closes nothing: whoever is writing a reply goes on with it below. */
+export const askDefty = () => { const id = seen(); if (id && mail.deft?.defty) set({ asking: id }); };
 /** The keyboard goes to the messages of this thread, as soon as they are drawn: Thread.tsx looks here. `named`: the thread that the address of the page asked for. */
 export const into = { thread: null as string | null, named: null as string | null };
 export const intoThread = (id: string) => { into.thread = id; const here = document.querySelector<HTMLElement>(`[data-thread-scroll="${CSS.escape(id)}"]`); if (here) { into.thread = null; here.focus(); } };
@@ -75,7 +76,7 @@ export const COMMANDS: Command[] = [
   { id: 'send', name: 'Send', keys: ['mod+Enter'], group: 'Write', run: () => {}, ready: () => false, hidden: true },
   { id: 'send-later', name: 'Send later', keys: ['mod+shift+Enter'], group: 'Write', run: () => {}, ready: () => false, hidden: true },
 
-  { id: 'defty', name: 'Ask Defty', keys: ['d'], group: 'With Deft', run: askDefty, ready: () => open() && Boolean(mail.deft?.canAskDefty) },
+  { id: 'defty', name: 'Ask Defty', keys: ['d'], group: 'With Deft', run: askDefty, ready: () => open() && Boolean(mail.deft?.defty) },
   { id: 'task', name: 'Make a task', keys: ['t'], group: 'With Deft', run: () => { const [id] = targets(); if (id) set({ overlay: { kind: 'task', id } }); }, ready: any },
   { id: 'save', name: 'Save to Knowledge', keys: ['shift+s'], group: 'With Deft', run: () => { const id = seen(), some = selected(); if (id) set({ overlay: { kind: 'save', id, ...(some ? { picked: { text: some.text, message: mail.threads.get(id)?.messages[some.message]?.id ?? null } } : {}) } }); }, ready: open },
   { id: 'event', name: 'Make an event', keys: [], group: 'With Deft', run: () => { const id = seen(); if (id) set({ overlay: { kind: 'event', id } }); }, ready: open },

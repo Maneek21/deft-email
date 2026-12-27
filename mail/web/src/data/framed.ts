@@ -7,10 +7,10 @@ import { endAtServer } from './signing.ts';
 
 /** In milliseconds. `patience`: so long Deft is asked who is there. `every`, `atMost`: how often, and for how long, the sign-in is looked for. `back`: so long after the person is back it may still come. */
 export const PACE = { ask: 400, patience: 10_000, every: 2000, atMost: 600_000, back: 5000 };
-export type Around = { /** The address of Deft, as the server has written it into the page. */ deft: string; /** The browser says that Deft lies on another site. */ apart: boolean; windows: Windows; lookLike: (dark: boolean) => void; visible: () => boolean; /** The notices of this person end on this device, until they are back. */ silent: () => Promise<unknown>; pace?: Partial<typeof PACE> };
+export type Around = { /** The address of Deft, as the server has written it into the page. */ deft: string; /** The browser says that Deft lies on another site. */ apart: boolean; windows: Windows; lookLike: (dark: boolean) => void; visible: () => boolean; /** The notices of this person end on this device, until they are back. */ silent: () => Promise<unknown>; /** The person was at another place of Deft and is back. Not every Deft gives the keyboard with it, so the page may not hear of it by itself. */ here?: () => void; pace?: Partial<typeof PACE> };
 
 /** Nothing of the mail is shown until Deft has said who is there and the sign-in that is kept here is that person's, in that workspace. The one of somebody else is left alone. */
-export function startInFrame(mail: Mail, { deft, apart, windows, lookLike, visible, silent, pace }: Around): Frame | null {
+export function startInFrame(mail: Mail, { deft, apart, windows, lookLike, visible, silent, here, pace }: Around): Frame | null {
   const { ask, patience, every, atMost, back } = { ...PACE, ...pace }, words = (text: string, fix: string) => { mail.gate = { is: 'said', said: { text, fix } }; mail.hide(); };
   mail.hide();
   if (!deft) { words('Deft does not answer.', 'Open Email from the menu in Deft.'); return null; }
@@ -65,7 +65,7 @@ export function startInFrame(mail: Mail, { deft, apart, windows, lookLike, visib
     if (!was || was.person !== next.person || was.workspace !== next.workspace) { another(next); mail.gate = null; mail.hide(); void look(); } else now = next;
     if ((was?.shown ?? true) === next.shown) return;
     mail.seen(next.shown);
-    if (next.shown) returned();
+    if (next.shown) { returned(); if (was) here?.(); }
   };
   frame.onOut = () => {
     answered = true;

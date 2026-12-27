@@ -7,9 +7,10 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect as plain, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { Film } from './film.ts';
+import { connectMailbox, invite, join as join_, signUp } from './people.ts';
 import { DEFT, EMAIL, MAIL, PEOPLE, sleep, Town, until } from './town.ts';
 
-const OUT = join(MAIL, 'test-results/beside'), began = Date.now(), MINUTE = 60_000, AWAY = Number(process.env.AWAY ?? 6) * MINUTE, PASSWORD = 'a made-up password 7';
+const OUT = join(MAIL, 'test-results/beside'), began = Date.now(), MINUTE = 60_000, AWAY = Number(process.env.AWAY ?? 6) * MINUTE;
 const expect = plain.configure({ timeout: 15_000 });
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
@@ -46,42 +47,8 @@ const row = (page: Page, subject: string): Locator => page.locator('.row[data-ro
 const toast = (page: Page) => page.getByRole('region', { name: 'What just happened' });
 const chips = (page: Page) => page.locator('.links a.chip');
 const openMail = async (page: Page, subject: string) => { await page.goto(EMAIL); await row(page, subject).locator('[data-main]').click(); await expect(page.locator('.mail-frame').first()).toBeAttached(); };
-const signUp = async (page: Page, name: string, email: string, workspace: string) => {
-  const under = new Set<string>(), begun = (one: { url(): string }) => { under.add(one.url()); }, over = (one: { url(): string }) => { under.delete(one.url()); };
-  page.on('request', begun).on('requestfinished', over).on('requestfailed', over);
-  await page.goto(`${DEFT}/signup`);
-  // Deft opens this form when it has asked itself whether there is a workspace. Now and then that never ends right after its start, and whoever loads the page again has it.
-  if (!await expect(page.locator('#signup-name')).toBeEnabled().then(() => true, () => false)) { console.log(`     The form of Deft stays closed, and the page still waits for: ${[...under].join(' ') || 'nothing'}. It is loaded once more.`); await page.reload(); }
-  page.off('request', begun).off('requestfinished', over).off('requestfailed', over);
-  await page.locator('#signup-name').fill(name); await page.locator('#signup-email').fill(email); await page.locator('#signup-password').fill(PASSWORD); await page.locator('#signup-workspace').fill(workspace);
-  await page.locator('button[type=submit]').click();
-  await page.waitForURL(/setup-ai|welcome|dashboard/);
-};
 const allow = async (page: Page) => { await page.getByRole('button', { name: 'Allow access' }).click(); await page.waitForURL((url) => url.origin === EMAIL); };
 const signIn = async (page: Page) => { await page.getByRole('button', { name: 'Sign in with Deft' }).click(); await allow(page); };
-const invite = async (page: Page, email: string): Promise<string> => {
-  await page.goto(`${DEFT}/settings/members`);
-  await page.getByRole('button', { name: 'Invite teammate' }).click();
-  await page.getByPlaceholder('name@company.com').fill(email);
-  await page.getByRole('button', { name: 'Generate' }).click();
-  return until(async () => [await page.locator('body').innerText(), ...await page.locator('input').evaluateAll((all) => all.map((one) => (one as unknown as { value: string }).value))].map((text) => /https:\S+\/invite\S+/.exec(text)?.[0]).find(Boolean), 'Deft shows no link for the invitation');
-};
-const join_ = async (page: Page, link: string, name: string) => {
-  await page.goto(link);
-  await page.locator('#invite-name').fill(name); await page.locator('#invite-password').fill(PASSWORD);
-  await page.locator('button[type=submit]').click();
-  // Deft shows somebody new around first.
-  await page.getByRole('button', { name: "Let's go" }).click();
-  await page.getByRole('button', { name: /^Skip/ }).first().click();
-  await page.waitForURL(/dashboard/);
-};
-const connectMailbox = async (page: Page, email: string) => {
-  await page.getByLabel('Email address').fill(email);
-  await page.getByRole('button', { name: 'Continue' }).click();
-  for (const [name, port] of [['Incoming', 993], ['Outgoing', 465]] as const) { const door = page.getByRole('group', { name: new RegExp(name) }); await door.getByLabel('Server').fill('mail.example'); await door.getByLabel('Port').fill(String(port)); }
-  await page.getByLabel('Password', { exact: true }).fill(town.house.password);
-  await page.getByRole('button', { name: 'Connect', exact: true }).click();
-};
 /** Whether a page of Deft shows these words to a person, once it has come to rest. */
 const shows = async (who: Person, address: string, words: string): Promise<boolean> => { const page = await who.context.newPage(); try { await page.goto(address); return await page.getByText(words).first().waitFor({ timeout: 8000 }).then(() => true, () => false); } finally { await page.close(); } };
 const address = () => /https:\S+\/#\/door\/\S+/.exec(town.email('logs', '--no-log-prefix', 'email').split('\n').findLast((line) => line.includes('/#/door/')) ?? '')?.[0] ?? null;
@@ -114,7 +81,7 @@ try {
   await step('She opens the address from the log', hanne.page, async () => { await hanne.page.goto(address()!); await expect(hanne.page.getByRole('heading', { name: 'Open Email for your workspace' })).toBeVisible(); expect(hanne.page.url()).toBe(`${EMAIL}/`); });
   await step('Deft asks her whether Email may act for her', hanne.page, async () => { await hanne.page.getByRole('button', { name: 'Sign in with Deft' }).click(); await expect(hanne.page.getByRole('button', { name: 'Allow access' })).toBeVisible(); await expect(hanne.page.getByText('Connect Deft to Email?')).toBeVisible(); });
   await step('She says yes, and Email asks for her mailbox', hanne.page, async () => { await allow(hanne.page); await expect(hanne.page.getByLabel('Email address')).toBeVisible(); });
-  await step('She connects it, and the list fills', hanne.page, async () => { await connectMailbox(hanne.page, PEOPLE.hanne); await expect(row(hanne.page, SUBJECT)).toBeVisible({ timeout: 30_000 }); await expect(row(hanne.page, 'Notes from the shop').first()).toBeAttached(); });
+  await step('She connects it, and the list fills', hanne.page, async () => { await connectMailbox(hanne.page, PEOPLE.hanne, town.house.password); await expect(row(hanne.page, SUBJECT)).toBeVisible({ timeout: 30_000 }); await expect(row(hanne.page, 'Notes from the shop').first()).toBeAttached(); });
 
   // ── Mail, and what becomes of it in Deft ──────────────────────
   await step('She answers a mail, and it arrives', hanne.page, async () => {
@@ -132,7 +99,8 @@ try {
   await step('She makes one in Deft, and the card has it when she comes back', hanne.page, async () => {
     const [deft] = await Promise.all([hanne.context.waitForEvent('page'), hanne.page.getByRole('link', { name: 'Open Deft' }).click()]);
     await film.show(deft);
-    await deft.getByRole('button', { name: 'Create project' }).click();
+    // The one beside the list of projects. An empty page of tasks has one of the same name.
+    await deft.getByTitle('Create project').click();
     await deft.getByPlaceholder('e.g. Mobile App').fill('Website');
     await deft.getByRole('dialog').getByRole('button', { name: 'Create project' }).click();
     await deft.waitForURL(/project=/);
@@ -185,7 +153,7 @@ try {
     await join_(maya.page, link, 'Maya Lindqvist');
     await maya.page.goto(EMAIL);
     await signIn(maya.page);
-    await connectMailbox(maya.page, PEOPLE.maya);
+    await connectMailbox(maya.page, PEOPLE.maya, town.house.password);
     await expect(row(maya.page, 'A word for Maya')).toBeVisible({ timeout: 30_000 });
     await expect(row(maya.page, SUBJECT)).toHaveCount(0);
   });

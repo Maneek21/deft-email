@@ -58,7 +58,8 @@ export function openDraft(id: string): void {
   const thread = mail.drafts.all.get(id)?.body.thread ?? null;
   if (thread && (get().current !== thread || !get().opened)) show(thread, true);
   if (!get().writing) fromList = !thread && !get().opened;
-  set({ writing: id, opened: true, asking: null, setup: null, overlay: null, selected: new Set() });
+  // The panel of Defty stays above what is written in its thread.
+  set({ writing: id, opened: true, ...(get().asking === thread ? {} : { asking: null }), setup: null, overlay: null, selected: new Set() });
   // Another tab can have written in it since.
   void mail.catchUp();
 }

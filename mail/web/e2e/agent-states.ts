@@ -12,7 +12,8 @@ export const asked = (page: Page, thread = 'proof') => turn(page, 'draftBy', thr
 export const atAgents = async (page: Page) => { await openSettings(page); await page.locator('#set-agents').evaluate((el) => { const body = el.closest('.settings-body')!; body.scrollTop += el.getBoundingClientRect().top - body.getBoundingClientRect().top - 12; }); };
 export const adding = async (page: Page) => { await atAgents(page); await button(page, 'Add an agent').click(); const window_ = page.getByRole('dialog', { name: 'Add an agent' }); await expect(window_).toBeVisible(); return window_; };
 const withKey = async (page: Page, name: string) => { const form = await adding(page); await form.getByLabel('Name').fill(name); await form.getByRole('checkbox').first().check(); await form.getByRole('checkbox', { name: 'Write drafts' }).check(); await form.getByRole('button', { name: 'Make a key' }).click(); await expect(page.getByRole('dialog', { name: `The key of ${name}` })).toBeVisible(); };
-const google = async (page: Page) => { await page.evaluate(() => { const at = window.standIn as unknown as { boxes: { id: string }[]; tell: (event: unknown) => void; box: (id: string) => object }; const real = at.box.bind(at); at.box = (id) => ({ ...real(id), ...(id === 'ines' ? { kind: 'gmail' } : {}) }); at.tell({ is: 'mailbox', mailbox: at.box('ines') }); }); };
+/** The first mailbox is connected over the page of Google. */
+export const google = async (page: Page) => { await page.evaluate(() => { const at = window.standIn as unknown as { boxes: { id: string }[]; tell: (event: unknown) => void; box: (id: string) => object }; const real = at.box.bind(at); at.box = (id) => ({ ...real(id), ...(id === 'ines' ? { kind: 'gmail' } : {}) }); at.tell({ is: 'mailbox', mailbox: at.box('ines') }); }); };
 
 export const AGENT_STATES: State[] = [
   { name: 'a01-agents-none', go: atAgents },

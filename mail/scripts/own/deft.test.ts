@@ -2,7 +2,7 @@ import { createServer, type RequestListener, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import tls from 'node:tls';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { SCOPES } from '../../server/auth/deft.ts';
+import { ALWAYS, SCOPES } from '../../server/auth/deft.ts';
 import { startFakeDeft, type FakeDeft } from '../../test/fake-deft/index.ts';
 import { clean, look, NEEDED } from './deft.ts';
 import { Ending } from './places.ts';
@@ -46,7 +46,10 @@ test('an address is taken as somebody types or copies it', () => {
     ['', null], ['team', null], ['my team', null], ['maya@team.example', null], ['ftp://team.example', null], ['javascript:alert(1)', null], ['file:///etc/passwd', null], ['..', null], ['https://..', null], ['https://a..example', null],
   ] as const) expect([typed, clean(typed)]).toEqual([typed, is]);
 });
-test('every permission the server asks for is looked for', () => { expect([...NEEDED].sort()).toEqual([...new Set(Object.values(SCOPES).flat())].sort()); });
+test('every permission that Email can not do without is looked for, and a Deft that does not know Defty for apps is taken all the same', () => {
+  expect([...NEEDED].sort()).toEqual([...ALWAYS].sort());
+  expect(Object.values(SCOPES).flat().filter((one) => !NEEDED.includes(one))).toEqual(['ask:defty']);
+});
 
 describe('is there a Deft', () => {
   test('one that is there is taken, and nothing is left behind in it', async () => {

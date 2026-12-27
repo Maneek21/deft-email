@@ -23,10 +23,15 @@ export const PROJECTS: { id: string; workspace: string; name: string; prefix: st
 const READ = ['read:workspace', 'read:wiki', 'read:tasks', 'read:messages', 'read:calendar', 'read:modules'];
 const KNOWN = new Set([...READ, 'write:tasks', 'write:messages', 'write:wiki', 'write:calendar', 'write:modules', 'write:workspace', 'approve:actions', 'read:apps', 'invoke:apps', 'read:app-runs', 'offline_access']);
 
+/** Asking Defty: no other permission stands for it, and it stands in no list but that of the server where one agrees. */
+const WRITES = 'ask:defty';
+
 type Grant = { id: string; user: DeftUser; client: string; scopes: string[]; resource: string; revoked: boolean };
 type Page = { id: string; workspace: string; slug: string; title: string; content: string; scope: string; user: string; version: number; is_deleted?: boolean };
 type DriveFile = { drive: string; id: string; name: string; bytes: Uint8Array; user: string; is_deleted?: boolean };
 type Ticket = { id: string; token: string; user: DeftUser; args: Record<string, unknown>; state: 'pending' | 'uploaded' | 'finalized'; bytes: Uint8Array; file: Record<string, unknown> | null; until: number };
+/** One question for Defty, as Deft counts them. Here its words are kept too, for a test to look at. `cut`: whoever asked has hung up. */
+type Question = { workspace: string; user: string; request: string; to: string; wish: string; text: string; at: number; runs: boolean; outcome: string | null; cut: boolean };
 export type FakeDeft = Awaited<ReturnType<typeof startFakeDeft>>;
 
 const sha = (text: string, as: 'hex' | 'base64url' = 'hex') => createHash('sha256').update(text).digest(as);
@@ -68,6 +73,19 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
   /** Somebody lets a colleague into their own drive. The list of drives does not say whose a drive is. */
   const shared: { of: string; to: string; role: 'full' | 'edit' | 'view' }[] = [];
   const drivesOf = (user: DeftUser) => [...(drives.has(user.id) ? [{ id: `dr_${user.id}`, name: 'My drive', kind: 'personal', role: 'full', ...drivesAre.get(user.id) }] : []), ...shared.filter((one) => one.to === user.id).map((one) => ({ id: `dr_${one.of}`, name: 'My drive', kind: 'personal', role: one.role }))];
+  /** Defty for connected apps. `knows`: this Deft is new enough to have it. `on`: an owner or admin has turned it on. `place`: the AI provider of the workspace and the mark of its address; null when it has none. */
+  const defty = {
+    knows: false, on: true, place: { provider: 'Anthropic', to: 'place-1' } as { provider: string; to: string } | null,
+    questions: [] as Question[],
+    /** What the made-up AI writes, or the name of a no that comes after the question was taken, with what goes along with it. */
+    answer: 'Friday suits me.' as string | ((question: Question) => string) | { code: string } & Record<string, unknown>,
+    /** While this is there the AI is still writing. */
+    holds: null as Promise<void> | null,
+    /** So many questions of others count for today, and so many run. */
+    today: { person: 0, workspace: 0 }, running: 0,
+    /** The next page where one agrees gives everything but this permission: it was switched off in between. */
+    givesLess: false,
+  };
   const tickets = new Map<string, Ticket>(), files: DriveFile[] = [];
   /** Every call that reached it, with the person. */
   const calls: { what: string; user: string | null; args?: Record<string, unknown> }[] = [];
@@ -149,7 +167,7 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
   });
 
   /** What the API says about itself. Its pages, where they have an address of their own, say nothing of it. */
-  app.get('/.well-known/oauth-authorization-server', (c) => { if (behaviour.saysNothing) return c.text('Service unavailable', 503); const pages = behaviour.pages ?? own(), at = own(); return c.json({ issuer: at, authorization_endpoint: `${pages}/oauth/authorize`, token_endpoint: `${at}/oauth/token`, registration_endpoint: `${at}/oauth/register`, revocation_endpoint: `${at}/oauth/revoke`, scopes_supported: [...KNOWN] }); });
+  app.get('/.well-known/oauth-authorization-server', (c) => { if (behaviour.saysNothing) return c.text('Service unavailable', 503); const pages = behaviour.pages ?? own(), at = own(); return c.json({ issuer: at, authorization_endpoint: `${pages}/oauth/authorize`, token_endpoint: `${at}/oauth/token`, registration_endpoint: `${at}/oauth/register`, revocation_endpoint: `${at}/oauth/revoke`, scopes_supported: [...KNOWN, ...(defty.knows ? [WRITES] : [])] }); });
 
   // ── OAuth, as apps/api/src/routes/oauth-mcp.ts ────────────────
   const safeRedirect = (uri: string) => { try { const one = new URL(uri); return !uri.includes('#') && !one.username && (one.protocol === 'https:' || (one.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(one.hostname))); } catch { return false; } };
@@ -172,7 +190,14 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
     if (!client) return oauthError(c, 400, 'invalid_client', 'Unknown OAuth client');
     if (!client.redirects.includes(body.redirect_uri ?? '')) return oauthError(c, 400, 'invalid_redirect_uri', 'redirect_uri is not registered for this client');
     if (body.resource && body.resource !== resource()) return oauthError(c, 400, 'invalid_target', 'resource does not match this Deft MCP server');
-    const asked = (body.scope ?? client.scope ?? '').split(/\s+/).filter((scope) => KNOWN.has(scope)), scopes = asked.length ? asked : [...READ];
+    const named = (body.scope ?? client.scope ?? '').split(/\s+/), asked = named.filter((scope) => KNOWN.has(scope)), scopes = asked.length ? asked : [...READ];
+    // An app that did not name it when it registered does not get it, and neither does a guest, or anybody while it is off. When it was all that was asked for, there is nothing to agree to.
+    if (named.includes(WRITES) && defty.knows) {
+      const less = defty.givesLess;
+      defty.givesLess = false;
+      if (client.scope?.split(' ').includes(WRITES) && defty.on && user.role !== 'guest' && !less) scopes.push(WRITES);
+      else if (!less && scopes.every((scope) => scope === 'offline_access')) return oauthError(c, 400, 'invalid_scope', user.role === 'guest' ? 'This is not available to you here.' : 'Writing for connected apps is off in this workspace. An owner or admin can turn it on in Settings > AI.');
+    }
     if (client.scope && scopes.some((scope) => !client.scope!.split(' ').includes(scope))) return oauthError(c, 400, 'invalid_scope', 'Requested scope exceeds this client registration');
     const code = `deft_oac_${sha(randomUUID(), 'base64url')}`;
     codes.set(sha(code), { user, client: body.client_id!, redirect: body.redirect_uri!, challenge: body.code_challenge, scopes, resource: resource(), until: now() + 5 * 60_000, used: false });
@@ -264,9 +289,34 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
   const seesTask = (user: DeftUser, one: Record<string, unknown>) => one.org_id === user.workspace && !one.is_deleted && (one.assignee_id === user.id || one.created_by === user.id || (!one.only && projectsOf(user).some((project) => project.id === one.project_id)));
   const taskOf = (user: DeftUser, id: unknown) => tasks.find((one) => one.id === id && seesTask(user, one));
   const eventsOf = (user: DeftUser) => events.filter((one) => one.org_id === user.workspace && one.user_id === user.id && !one.is_deleted);
-  const tools: Record<string, { scope: string; run(args: Args, grant: Grant): ReturnType<typeof text> }> = {
+  /** Deft's step before each question and what comes after it, in the same order (apps/api/src/lib/connected-writing.ts). */
+  const write = async ({ request, to, wish, text: words, ...more }: Args, { user }: Grant, hungUp: AbortSignal): Promise<ReturnType<typeof text>> => {
+    const no = (code: string, error: string, also: object = {}) => text({ code, error, ...also }, true), signs = (one: unknown, most: number): one is string => typeof one === 'string' && one.trim() !== '' && [...one].length <= most;
+    if (typeof request !== 'string' || !/^[0-9a-f-]{36}$/.test(request) || !signs(to, 200) || !signs(wish, 2000) || !signs(words, 20_000) || Buffer.byteLength(wish) + Buffer.byteLength(words) > 30_000 || Object.keys(more).length) return no('VALIDATION_ERROR', 'Send request, to, wish and text.');
+    if (!defty.on) return no('OFF', 'Writing for connected apps is off in this workspace.');
+    const ours = defty.questions.filter((one) => one.workspace === user.workspace), today = ours.filter((one) => new Date(one.at).toISOString().slice(0, 10) === new Date(now()).toISOString().slice(0, 10)), runs = ours.filter((one) => one.runs && one.at > now() - 60_000);
+    if (ours.some((one) => one.request === request)) return no('ASKED_ALREADY', 'This question was asked already, and is not asked again.');
+    if (runs.some((one) => one.user === user.id)) return no('BUSY', 'Your last question is still being answered.', { whose: 'person' });
+    if (runs.length + defty.running >= 4) return no('BUSY', 'Your workspace has too many questions running.', { whose: 'workspace' });
+    const day = { new_day_at: new Date(new Date(now()).setUTCHours(24, 0, 0, 0)).toISOString() };
+    if (today.filter((one) => one.user === user.id).length + defty.today.person >= 40) return no('DAY_USED_UP', 'You have asked 40 times today.', { whose: 'person', ...day });
+    if (today.length + defty.today.workspace >= 200) return no('DAY_USED_UP', 'Your workspace has asked 200 times today.', { whose: 'workspace', ...day });
+    if (!defty.place) return no('NO_PROVIDER', 'This workspace has no AI provider of its own that can write.');
+    if (defty.place.to !== to) return no('PROVIDER_CHANGED', 'The AI provider of this workspace has changed.');
+    const question: Question = { workspace: user.workspace, user: user.id, request, to, wish, text: words, at: now(), runs: true, outcome: null, cut: false };
+    defty.questions.push(question);
+    const cut = new Promise<void>((done) => { hungUp.addEventListener('abort', () => { question.cut = true; done(); }); });
+    await Promise.race([defty.holds, cut]);
+    question.runs = false;
+    const answer = question.cut ? { code: 'NO_ANSWER' } : typeof defty.answer === 'function' ? defty.answer(question) : defty.answer;
+    question.outcome = typeof answer === 'string' ? 'written' : answer.code;
+    return typeof answer === 'string' ? text({ text: answer }) : no(answer.code, 'It was not written.', answer);
+  };
+  const tools: Record<string, { scope: string; run(args: Args, grant: Grant, hungUp: AbortSignal): ReturnType<typeof text> | Promise<ReturnType<typeof text>> }> = {
+    defty_write: { scope: WRITES, run: write },
     platform_context: { scope: 'read:workspace', run: (_, { user }) => text({
       generated_at: new Date(now()).toISOString(), org: { id: user.workspace, name: WORKSPACES[user.workspace] }, user: { id: user.id, name: user.name, email: user.email, role: user.role },
+      ...(defty.knows && defty.on && defty.place && user.role !== 'guest' ? { defty_writing: { ...defty.place } } : {}),
       teammates: seenBy(user).map((one) => shown(user, one)), active_projects: projectsOf(user).slice(0, 25).map(({ id, name, prefix }) => ({ id, name, prefix })), teams: [], relevant_wiki_snippets: [], mcp_principal: 'human',
     }) },
     project_list: { scope: 'read:workspace', run: (args, { user }) => text(projectsOf(user).filter((one) => [one.name, one.prefix].some((name) => name.toLowerCase().includes((said(args.query) ?? '').toLowerCase()))).slice(0, Math.min(Math.max(1, Number(args.limit ?? 50)), 100))
@@ -390,13 +440,14 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
     heard(c, { what: String(name), user: grant.user.id, args });
     if (behaviour.loseToolCall === name) { behaviour.loseToolCall = null; return cut(c); }
     const tool = tools[name ?? ''];
-    if (!tool) return c.json(text(`Unknown tool: ${name}`, true));
-    if (!grant.scopes.includes(tool.scope)) return refuse(c, 403, 'insufficient_scope', `Missing MCP scope: ${tool.scope}`);
+    if (!tool || (name === 'defty_write' && !defty.knows)) return c.json(text(`Unknown tool: ${name}`, true));
+    // Somebody who is a guest by now has this permission no more, whatever they had agreed to.
+    if (!grant.scopes.includes(tool.scope) || (tool.scope === WRITES && grant.user.role === 'guest')) return refuse(c, 403, 'insufficient_scope', `Missing MCP scope: ${tool.scope}`);
     if (behaviour.brokenTools) return c.json(text('Something went wrong', true));
     const door = behaviour.door?.tool === name ? behaviour.door : null;
     if (door && (door.times = (door.times ?? 1) - 1) < 1) behaviour.door = null;
     if (door && !door.done) return c.json({ error: { code: 'refused', message: 'Not now' } }, door.status);
-    const result = tool.run(args, grant);
+    const result = await tool.run(args, grant, c.req.raw.signal);
     if (result === CUT) return cut(c);
     if (door) return c.json({ error: { code: 'broken', message: 'Something went wrong' } }, door.status);
     if (behaviour.throwsAfter === name) { behaviour.throwsAfter = null; return c.json(text(`Tool "${String(name)}" threw: Something went wrong`, true)); }
@@ -431,7 +482,7 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
   };
   const must = (id: string) => { const one = people.find((person) => person.id === id); if (!one) throw new Error(`no such person: ${id}`); return one; };
   return {
-    url, people, calls, behaviour, tasks, pages, documents, events, files, grants, shared, projects, teams, pictures, met, drivesAre,
+    url, people, clients, calls, behaviour, defty, tasks, pages, documents, events, files, grants, shared, projects, teams, pictures, met, drivesAre,
     /** Deft comes to the end of what it was still at work on. */
     finish() { const { work } = unfinished!; unfinished = null; work(); },
     agree,
