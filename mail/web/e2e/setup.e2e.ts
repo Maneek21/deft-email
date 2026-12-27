@@ -44,6 +44,13 @@ test('Google: over its own page and back, or with an app password and its steps'
   await expect(page.getByLabel(/password/i)).toHaveCount(0);
   await page.getByRole('button', { name: 'Use an app password instead' }).click();
   await expect(page.locator('.steps li')).toHaveCount(3);
+  // It is another page now: whoever uses keys begins at its top, and what is wrong stands under the field. Other servers are for others.
+  await expect(page.getByRole('heading', { name: 'Connect Gmail' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Use other servers' })).toHaveCount(0);
+  await page.getByLabel('The password you made').fill('wrong'); await page.keyboard.press('Enter');
+  await expect(page.getByRole('alert')).toContainText('did not take this password');
+  const under = async (what: string) => (await page.locator(what).boundingBox())!, [field, wrong] = [await under('#connect-password'), await under('#connect-wrong')];
+  expect(wrong.y - field.y - field.height).toBeLessThan(24);
   await expect(page.locator('.steps a').first()).toHaveAttribute('href', 'https://account.gmail.example/two-step');
   await expect(page.getByLabel('The password you made')).toBeVisible();
   await page.getByRole('button', { name: 'Sign in with Google instead' }).click();

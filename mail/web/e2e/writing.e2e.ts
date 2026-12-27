@@ -461,7 +461,7 @@ test('offline: what is pressed waits and says so, can be stopped, and goes once 
   await page.keyboard.type(' Still here.');
   await expect(page.locator('.saved').first()).toHaveText('Saved on this device');
   await send(page);
-  await expect(page.locator('.waits-line')).toContainText('Your reply waits to go out. It goes when you are back online.');
+  await expect(page.locator('.waits-line')).toContainText(/Your reply waits to go out\. It goes (when you are back online|when Email answers again)\./);
   await page.locator('.waits-line').getByRole('button', { name: 'Stop and edit' }).click();
   await expect(editor(page)).toHaveText('From the train. Still here.');
   await send(page);

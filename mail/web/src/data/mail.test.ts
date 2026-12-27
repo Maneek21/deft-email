@@ -12,10 +12,10 @@ const store = () => { const all = new Map<string, string>(); return { getItem: (
 const NEEDS: Query = { where: 'inbox', group: 'needs' }, REST: Query = { where: 'inbox', group: 'rest' }, ARCHIVE: Query = { where: 'archive' };
 const DAY = 86_400_000;
 
-let server: StandIn, storage: Storage, indexedDB: IDBFactory, clock: number, open: Mail[], said: Say[];
+let server: StandIn, storage: Storage, indexedDB: IDBFactory, clock: number, online: boolean, open: Mail[], said: Say[];
 const until = (what: () => unknown) => vi.waitFor(() => { if (!what()) throw new Error(`not yet: ${what}`); }, { timeout: 3000, interval: 2 });
 function page(): Mail {
-  const mail = new Mail({ fetch: (...args) => server.fetch(...args), storage, indexedDB, now: () => clock, online: () => true, hurry: true });
+  const mail = new Mail({ fetch: (...args) => server.fetch(...args), storage, indexedDB, now: () => clock, online: () => online, hurry: true });
   mail.onSay = (one) => said.push(one);
   open.push(mail);
   return mail;
@@ -47,7 +47,7 @@ const ids = (mail: Mail, q: Query) => mail.book.rows(q).map((one) => one.id);
 const posts = () => server.heard.filter((one) => /^POST \/api\/actions/.test(one.line));
 const make = (options: Options = {}) => { server = new StandIn({ now: () => clock, ...options }); };
 
-beforeEach(() => { clock = new Date(2026, 11, 8, 10, 24).getTime(); storage = store(); indexedDB = new IDBFactory(); open = []; said = []; make(); });
+beforeEach(() => { clock = new Date(2026, 11, 8, 10, 24).getTime(); storage = store(); indexedDB = new IDBFactory(); open = []; said = []; online = true; make(); });
 afterEach(() => { open.forEach(stop); });
 
 test('shows the three groups with their numbers, and keeps them in the copy', async () => {
@@ -1037,6 +1037,26 @@ test('the lines break before the browser says that it has no network: then it is
   expect(mail.line.why).toBe('server');
   mail.network(false);
   expect(mail.line).toEqual({ up: false, since, why: 'device' });
+  server.turn('offline', false);
+  mail.network(true);
+  await until(() => mail.line.up);
+});
+
+test('the server is away and the device loses its line for a moment too: as soon as it is back, it is the server again', async () => {
+  const mail = await start();
+  await read(mail);
+  server.turn('offline', true);
+  await until(() => !mail.line.up);
+  const { since } = mail.line, lose = () => { online = false; mail.network(false); expect(mail.line).toEqual({ up: false, since, why: 'device' }); online = true; };
+  // Asked anew, it does not answer.
+  lose();
+  mail.network(true);
+  await until(() => mail.line.why === 'server');
+  // It was away for longer than a line takes to break: nobody has to wait for the answer that does not come.
+  clock += 6000;
+  lose();
+  mail.network(true);
+  expect(mail.line).toEqual({ up: false, since, why: 'server' });
   server.turn('offline', false);
   mail.network(true);
   await until(() => mail.line.up);

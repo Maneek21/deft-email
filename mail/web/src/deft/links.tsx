@@ -5,7 +5,7 @@ import type { DeftLink } from '../../../shared/types.ts';
 import type { Became, Mail } from '../data/mail.ts';
 import { makes, type Making, type Waiting } from '../data/waiting.ts';
 import { around, type What } from '../data/frame.ts';
-import { framed, mail, set, toast, useMail, type Overlay } from '../lib/store.ts';
+import { framed, mail, noLine, set, toast, useMail, whenBack, type Overlay } from '../lib/store.ts';
 import './deft.css';
 
 export const GONE = 'Gone from Deft';
@@ -66,7 +66,7 @@ export function Unsure({ id, one }: { id: string; one: Waiting }) {
 
 /** Says what became of something for Deft. `again` opens the card with everything that was typed, when it is certain that nothing was saved. */
 export async function became(work: Promise<Became>, thread: string, title: string, done: string, open: string, again?: () => void): Promise<Became> {
-  if (!mail.line.up) toast('You are offline. This goes to Deft when you are back.');
+  if (!mail.line.up) toast(`${noLine()}. This goes to Deft ${whenBack()}.`);
   const it = await work;
   if (mail.phase !== 'in') return it;
   if (it.is === 'made') toast(it.link.earlier ? `“${it.link.title}” was saved already, as you first wanted it.` : done, { ...(it.link.earlier ? { fix: `Who sees it: ${it.link.seenBy}.` } : {}), action: { label: open, run: () => openInDeft(it.link.url, it.link.kind, it.link.ref) } });

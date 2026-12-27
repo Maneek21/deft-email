@@ -53,6 +53,7 @@ const PAGES = Array.from({ length: 20 }, (_, page) => `<div><b>Page ${page + 1}<
 test('typing in a mail of twenty pages', async ({ page }) => {
   test.setTimeout(180_000);
   await open(page, QUERY, false);
+  await expect(page.locator('.row[data-row]').first()).toBeVisible();
   await reply(page, await page.evaluate(() => document.querySelector<HTMLElement>('.row[data-row]')!.dataset.row!));
   await page.evaluate((html) => { const data = new DataTransfer(); data.setData('text/html', html); data.setData('text/plain', 'x'); document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })); }, PAGES);
   await expect(editor(page).locator('li')).toHaveCount(40);

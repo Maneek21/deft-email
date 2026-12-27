@@ -1,24 +1,34 @@
 /** From the press of Send on: what waits, what can be stopped or taken back, and what became of it. The same for the mails that one press makes: an answer to an invitation, and leaving a list. */
+import { flushSync } from 'react-dom';
 import type { Message, Outgoing } from '../../../shared/types.ts';
 import { pressOf, type LaterAsk, type Waiting } from '../data/waiting.ts';
-import { ask } from '../lib/actions.ts';
-import { dismiss, get, isPhone, mail, set, toast } from '../lib/store.ts';
+import { ask } from '../lib/deeds.ts';
+import { dismiss, get, isPhone, mail, noLine, set, toast, whenBack } from '../lib/store.ts';
 import { firstName } from '../lib/text.ts';
 import { whenIn } from '../lib/time.ts';
-import { openDraft, openOut } from './index.tsx';
+import { openOut } from './away.ts';
+import { openDraft } from './index.tsx';
 
 /** The message with the way back, for each mail that is held. */
 const bars = new Map<string, number>();
 /** Until when it can be taken back, by the clock of this device: the server's may go wrong by minutes. */
 const heldUntil = (out: Outgoing) => { const most = Date.now() + (mail.me?.settings.undoSeconds ?? 10) * 1000; return out.goesAt > Date.now() && out.goesAt < most ? out.goesAt : most; };
 
+/** The drafts whose editor goes because they are sent. */
+export const goes = new Set<string>();
 /** Sends a draft and shows for how long it can be taken back. Without a line, or while a file goes up, it waits, and says so. */
 export async function sendDraft(id: string, how: { sure?: boolean; goAt?: number; people?: number } = {}): Promise<void> {
   const fresh = !mail.drafts.all.get(id)?.body.thread;
-  set({ writing: null, ...(fresh && isPhone() ? { opened: false } : {}) });
+  // An answer without a word that goes on purpose is no draft that was left, and the editor drops those when it goes.
+  goes.add(id);
+  flushSync(() => set({ writing: null, ...(fresh && isPhone() ? { opened: false } : {}) }));
+  // The editor had the keyboard. It goes to the thread in the list, so that the next key goes on from there.
+  if (document.activeElement === document.body) document.querySelector<HTMLElement>('.row[data-current="true"] [data-main], [data-thread-scroll]')?.focus({ preventScroll: true });
   // An answer that waits says so at the foot of its thread.
-  const stop = () => stopSending(id), waits = !fresh ? 0 : !mail.line.up ? toast('You are offline. This goes out when you are back.', { undo: stop }) : mail.uploads.of(id).length ? toast('This goes out when its files are uploaded.', { undo: stop }) : 0;
-  const out = await mail.send(id, how);
+  const stop = () => stopSending(id), waits = !fresh ? 0 : !mail.line.up ? toast(`${noLine()}. This goes out ${whenBack()}.`, { undo: stop }) : mail.uploads.of(id).length ? toast('This goes out when its files are uploaded.', { undo: stop }) : 0;
+  const sent = mail.send(id, how);
+  goes.delete(id);
+  const out = await sent;
   if (waits) dismiss(waits);
   // Another tab has seen to it, or it was taken back by the time the answer came.
   if (out === undefined) return;
@@ -70,7 +80,7 @@ export async function takeBack(out: Outgoing) {
 /** A mail made by one press: the answer to an invitation, or the one that leaves a list. The page showed who it goes to. */
 function press<A extends Extract<LaterAsk, { name: 'answerInvite' | 'unsubscribe' }>>(what: A, thread: string) {
   const answer = mail.later(what, thread), one = mail.waitingFor(thread, what.name).at(-1);
-  if (one && !mail.line.up) { const bar = toast('You are offline. This goes out when you are back.', { undo: () => stopPress(one) }); void answer.then(() => dismiss(bar)); }
+  if (one && !mail.line.up) { const bar = toast(`${noLine()}. This goes out ${whenBack()}.`, { undo: () => stopPress(one) }); void answer.then(() => dismiss(bar)); }
   return answer;
 }
 export async function stopPress(one: Waiting): Promise<void> {

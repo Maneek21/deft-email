@@ -1,7 +1,7 @@
 /** Two tabs of one browser, a tab that dies, an answer that gets lost: what was written stays, and a mail goes once, as it was seen. On the real server, which has the last word on what truly happened. */
 import { expect, type Page } from '@playwright/test';
 import { asked, composer, editor, file, fresh, goTo, later, reply, saved, send, stop, toasts } from './hand.ts';
-import { agree, open, openRow, row, settled, tab, test, turn } from './page.ts';
+import { agree, isPhone, open, openRow, row, settled, tab, test, turn } from './page.ts';
 import type { RealSite } from './real.ts';
 
 test.skip(({ real }) => !real, 'The stand-in lives in one tab.');
@@ -113,6 +113,12 @@ test('a mail whose answer is lost, in a tab that is then closed: the next one sa
   await send(page);
   await expect.poll(() => behind!.lostNow).toBe(1);
   await expect(waitsLine(page)).toContainText('Nobody knows yet whether your reply has gone out.');
+  if (!isPhone(page)) {
+    await expect(row(page, 'lead')).toContainText('May have gone out');
+    // So does the list of what waits.
+    await page.locator('.sidebar').getByRole('button', { name: /^Scheduled/ }).click();
+    await expect(page.locator('.row')).toContainText('May have gone out');
+  }
   const two = await tab(page, false);
   await page.close();
   await two.goto(behind!.rig.config.url);
@@ -137,7 +143,7 @@ test('Send pressed without a line, and the draft is changed in another tab: noth
   await saved(page);
   await turn(page, 'offline', true);
   await send(page);
-  await expect(waitsLine(page)).toContainText('It goes when you are back online.');
+  await expect(waitsLine(page)).toContainText(/It goes (when you are back online|when Email answers again)\./);
   // On the phone somebody writes something else into it.
   const [draft] = (await behind!.drafts()).filter((one) => one.html.includes('Yes to all'));
   await turn(page, 'changeDraft', draft!.id, '<div>No, not at all.</div>');
@@ -160,7 +166,7 @@ test('a draft is changed and sent without a line, and the phone has sent it mean
   await editor(page).click(); await page.keyboard.press('ControlOrMeta+End'); await page.keyboard.type(' Bring the plan.');
   await expect(page.locator('.saved').first()).toHaveText('Saved on this device');
   await send(page);
-  await expect(toasts(page)).toContainText('You are offline. This goes out when you are back.');
+  await expect(toasts(page)).toContainText(/(You are offline\. This goes out when you are back online|Email does not answer\. This goes out when Email answers again)\./);
   await fromPhone(behind!, 'We meet at ten.');
   behind!.later(11_000);
   await expect.poll(() => behind!.went.length).toBe(1);

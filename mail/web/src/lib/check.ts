@@ -1,5 +1,5 @@
 /** "Check for new mail", and what came of it. */
-import { ask } from './actions.ts';
+import { ask } from './deeds.ts';
 import { get, mail, set, toast } from './store.ts';
 
 /** So long a look may take before it is said that it does. */

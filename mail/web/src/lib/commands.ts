@@ -1,10 +1,10 @@
 /** Every key of the mail screen, in one place. The names, the keyboard map and Ctrl K all come from this list. Their pictures are in ui/icons.ts. */
 import { flushSync } from 'react-dom';
-import { begins, compose } from '../write/index.tsx';
+import { begins, compose, typeAhead } from '../write/index.tsx';
 import { archive, archiveWord, checkMail, chooseBy, goTo, listShown, markRead, moveTo, seen, setTheme, show, step, sortable, targets, toggleSelect, toggleStar, undoLast, visible, waitsFor } from './actions.ts';
-import { closeTop, editor, windowOpen } from './back.ts';
+import { closeTop, windowOpen } from './back.ts';
 import { WHERE } from './lists.ts';
-import { framed, get, isPhone, mail, maySend, sends, set, WIDE, type State } from './store.ts';
+import { framed, get, isPhone, mail, maySend, railFits, sends, set, type State } from './store.ts';
 
 export const isMac = /mac|iphone|ipad/i.test(navigator.platform);
 export const MOD = isMac ? '⌘' : 'Ctrl';
@@ -17,16 +17,16 @@ const openOver = (kind: 'palette' | 'help') => set(({ overlay }) => (overlay?.ki
 export const openCommands = () => openOver('palette');
 const waiting = () => (get().writing ? [] : targets().filter(waitsFor));
 const over = (kind: 'snooze' | 'move' | 'label' | 'more' | 'remind') => () => { const ids = kind === 'more' ? targets() : kind === 'remind' ? waiting() : sortable(); if (ids.length) set({ overlay: { kind, ids } }); };
-const wide = () => matchMedia(WIDE).matches;
 
 // The field gets the keyboard within the same tap or key: a phone opens its keyboard only then, and no letter is lost.
-export const focusSearch = () => { flushSync(() => set({ opened: false, setup: null, search: get().search ?? '' })); document.querySelector<HTMLInputElement>('#mail-search')?.focus(); };
-export const showDetails = () => { if (wide()) set((s) => ({ rail: !s.rail })); else set({ overlay: { kind: 'details' } }); };
-export function writeNote() { flushSync(() => set(wide() ? { rail: true } : { overlay: { kind: 'details' } })); const go = () => document.querySelector<HTMLTextAreaElement>('#team-note')?.focus(); go(); if (document.activeElement?.id !== 'team-note') setTimeout(go, 50); }
+export const searchFor = (text: string) => { flushSync(() => set({ opened: false, setup: null, search: text })); document.querySelector<HTMLInputElement>('#mail-search')?.focus(); };
+export const focusSearch = () => searchFor(get().search ?? '');
+export const showDetails = () => { if (railFits()) set((s) => ({ rail: !s.rail })); else set({ overlay: { kind: 'details' } }); };
+export function writeNote() { into.note = seen(); flushSync(() => set(railFits() ? { rail: true } : { overlay: { kind: 'details' } })); const field = document.querySelector<HTMLElement>('#team-note'); if (field) { into.note = null; field.focus(); } }
 /** The panel closes nothing: whoever is writing a reply goes on with it below. */
 export const askDefty = () => { const id = seen(); if (id && mail.deft?.defty) set({ asking: id }); };
-/** The keyboard goes to the messages of this thread, as soon as they are drawn: Thread.tsx looks here. `named`: the thread that the address of the page asked for. */
-export const into = { thread: null as string | null, named: null as string | null };
+/** The keyboard goes to the messages of this thread, as soon as they are drawn: Thread.tsx looks here. `named`: the thread that the address of the page asked for. `note`: the one whose private note is waited for, in Rail.tsx. */
+export const into = { thread: null as string | null, named: null as string | null, note: null as string | null };
 export const intoThread = (id: string) => { into.thread = id; const here = document.querySelector<HTMLElement>(`[data-thread-scroll="${CSS.escape(id)}"]`); if (here) { into.thread = null; here.focus(); } };
 const inThread = (detail: string) => () => dispatchEvent(new CustomEvent('thread-key', { detail }));
 // Archive is also what one does to a thread, and the two stand in one list.
@@ -64,7 +64,7 @@ export const COMMANDS: Command[] = [
   { id: 'read', name: 'Mark read', keys: ['shift+i'], group: 'Sort', run: () => markRead(targets(), true), ready: sorts },
   { id: 'unread', name: 'Mark unread', keys: ['shift+u'], group: 'Sort', run: () => markRead(targets(), false), ready: sorts },
   { id: 'spam', name: 'Mark as spam', keys: ['!'], group: 'Sort', run: () => moveTo(targets(), 'spam'), ready: sorts },
-  { id: 'delete', name: 'Delete', keys: ['#'], group: 'Sort', run: () => moveTo(targets(), 'bin'), ready: sorts },
+  { id: 'delete', name: 'Delete', keys: ['#', 'Delete'], group: 'Sort', run: () => moveTo(targets(), 'bin'), ready: sorts },
   { id: 'undo', name: 'Undo', keys: ['z'], group: 'Sort', run: undoLast },
   { id: 'more', name: 'More to do', keys: ['.'], group: 'Sort', run: over('more'), ready: any, hidden: true },
 
@@ -92,18 +92,12 @@ export const COMMANDS: Command[] = [
   { id: 'settings', name: 'Settings', keys: [], group: 'Go to', run: () => set({ setup: 'settings' }) },
   { id: 'help', name: 'Keyboard shortcuts', keys: ['?'], group: 'Go to', run: () => openOver('help') },
 ];
-/** What the open editor offers. */
-export const writingCommands = (): Command[] => (get().writing ? editor.commands?.() ?? [] : []);
 /** The mailboxes have the number keys, in the order of the menu. */
 export const boxCommands = (): Command[] => [{ id: 'box-all', name: 'All mailboxes', keys: ['1'], group: 'Go to', run: () => goTo(get().where, { box: null }) }, ...(mail.me?.mailboxes ?? []).slice(0, 8).map((one, i): Command => ({ id: `box-${one.id}`, name: `Mailbox: ${one.name}`, keys: [String(i + 2)], group: 'Go to', run: () => goTo(get().where, { box: one.id }) }))];
-export const labelCommands = (): Command[] => (mail.me?.labels ?? []).map((one) => ({ id: `label-${one.id}`, name: `${one.kind === 'folder' ? 'Folder' : 'Label'}: ${one.name}`, keys: [], group: 'Go to', run: () => goTo('all', { box: one.mailbox, label: one.id }) }));
 export const command = (id: string) => COMMANDS.find((one) => one.id === id)!;
 export function runCommand(id: string) { const one = command(id); if (!one.ready || one.ready()) one.run(); }
 
 const KEYS = new Map(COMMANDS.flatMap((one) => one.keys.map((key) => [key, one] as const)));
-const NAMES: Record<string, string> = { mod: MOD, shift: 'Shift', ArrowDown: '↓', ArrowUp: '↑', Escape: 'Esc' };
-/** "shift+u" and "g i" as the caps to draw. */
-export const caps = (key: string) => key.split(/[+ ](?=.)/).map((one) => NAMES[one] ?? (one.length === 1 ? one.toUpperCase() : one));
 
 /** A sign that a keyboard has only behind AltGr, or behind the option key of a Mac. Windows says Ctrl and Alt for that key. */
 const bySecondHand = (event: KeyboardEvent) => event.key.length === 1 && !/[\p{L}\p{N}\s]/u.test(event.key) && (event.getModifierState('AltGraph') || (event.altKey && (isMac || event.ctrlKey)));
@@ -131,8 +125,10 @@ export function onKey(event: KeyboardEvent) {
   const take = (one: Command | undefined) => { if (!one) return; event.preventDefault(); if (!one.ready || one.ready()) one.run(); };
   // In the text of a mail the editor decides: marked words become a link, and otherwise it opens the same list.
   if (key === 'mod+k') { if (at('[data-editor]')) return; event.preventDefault(); if (s.overlay?.kind === 'palette') closeTop(); else openOver('palette'); return; }
-  if (key === 'Escape') { event.preventDefault(); return back(); }
+  if (key === 'Escape') { event.preventDefault(); return begins.soon ? begins.soon.end() : back(); }
   if (typing || (!bySecondHand(event) && (event.altKey || (isMac ? event.ctrlKey : event.metaKey)))) return;
+  // An answer that has no field yet: what is typed goes into it.
+  if (!key.startsWith('mod+') && typeAhead(event.key)) return event.preventDefault();
   if (key === '?') return take(KEYS.get(key));
   if (!free(s)) return;
   if (/^(shift\+)?(Enter| )$/.test(key) && at(press)) return;

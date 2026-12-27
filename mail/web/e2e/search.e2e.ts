@@ -184,13 +184,13 @@ test('while the provider is asked, the pages that were read on stay, with their 
   await expect(line(page)).toContainText('Still looking at your mail provider');
   // Everything that stands there from now on, and where a row is.
   await rows.evaluate((el) => { el.scrollTop -= 700; });
-  const seen = await page.evaluate(() => { const said: string[] = []; Object.assign(window, { said }); const one = document.querySelector('.search-line')!; new MutationObserver(() => said.push(one.textContent!)).observe(one, { childList: true, subtree: true, characterData: true }); const top = document.querySelector('.rows')!.getBoundingClientRect(), row = [...document.querySelectorAll<HTMLElement>('.row[data-row]')].find((x) => x.getBoundingClientRect().top > top.top + 40)!; return { id: row.dataset.row!, y: row.getBoundingClientRect().top - top.top }; });
+  const seen = await page.evaluate(() => { const said: string[] = []; Object.assign(window, { said }); const one = document.querySelector('.search-line')!; new MutationObserver(() => said.push(one.textContent!)).observe(one, { childList: true, subtree: true, characterData: true }); const top = document.querySelector('.rows')!.getBoundingClientRect(), row = [...document.querySelectorAll<HTMLElement>('.row[data-row]')].find((x) => x.getBoundingClientRect().top > top.top + 40)!; return { id: row.dataset.row!, y: row.getBoundingClientRect().top }; });
   await expect(line(page)).not.toContainText('Still looking', { timeout: 10_000 });
   await settled(page);
   const said = await page.evaluate(() => (window as unknown as { said: string[] }).said);
   expect(said.length).toBeGreaterThan(0);
   expect(said.filter((one) => !/^More than 1[5-9]\d threads found/.test(one))).toEqual([]);
-  expect(Math.abs((await page.locator(`.row[data-row="${seen.id}"]`).boundingBox())!.y - (await rows.boundingBox())!.y - seen.y)).toBeLessThan(2);
+  expect(Math.abs((await page.locator(`.row[data-row="${seen.id}"]`).boundingBox())!.y - seen.y)).toBeLessThan(2);
   // What the provider found is among them.
   await rows.evaluate((el) => { el.scrollTop = 0; });
   await expect(row(page, 'po')).toBeVisible();
