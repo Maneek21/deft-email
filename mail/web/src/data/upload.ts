@@ -1,6 +1,32 @@
-/** What brings a file to the server. It is loaded when the first picture is there. */
+/** What is done with files that a person adds, and what brings them to the server. It works on the fields of `Uploads`, and is loaded when the first picture is there. */
 import { Trouble } from './client.ts';
-import type { Uploads } from './uploads.ts';
+import { FILE_MOST, type Uploads } from './uploads.ts';
+
+/** Adds files to a draft. Gives back a name for each, in order. */
+export function addFiles(u: Uploads, draft: string, files: readonly File[], inline = false): string[] {
+  const ids = files.map((file) => {
+    const id = `up-${crypto.randomUUID()}`, big = file.size > FILE_MOST;
+    if (inline && !big) u.show(draft, id, file);
+    // A name can be empty for a picture out of the clipboard.
+    u.put({ id, draft: u.host.now(draft), name: file.name || 'picture.png', type: file.type, size: file.size, inline, bytes: file, state: big ? 'failed' : 'waiting', sent: 0, problem: big ? `${file.name} is ${Math.round(file.size / 1024 / 1024)} MB. One file can have ${FILE_MOST / 1024 / 1024} MB. Put it online and send a link.` : null, by: u.host.tab }, !big);
+    return id;
+  });
+  u.run();
+  return ids;
+}
+export function cancelFile(u: Uploads, id: string) { u.take(id); u.over.add(id); u.host.forget([id]); u.changed(); u.run(); }
+export function fileAgain(u: Uploads, id: string) { const one = u.all.get(id); if (!one || one.size > FILE_MOST) return; u.tries.delete(id); clearTimeout(u.pauses.get(id)); u.pauses.delete(id); u.put({ ...one, state: 'waiting', sent: 0, problem: null }); u.run(); }
+/** Before a draft goes out: waits until all of its files are up. */
+export async function filesReady(u: Uploads, draft: string): Promise<void> {
+  for (;;) {
+    const mine = u.of(draft), bad = mine.find((one) => one.state === 'failed');
+    if (!mine.length) return;
+    if (bad) throw new Trouble('file-failed', `Not sent. ${bad.name} is not up.`, 'Try it again, or take it out.', 409);
+    if (!u.host.up()) throw new Trouble('offline', 'Email could not be reached.', 'Check your connection. It tries again by itself.');
+    u.run();
+    await new Promise<void>((go) => u.waiting.push(go));
+  }
+}
 
 const TRIES = 3;
 /** One file goes up and becomes a part of its draft. It belongs to `Uploads` and works on its fields. `stop`: whoever takes the file out, or its draft, says so with it. */

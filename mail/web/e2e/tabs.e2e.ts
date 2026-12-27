@@ -1,7 +1,7 @@
 /** Two tabs of one browser, a tab that dies, an answer that gets lost: what was written stays, and a mail goes once, as it was seen. On the real server, which has the last word on what truly happened. */
 import { expect, type Page } from '@playwright/test';
 import { asked, composer, editor, file, fresh, goTo, later, reply, saved, send, stop, toasts } from './hand.ts';
-import { agree, open, openRow, row, settled, tab, test, turn } from './page.ts';
+import { agree, isPhone, open, openRow, row, settled, tab, test, turn } from './page.ts';
 import type { RealSite } from './real.ts';
 
 test.skip(({ real }) => !real, 'The stand-in lives in one tab.');
@@ -53,6 +53,30 @@ test('a draft that another tab began is one draft, there and after a reload, and
   await expect.poll(async () => (await kept(page)).writing).toEqual([]);
 });
 
+test('whom another tab adds stays when the first one types on before its editor is here', async ({ page, behind }) => {
+  test.skip(isPhone(page));
+  let come!: () => void;
+  const away = new Promise<void>((go) => { come = go; });
+  await page.route('**/Thread-*.js', async (route) => { await away; await route.continue().catch(() => {}); });
+  await open(page);
+  const two = await tab(page), names = page.locator('.row-names', { hasText: 'ada@post.example' });
+  const people = async () => ((await behind!.drafts()) as unknown as { to: { email: string }[] }[]).map((one) => one.to.map((x) => x.email)).find((all) => all.includes('ada@post.example'));
+  await goTo(page, 'Drafts');
+  await page.keyboard.press('c');
+  await page.keyboard.type('ada@post.example'); await page.keyboard.press('Tab'); await page.keyboard.type('cy@post.co');
+  await expect.poll(people, { timeout: 5000 }).toEqual(['ada@post.example', 'cy@post.co']);
+  await goTo(two, 'Drafts');
+  await two.locator('.row', { hasText: 'ada@post.example' }).locator('[data-main]').click();
+  await two.getByRole('combobox', { name: 'To' }).click();
+  await two.keyboard.type('bo@post.example,');
+  await expect(names).toContainText('bo@post.example');
+  // One key, more letters, and Enter with nothing before it.
+  await page.keyboard.type('m'); await page.keyboard.press('Enter'); await page.keyboard.press('Enter');
+  await expect(names).toHaveText('To ada@post.example, bo@post.example, cy@post.com');
+  await expect.poll(people, { timeout: 5000 }).toEqual(['ada@post.example', 'bo@post.example', 'cy@post.com']);
+  come();
+  await expect(page.locator('.to-chip')).toHaveText([/ada@post\.example/, /bo@post\.example/, /cy@post\.com/]);
+});
 test('different words in two tabs without a line: two versions, never three, a question until somebody chooses, and the other one stays until then', async ({ page, behind }) => {
   await open(page);
   await write(page, 'Both know this.');
@@ -113,6 +137,12 @@ test('a mail whose answer is lost, in a tab that is then closed: the next one sa
   await send(page);
   await expect.poll(() => behind!.lostNow).toBe(1);
   await expect(waitsLine(page)).toContainText('Nobody knows yet whether your reply has gone out.');
+  if (!isPhone(page)) {
+    await expect(row(page, 'lead')).toContainText('May have gone out');
+    // So does the list of what waits.
+    await page.locator('.sidebar').getByRole('button', { name: /^Scheduled/ }).click();
+    await expect(page.locator('.row')).toContainText('May have gone out');
+  }
   const two = await tab(page, false);
   await page.close();
   await two.goto(behind!.rig.config.url);
@@ -137,7 +167,7 @@ test('Send pressed without a line, and the draft is changed in another tab: noth
   await saved(page);
   await turn(page, 'offline', true);
   await send(page);
-  await expect(waitsLine(page)).toContainText('It goes when you are back online.');
+  await expect(waitsLine(page)).toContainText(/It goes (when you are back online|when Email answers again)\./);
   // On the phone somebody writes something else into it.
   const [draft] = (await behind!.drafts()).filter((one) => one.html.includes('Yes to all'));
   await turn(page, 'changeDraft', draft!.id, '<div>No, not at all.</div>');
@@ -160,7 +190,7 @@ test('a draft is changed and sent without a line, and the phone has sent it mean
   await editor(page).click(); await page.keyboard.press('ControlOrMeta+End'); await page.keyboard.type(' Bring the plan.');
   await expect(page.locator('.saved').first()).toHaveText('Saved on this device');
   await send(page);
-  await expect(toasts(page)).toContainText('You are offline. This goes out when you are back.');
+  await expect(toasts(page)).toContainText(/(You are offline\. This goes out when you are back online|Email does not answer\. This goes out when Email answers again)\./);
   await fromPhone(behind!, 'We meet at ten.');
   behind!.later(11_000);
   await expect.poll(() => behind!.went.length).toBe(1);

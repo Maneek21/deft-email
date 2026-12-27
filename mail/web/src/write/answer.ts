@@ -2,9 +2,10 @@
 import type { Address, Attachment, Message, Thread } from '../../../shared/types.ts';
 import type { Body } from '../data/versions.ts';
 import { mail, sends, toast } from '../lib/store.ts';
-import { begins, openDraft, type Mode } from './index.tsx';
+import { begins, named, openDraft, soon, type Mode } from './index.tsx';
 import { whoGets } from './who.ts';
 
+const NOT_HERE = 'The text of this thread is not here yet.';
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const bare = (subject: string) => subject.replace(/^((re|fwd?|aw|wg|sv|vs|tr|rv|antw)\s*:\s*)+/i, '');
 const subjectFor = (subject: string, mode: Mode) => (mode === 'forward' ? `Fwd: ${bare(subject)}` : /^\s*re\s*:/i.test(subject) ? subject : `Re: ${bare(subject)}`);
@@ -22,24 +23,41 @@ function begin(thread: Thread, mode: Exclude<Mode, 'new'>) {
   const people = mode === 'forward' ? { to: [], cc: [] } : whoGets(answered, mode, mine), files: Attachment[] = mode === 'forward' ? [...answered.files.filter((one) => !one.inline), ...(answered.original ? [answered.original] : [])] : [];
   return { mode, mailbox: thread.mailbox, thread: thread.id, answers: answered.id, from, ...people, bcc: [], subject: subjectFor(thread.subject, mode), files };
 }
-/** Starts an answer to this thread, or goes on with the one that is there. */
-export function answer(id: string, mode: Exclude<Mode, 'new'>): void {
-  const thread = mail.threads.get(id), waiting = mail.drafts.ofThread(id);
+/** Starts an answer to this thread, or goes on with the one that is there. `late`: the text of the thread was waited for. */
+export function answer(id: string, mode: Exclude<Mode, 'new'>, late = false): void {
+  const thread = mail.threads.get(id), at = thread ?? mail.book.row(id), here = () => Boolean(mail.threads.get(named(id))?.messages.length), waiting = mail.drafts.ofThread(id), turns = waiting && waiting.body.mode !== mode && !mail.sending(waiting.id);
+  if (!waiting && at && !sends(mail.mailbox(at.mailbox))) { toast('You may not send from this mailbox.', { fix: 'Ask whoever shares it with you for more.' }); return; }
+  // The key came before the text did. The answer begins as soon as it is here, and until then no key is one for the thread: the first letter begins it without the text (`typeAhead`). Nobody waits for that longer than a moment.
+  if (!here() && (!waiting || turns) && !late && mail.line.up && !mail.missing.has(id)) {
+    const one = soon(id, mode, () => answer(named(id), mode, true));
+    const look = (late = mail.missing.has(id)) => {
+      if (begins.soon === one && !here() && !late) return;
+      stop(); clearTimeout(clock); one.begin();
+    };
+    const stop = mail.subscribe(() => look()), clock = setTimeout(() => look(true), 4000);
+    void mail.open(id);
+    return;
+  }
   // One draft for each thread: going back to it opens what is there, and another kind of answer turns it into that.
-  if (waiting) { if (waiting.body.mode !== mode && thread && !mail.sending(waiting.id)) turnInto(waiting.id, mode, thread); return openDraft(waiting.id); }
-  if (thread && !sends(mail.mailbox(thread.mailbox))) { toast('You may not send from this mailbox.', { fix: 'Ask whoever shares it with you for more.' }); return; }
+  if (waiting) {
+    // Without the text it stays the kind that it is. Then it is not opened for another one: what is typed next would go to other people than was meant.
+    if (turns && here()) turnInto(waiting.id, mode, thread!);
+    else if (turns) return void toast(NOT_HERE, { action: { label: 'Open your draft', run: () => openDraft(waiting.id) } });
+    return openDraft(waiting.id);
+  }
   const body = thread && begin(thread, mode);
-  if (!body) { toast('The text of this thread is not here yet.', { ms: 3000 }); return; }
+  if (!body) return void toast(NOT_HERE, { ms: 3000 });
   openDraft(mail.drafts.write(null, { ...body, html: '', signature: true, quote: true }));
 }
-begins.answer = answer;
 /** The words stay, and so do the people the person added, Bcc, and a subject they wrote. The rest follows the new kind. */
 export function turnInto(id: string, mode: Exclude<Mode, 'new'>, thread: Thread): void {
   const one = mail.drafts.all.get(id), body = begin(thread, mode);
   if (!one || !body) return;
   const old = one.body, was: Partial<Body> | null = one.start ?? (old.mode === 'new' ? null : begin(thread, old.mode)), theirs = new Set(thread.messages.flatMap((message) => [...message.files, ...(message.original ? [message.original] : [])].map((file) => file.id)));
   const known = [...was?.to ?? [], ...was?.cc ?? []], has = (all: Address[], who: Address) => all.some((x) => same(x.email, who.email)), added = (line: Address[] = []) => line.filter((who) => !has(known, who) && !has([...body.to, ...body.cc], who));
-  const next = { mode, answers: body.answers, to: [...body.to, ...added(old.to)], cc: [...body.cc, ...added(old.cc)], bcc: old.bcc ?? [], subject: was && old.subject !== was.subject ? old.subject ?? '' : body.subject, quote: mode === 'forward' || (old.quote ?? true), files: [...(old.files ?? []).filter((file) => !theirs.has(file.id)), ...body.files] };
+  // One that was begun without the text has the bare subject of the list.
+  const theirSubject = was !== null && old.subject !== was.subject && Boolean(old.answers || bare(old.subject ?? '') !== bare(thread.subject));
+  const next = { mode, answers: body.answers, ...(!old.answers && (!one.start || old.from === one.start.from) ? { from: body.from } : {}), to: [...body.to, ...added(old.to)], cc: [...body.cc, ...added(old.cc)], bcc: old.bcc ?? [], subject: theirSubject ? old.subject ?? '' : body.subject, quote: mode === 'forward' || (old.quote ?? true), files: [...(old.files ?? []).filter((file) => !theirs.has(file.id)), ...body.files] };
   mail.drafts.write(id, next);
   mail.drafts.begins(id, { ...old, ...next, to: body.to, cc: body.cc, bcc: [], subject: body.subject, quote: true, files: body.files, signature: true });
 }

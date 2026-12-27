@@ -48,7 +48,7 @@ export function Menu({ items: given, onClose, anchor, label, align = 'start' }: 
   };
   return createPortal(
     // Over a window it stands outside of the page, and needs a place of its own there.
-    <div className={phone ? 'scrim' : 'menu-back'} {...(over ? { role: 'region', 'aria-label': label } : {})} onPointerDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className={phone ? 'scrim' : 'menu-back'} onContextMenu={(event) => { if (event.target === event.currentTarget) event.preventDefault(); }} {...(over ? { role: 'region', 'aria-label': label } : {})} onPointerDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <div ref={box} role={form ? 'dialog' : 'menu'} aria-modal={form || undefined} aria-label={label} className="menu" style={place} onKeyDown={move}>
         {phone && <p className="menu-title" aria-hidden="true">{label}</p>}
         {items.map((item, i) => 'heading' in item ? <p key={i} role={form ? undefined : 'presentation'} className="menu-heading">{item.heading}</p>

@@ -115,6 +115,8 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
     goesBy: null as string | null,
     /** A proxy before it has no answer to the question what it goes by, and passes on everything else. */
     saysNothing: false,
+    /** It says what it goes by, and not which permissions it has. */
+    hidesScopes: false,
     /** The search of Deft fails for tasks, and its answer looks as if there were none. */
     searchLosesTasks: false,
     /** Every tool says that something went wrong. That is no word about anybody. */
@@ -167,7 +169,7 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
   });
 
   /** What the API says about itself. Its pages, where they have an address of their own, say nothing of it. */
-  app.get('/.well-known/oauth-authorization-server', (c) => { if (behaviour.saysNothing) return c.text('Service unavailable', 503); const pages = behaviour.pages ?? own(), at = own(); return c.json({ issuer: at, authorization_endpoint: `${pages}/oauth/authorize`, token_endpoint: `${at}/oauth/token`, registration_endpoint: `${at}/oauth/register`, revocation_endpoint: `${at}/oauth/revoke`, scopes_supported: [...KNOWN, ...(defty.knows ? [WRITES] : [])] }); });
+  app.get('/.well-known/oauth-authorization-server', (c) => { if (behaviour.saysNothing) return c.text('Service unavailable', 503); const pages = behaviour.pages ?? own(), at = own(); return c.json({ issuer: at, authorization_endpoint: `${pages}/oauth/authorize`, token_endpoint: `${at}/oauth/token`, registration_endpoint: `${at}/oauth/register`, revocation_endpoint: `${at}/oauth/revoke`, ...(behaviour.hidesScopes ? {} : { scopes_supported: [...KNOWN, ...(defty.knows ? [WRITES] : [])] }) }); });
 
   // ── OAuth, as apps/api/src/routes/oauth-mcp.ts ────────────────
   const safeRedirect = (uri: string) => { try { const one = new URL(uri); return !uri.includes('#') && !one.username && (one.protocol === 'https:' || (one.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(one.hostname))); } catch { return false; } };

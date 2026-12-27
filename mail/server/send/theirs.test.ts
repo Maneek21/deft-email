@@ -92,13 +92,16 @@ test('a copy that could not be read back is read again before anything is writte
   expect(mark(draft.id)).toBeNull();
   provider.readDraft = read;
   const [ref] = it.box.drafts.keys();
-  it.box.drafts.set(ref!, mime({ messageId: 'x@x.example', from: me, to: [it.ines], subject: 'Samples', text: 'Changed there.', at: Date.now() }));
+  it.box.drafts.set(ref!, mime({ messageId: 'x@x.example', from: me, to: [it.ines], subject: 'Samples', text: 'Changed there.', at: Date.now(), headers: { 'X-Deft-Mail-Draft': draft.id } }));
   // After a broken line it rests for a moment.
   it.one.clock.ahead += 60_000;
   await it.save(draft, { html: '<p>Typed here.</p>' });
   const both: Draft[] = await until(async () => { const all = await it.drafts(); return all.length === 2 && all; }, 'what was changed there is lost');
   expect(both.map((one) => [one.id === draft.id, words(one)]).sort()).toEqual([[false, 'Changed there.'], [true, 'Typed here.']]);
-  await until(() => text().sort().join() === 'Changed there.,Typed here.');
+  // Each has a copy of its own in the end, and there is no third one.
+  await until(() => both.every((one) => mark(one.id)));
+  await quiet(50);
+  expect(text().sort()).toEqual(['Changed there.', 'Typed here.']);
 });
 
 test('the same when nobody changed it, and when the server stopped right after the copy was taken: there is one draft and one copy', async () => {

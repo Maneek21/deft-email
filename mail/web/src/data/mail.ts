@@ -6,7 +6,7 @@ import type { Numbered } from '../../../shared/events.ts';
 import type { Address, DeftLink, DeftPerson, Label, Mailbox, Message, Note, Outgoing, PersonPanel, Reply, Thread, ThreadRow } from '../../../shared/types.ts';
 import { Book, type Press } from './book.ts';
 import { call, load, request, Trouble, type Ask, type Wire } from './client.ts';
-import { Copy, nameOf, whoIs, wipeCopy, type Me, type Who } from './copy.ts';
+import { bringWritten, Copy, nameOf, whoIs, wipeCopy, type Me, type Who } from './copy.ts';
 import { Drafts, type DraftHost } from './drafts.ts';
 import type { Names } from './names.ts';
 import type { Name, Out } from './routes.ts';
@@ -49,6 +49,8 @@ export class Mail {
   out: Out_ = { why: 'new', locked: null, problem: null };
   me: Me | null = null;
   deft: Out<'places'> | null = null;
+  /** When Deft was last asked for that. */
+  deftAsked = 0;
   line: Line;
   /** The copy was too old to show, and the server has not answered yet. */
   tooOld = false;
@@ -359,7 +361,7 @@ export class Mail {
     this.drafts.saveAll(); this.uploads.run();
     this.countAgain();
     // While the lists are on their way: a thread can be opened as soon as they are there.
-    void import('./reading.ts').catch(() => {});
+    void import('./reading.ts').catch(() => {}); void bringWritten();
     await Promise.all([...[...this.wanted.values()].map((q) => this.load(q)), this.others()]);
     void this.fill();
     // Here before it is needed, so that a press goes out at once.
@@ -369,6 +371,7 @@ export class Mail {
   private async others() {
     // What is told, saved or sent while these lists are on their way is newer than they are.
     const life = this.life, was = new Map(this.outgoing);
+    this.deftAsked = this.world.now();
     const quiet = async <T>(ask: Promise<T>, take: (one: T) => void) => { try { const one = await ask; if (life === this.life) { take(one); this.changed(); } } catch { /* the screen says when there is no line */ } };
     await Promise.all([
       this.readDrafts().catch(() => {}),
@@ -564,8 +567,10 @@ export class Mail {
       return;
     }
     const down = trouble?.silent ?? false;
-    if (!down) this.heardAt = this.world.now();
+    if (!down) { this.heardAt = this.world.now(); this.away = false; }
     if (trouble?.code === 'server-restored') { void this.restored(); return; }
+    // The device has its line, and still nobody answers.
+    if (down && !this.line.up && this.line.why === 'device' && this.world.online()) { this.line = { ...this.line, why: 'server' }; this.changed(); }
     if (down === !this.line.up) return;
     this.line = { up: !down, since: this.world.now(), why: down && this.world.online() ? 'server' : 'device' };
     if (down) { this.stale = true; this.beat_(); }
@@ -589,10 +594,14 @@ export class Mail {
   /** What the browser says about its network. */
   network(up: boolean) {
     // The lines break before the browser says why, and until then it looked as if the server were away.
-    if (!up && !this.line.up && this.line.why === 'server') { this.line = { ...this.line, why: 'device' }; this.changed(); }
-    if (!up && this.line.up) { this.line = { up: false, since: this.world.now(), why: 'device' }; this.stale = true; this.pulses = 0; this.beat_(); this.changed(); }
+    const { line } = this, turn = (why: Line['why']) => { this.line = { ...line, why }; this.changed(); };
+    if (!up && !line.up && line.why === 'server') { this.away = this.world.now() - line.since > 5000; turn('device'); }
+    if (!up && this.line.up) { this.away = false; this.line = { up: false, since: this.world.now(), why: 'device' }; this.stale = true; this.pulses = 0; this.beat_(); this.changed(); }
+    // The server was away before the device was. That is what is true again.
+    if (up && !line.up && line.why === 'device' && this.away) turn('server');
     if (up) { this.nudge?.(); this.stream?.now(); if (this.phase === 'in') void this.network_(); }
   }
+  private away = false;
 
   // ── What the server tells ───────────────────────────────────────
   private hear({ n, event }: Numbered) {
@@ -970,7 +979,7 @@ export class Mail {
     catch (error) {
       if (!(error instanceof Trouble)) throw error;
       this.patchMe(({ settings }) => ({ settings: { ...settings, ...Object.fromEntries(Object.entries(change).filter(([name, value]) => settings[name as keyof typeof settings] === value).map(([name]) => [name, old[name as keyof typeof old]])) } }));
-      this.onSay({ text: `This setting was not saved. ${error.text}`, fix: error.silent ? 'Choose it again when you are back online.' : error.fix });
+      this.onSay({ text: `This setting was not saved. ${error.text}`, fix: error.silent ? 'Choose it again when Email can be reached.' : error.fix });
     } finally { this.choosing--; }
     this.changed();
   }

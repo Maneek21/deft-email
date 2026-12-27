@@ -5,7 +5,7 @@
  * and the history follows the page until both say the same.
  */
 import { useLayoutEffect, useRef } from 'react';
-import { closeWriting } from '../write/index.tsx';
+import { putAway } from '../write/index.tsx';
 import type { Command } from './commands.ts';
 import { closeOverlay, get, isPhone, mail, PHONE, set, subscribe, type State } from './store.ts';
 
@@ -22,7 +22,7 @@ const LAYERS: { on: (s: State) => boolean; away: () => void }[] = [
   // Beside the list a thread covers nothing.
   { on: (s) => isPhone() && s.opened && !s.alone, away: leaveThread },
   { on: (s) => s.asking !== null, away: () => set({ asking: null }) },
-  { on: (s) => s.writing !== null, away: () => (editor.close ?? closeWriting)() },
+  { on: (s) => s.writing !== null, away: () => (editor.close ?? putAway)() },
   { on: (s) => s.setup !== null, away: leaveSetup },
   // A window that was asked for and is not there yet.
   { on: (s) => s.overlay !== null && !windows.length, away: closeOverlay },

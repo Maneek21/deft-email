@@ -36,6 +36,13 @@ describe('a date in a mail', () => {
     ['Thursday, 10:300 sheets.', '2026-12-10', 'Thursday'],
   ])('%s', (text, wanted, words) => { const found = findDate(text, NOW, NOW); expect([day(found), found?.words]).toEqual([wanted, words]); });
   test.each(['Nothing at all.', 'Since March 2024 we work with them.', 'Invoice 2026-118 is ready.', 'In May I may be away.', 'It came on 2026-11-02.', 'The 45.99. offer', 'Version 3.12. is out', 'We sat down, and the sun was out.', 'By 31 February.', 'Due 2027-02-30', 'bis 31.04.', 'By February 29, 2027.', 'By June 31st'])('none in: %s', (text) => { expect(findDate(text, NOW, NOW)).toBeNull(); });
+  test('a day that was over a short while ago is not the one of the next year', () => {
+    for (const text of ['Our partners meet on December 2.', 'It came on 1 October.', 'Bis 7.12. bitte.']) expect([text, findDate(text, NOW, NOW)]).toEqual([text, null]);
+    expect(day(findDate('Our partners meet on August 20.', NOW, NOW))).toBe('2027-8-20');
+    const january = new Date(2027, 0, 5, 9).getTime();
+    expect(findDate('The fair was on December 17.', january, january)).toBeNull();
+    expect(day(findDate('The fair is on January 9.', january, january))).toBe('2027-1-9');
+  });
   test('counts from the day of the mail, and what is over by now is no date any more', () => {
     const lastWeek = NOW - 7 * 86_400_000;
     expect(findDate('By Friday, please.', lastWeek, NOW)).toBeNull();

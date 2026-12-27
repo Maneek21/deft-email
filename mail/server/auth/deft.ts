@@ -115,11 +115,10 @@ export function createDeft(config: Config, now: () => number, before: () => stri
 
   return {
     where,
-    /** Whether Deft has these permissions. One that was updated since has more, so it is asked anew when one is missing. */
-    async has(scopes: string[]): Promise<boolean> {
-      const all = async () => { const one = await where(); return scopes.every((scope) => one.scopes.includes(scope)); };
-      if (await all()) return true;
-      if (Math.abs(now() - missed) < ASK_ANEW) return false;
+    /** Whether Deft has these permissions, and null when nobody says which ones it has. One that was updated since has more, so it is asked anew when one is missing. */
+    async has(scopes: string[]): Promise<boolean | null> {
+      const all = async () => { const { scopes: known } = await where(); return known && scopes.every((scope) => known.includes(scope)); }, had = await all();
+      if (had || Math.abs(now() - missed) < ASK_ANEW) return had;
       missed = now();
       found = null;
       return all();
@@ -128,7 +127,7 @@ export function createDeft(config: Config, now: () => number, before: () => stri
     look: async (): Promise<string> => { try { const { known } = await findDeft(config); return known ? `Deft answers at ${config.deft.url}.` : `What answers at ${config.deft.api} does not say that it is Deft. Look at DEFT_URL. When it is right, the proxy before your Deft must pass /.well-known, /api, /oauth/register, /oauth/token and /oauth/revoke on to its API, and /oauth/authorize to its pages.`; } catch (error) { if (error instanceof Nowhere) return error.message; throw error; } },
     /** Makes this server known to Deft, with all that it may ever ask for: Deft gives an app nothing else. */
     async register(redirect: string): Promise<{ id: string; scopes: string[] }> {
-      const has = (await where()).scopes, scopes = [...ALWAYS, ...SCOPES.defty.filter((scope) => !ALWAYS.includes(scope) && has.includes(scope))];
+      const has = (await where()).scopes, scopes = [...ALWAYS, ...SCOPES.defty.filter((scope) => !ALWAYS.includes(scope) && has?.includes(scope))];
       const { status, body } = await ask('/oauth/register', json({
         client_name: 'Email', application_type: 'web', redirect_uris: [redirect], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none',
         scope: scopes.join(' '), ...(config.url.startsWith('https:') ? { client_uri: config.url } : {}),

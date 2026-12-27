@@ -5,7 +5,8 @@
 import type { Draft } from '../../../shared/types.ts';
 import { Trouble } from './client.ts';
 import { HAS_GONE, MAY_HAVE_GONE, type Drafts } from './drafts.ts';
-import { bodyOf, filesNow, hear, plain, same, type Writing } from './versions.ts';
+import { bodyOf, filesNow, hear, same, type Writing } from './versions.ts';
+import { plain } from './written.ts';
 
 /** Always the same key out of the same text, so that two tabs that begin the same draft anew begin one. */
 function keyFrom(text: string): string {
@@ -125,7 +126,7 @@ export async function end(d: Drafts, id: string): Promise<void> {
     if (!error.passing) { d.host.forget(id, undefined); d.leaving.delete(draft); d.leaving.delete(one.key); return; }
     d.thrown.set(id, thrown);
     d.bring(id);
-    d.host.say('The draft is still there. Email could not be reached.', 'Delete it again when you are back online.');
+    d.host.say('The draft is still there. Email could not be reached.', 'Delete it again when Email can be reached.');
     return;
   }
   d.leaving.delete(draft); d.leaving.delete(one.key);

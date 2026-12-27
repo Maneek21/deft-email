@@ -49,6 +49,8 @@ test('a day of work', async ({ way, hand }) => {
       await way.send();
       // Now and then something was forgotten, and it is taken back at once.
       if (!down && answered.length % 10 === 3) {
+        // The time to take it back begins when the server has it on its disk, and a busy test machine can need some seconds for that.
+        await expect(way.toasts.getByRole('button', { name: 'Undo' }).last()).toBeVisible({ timeout: 15_000 });
         await way.undo();
         await expect(way.editor).toBeFocused();
         await page.keyboard.press('ControlOrMeta+End');

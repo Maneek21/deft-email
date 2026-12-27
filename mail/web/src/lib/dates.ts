@@ -1,0 +1,12 @@
+/** More about days, for the thread and the windows. What the list needs of it is in time.ts. */
+import { dayDiff, f, now } from './time.ts';
+
+const LONG = f({ weekday: 'long', month: 'short', day: 'numeric' }), MONTH = f({ month: 'long', year: 'numeric' }), SHORT = f({ month: 'short' });
+export const dayName = (t: number) => { const d = dayDiff(t); return d === 0 ? 'Today' : d === 1 ? 'Tomorrow' : d === -1 ? 'Yesterday' : LONG.format(t); };
+export const monthName = (t: number) => MONTH.format(t), monthShort = (t: number) => SHORT.format(t);
+/** A whole day is a date and no moment: this is the start of the same date here. The server gives it as midnight in UTC. */
+export const dateHere = (t: number) => { const day = new Date(t); return new Date(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate()).getTime(); };
+/** `days` from today, at `hour`. */
+export function at(days: number, hour: number): number { const d = new Date(now()); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, hour).getTime(); }
+/** From the value of a datetime-local field, see `toField`. */
+export const fromField = (s: string) => new Date(s).getTime();
