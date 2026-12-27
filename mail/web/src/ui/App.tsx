@@ -70,13 +70,22 @@ export function App() {
 function Home() {
   const phone = usePhone(), wide = useMedia(WIDE), empty = useMail((m) => m.me !== null && m.me.mailboxes.length === 0);
   const opened = useApp((s) => s.opened), current = useApp((s) => s.current), writing = useApp((s) => s.writing), rail = useApp((s) => s.rail), several = useApp((s) => s.selected.size > 1), known = useMail((m) => Boolean(current && m.book.row(current))), fresh = useApp((s) => s.alone), overlay = useApp((s) => s.overlay !== null), chosen = useApp((s) => s.setup);
-  const setup = chosen ?? (empty ? 'connect' : null);
+  const setup = chosen ?? (empty ? 'connect' : null), over = setup !== null && (phone || empty), canAsk = useMail((m) => Boolean(m.deft?.defty));
+  // The panel of Defty has the question and what was typed. While it is open its mail stays under the settings, out of sight.
+  const under = useApp((s) => s.asking !== null) && setup !== null;
   useLayoutEffect(() => { addEventListener('keydown', onKey); return () => removeEventListener('keydown', onKey); }, []);
   const [calm, setCalm] = useState(false);
   useEffect(() => { idle(() => { for (const one of [Thread, ChosenBar, SignIn, Overlays, Rail, Results]) one.ahead(); bringMenus(); setCalm(true); }); }, []);
   // Once there is something to read, so that nothing of it makes the first list wait.
   const stands = useMail((m) => m.me !== null && (m.book.base.size > 0 || empty || isRead(m, get())));
   useEffect(() => { if (stands) idle(bringSetup); }, [stands]);
+  // As long as Defty is not offered, whoever comes back to this page can have turned it on in Deft, whatever is open here.
+  useEffect(() => {
+    if (canAsk) return;
+    const back = () => void fetched(() => import('../deft/allow.ts')).then(({ lookForDefty }) => lookForDefty(true), () => {});
+    addEventListener('focus', back);
+    return () => removeEventListener('focus', back);
+  }, [canAsk]);
   useEffect(() => {
     mail.onSay = ({ text, fix, not, needs, draft }) => { if (not) unsay(not); 
       // In the editor it is said beside Send, with the way to both.
@@ -84,7 +93,7 @@ function Home() {
       if (draft && writing && [writing, mail.drafts.all.now(writing), ...mail.drafts.twins(writing).map((one) => one.id)].includes(mail.drafts.all.now(draft))) return;
       toast(text, { fix: fix ?? null, action: needs ? { label: 'Allow in Deft', run: () => void fetched(() => import('../deft/allow.ts')).then(({ allowFor }) => allowFor(needs.for, needs.ask, needs.thread)) } : undefined }); };
     // The thread on the screen is one with another now. It stays open under its new name.
-    mail.onJoined = (from, to) => { if (get().current === from) { calledBefore.set(to, calledBefore.get(from) ?? from); set({ current: to }); } };
+    mail.onJoined = (from, to) => { if (get().current === from) { calledBefore.set(to, calledBefore.get(from) ?? from); set({ current: to, ...(get().asking === from ? { asking: to } : {}) }); } };
     mail.onRestored = ({ lost, kept, not }) => { unsay(not); set({ current: get().current, writing: null, news: { title: 'Email was brought back from a backup.', text: `${lost}${kept ? `${kept === 1 ? 'What you were writing is' : `${kept} things you were writing are`} kept in Drafts. It may have gone out already, so look in Sent before you send it.` : lost ? 'Look at your mail and do it again.' : 'What happened in the last hours before that may be missing.'}` } }); };
   }, []);
 
@@ -92,11 +101,11 @@ function Home() {
     <div className="app" data-phone={phone || undefined} data-frame={framed || undefined}>
       {!phone && !framed && <Fence><Sidebar /></Fence>}
       <main className="panel" aria-label={mainName}>
-        {setup && (phone || empty) ? <Setup what={setup} /> : <>
-          {(!phone || !opened) && <Fence><List /></Fence>}
-          {(!phone || opened) && <div className="reader">{setup ? <Setup what={setup} /> : <Thread on={`${current} ${writing}`} />}</div>}
-          {wide && rail && known && !several && !fresh && !setup && <aside className="rail" aria-label="Details"><Rail on={current} /></aside>}
-        </>}
+        {over && <Setup what={setup} />}
+        {!over && (!phone || !opened) && <Fence><List /></Fence>}
+        {!over && setup && <div className="reader"><Setup what={setup} /></div>}
+        {(!phone || opened) && (!setup || under) && <div className="reader" data-under={under || undefined}><Thread on={`${current} ${writing}`} /></div>}
+        {wide && rail && known && !several && !fresh && !setup && <aside className="rail" aria-label="Details"><Rail on={current} /></aside>}
         {phone && !writing && !setup && <BottomBar inThread={opened && Boolean(current)} />}
       </main>
       <Toasts />{overlay && <Overlays />}{calm && <Tooltips />}<Announcer />

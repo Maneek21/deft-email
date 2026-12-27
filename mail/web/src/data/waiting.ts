@@ -5,7 +5,7 @@ import type { Body } from './versions.ts';
 import type { Card } from '../deft/drafts.ts';
 
 /** What may wait besides changes to threads and sending. Each carries its own key, so that twice is once. */
-export type Later = 'addNote' | 'block' | 'putBack' | 'answerInvite' | 'unsubscribe' | 'makeTask' | 'makePage' | 'keepFile' | 'makeEvent' | 'askDefty' | 'settle';
+export type Later = 'addNote' | 'block' | 'putBack' | 'answerInvite' | 'unsubscribe' | 'makeTask' | 'makePage' | 'keepFile' | 'makeEvent' | 'settle';
 export type LaterAsk = { [K in Later]: { name: K; at: Places<K>; in: In<K> } }[Later];
 export type Pressed =
   /** `back`: how the rows were, so that it can be taken back after a reload too. */
@@ -46,7 +46,7 @@ export type Making = Extract<LaterAsk, { name: 'makeTask' | 'makePage' | 'keepFi
 export const makes = (one: Pick<Waiting, 'what'>): Making | null => (one.what.is === 'ask' && ['makeTask', 'makePage', 'keepFile', 'makeEvent'].includes(one.what.ask.name) ? one.what.ask as Making : null);
 /** What goes to Deft waits in a line of its own: Deft can be slow, and no mail waits for that. */
 export type Lane = 'mail' | 'deft';
-export const laneOf = (one: Waiting): Lane => (one.what.is === 'ask' && ['makeTask', 'makePage', 'keepFile', 'makeEvent', 'askDefty'].includes(one.what.ask.name) ? 'deft' : 'mail');
+export const laneOf = (one: Waiting): Lane => (makes(one) ? 'deft' : 'mail');
 export type Answer<K extends Name> = Out<K>;
 export const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 /** In place of an answer. `OPEN`: nobody can say whether it was made. `ELSEWHERE`: another page of this person has seen to it. */

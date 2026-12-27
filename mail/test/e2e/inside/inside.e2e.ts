@@ -272,6 +272,43 @@ test('one more permission out of the frame: it is given in a tab of its own, and
   await expect(page).toHaveURL(`${DEFT}/calendar?event=${place.one.deft.events[0]!.id as string}`);
 });
 
+test('asking Defty out of the frame: the permission is given in a tab of its own, the panel in the frame knows it when the person is back, and the draft lies in the frame', async ({ place }) => {
+  const { defty } = place.one.deft;
+  defty.knows = true;
+  const context = await place.browser(), page = await place.deft(context, MAYA), email = inside(page), panel = email.getByRole('region', { name: 'Defty' });
+  await enter(context, page);
+  await press(page, row(email, SUBJECT).locator('[data-main]'));
+  await press(page, email.getByRole('button', { name: 'Ask Defty' }));
+  await expect(panel).toContainText('Email needs one more permission from Deft.');
+  const field = panel.getByLabel('What should Defty do?'), draft = panel.getByRole('button', { name: 'Draft a reply' }), tab = await opens(context, () => press(page, panel.getByRole('button', { name: 'Allow in Deft' })));
+  await allow(tab, 'Maya');
+  // Its own window has the panel too. Neither of the two asks anything by itself.
+  await expect(tab.getByRole('region', { name: 'Defty' }).getByLabel('What should Defty do?')).toBeVisible();
+  await tab.close();
+  await email.locator('html').evaluate(() => { dispatchEvent(new Event('focus')); });
+  await expect(panel).not.toContainText('Email needs one more permission from Deft.');
+  await field.fill('say yes, propose Friday');
+  expect(defty.questions).toEqual([]);
+  await press(page, draft);
+  await expect(email.getByRole('textbox', { name: 'Message' })).toContainText('Friday suits me.');
+  expect(defty.questions).toHaveLength(1);
+});
+
+test('turned on in Deft while Email is out of sight: whoever comes back finds the button, without loading it anew', async ({ place }) => {
+  const { defty } = place.one.deft, context = await place.browser(), page = await place.deft(context, MAYA), email = inside(page), button = email.getByRole('button', { name: 'Ask Defty' });
+  await enter(context, page);
+  await press(page, row(email, SUBJECT).locator('[data-main]'));
+  await expect(email.locator('.mail-frame').first()).toBeVisible();
+  await expect(button).toHaveCount(0);
+  await deft(page, 'Tasks');
+  defty.knows = true;
+  place.one.clock.ahead += 6000;
+  // This Deft leaves the keyboard in its menu.
+  await deft(page, 'Email');
+  await expect(button).toBeVisible();
+  expect((await heard(page)).filter((it) => it.say === 'ready')).toHaveLength(1);
+});
+
 test('only the page of Deft at the top is heard', async ({ place }) => {
   const context = await place.browser(), page = await place.deft(context, MAYA), email = inside(page);
   await enter(context, page);

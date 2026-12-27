@@ -334,4 +334,15 @@ CREATE INDEX reminders_of ON reminders (person);
 -- A mail of ours says to the team who sent it. Pages read their threads again.
 DELETE FROM events;
 DELETE FROM meta WHERE key = 'closed well';
+`, `
+-- One more permission of Deft: to ask Defty.
+CREATE TABLE grants_now (
+  person TEXT NOT NULL REFERENCES people ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('basic', 'files', 'events', 'defty')),
+  id TEXT NOT NULL, sealed BLOB NOT NULL, state TEXT NOT NULL CHECK (state IN ('good', 'refreshing')),
+  PRIMARY KEY (person, kind)
+) STRICT;
+INSERT INTO grants_now SELECT person, kind, id, sealed, state FROM grants;
+DROP TABLE grants;
+ALTER TABLE grants_now RENAME TO grants;
 `];

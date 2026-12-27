@@ -22,7 +22,7 @@ if (query.has('deft')) document.head.append(Object.assign(document.createElement
 const home = new URL(location.href);
 home.searchParams.delete('state'); home.hash = '';
 export const standIn = new StandIn({
-  rows: Number(query.get('rows') ?? 0), slow: Number(query.get('slow') ?? 0), canAskDefty: query.has('defty'), asks: query.has('asks'), away: query.has('away'), home: home.href, ...(query.has('deft') ? { deft: query.get('deft')! } : {}), ...(theme === 'dark' || theme === 'light' ? { theme } : {}),
+  rows: Number(query.get('rows') ?? 0), slow: Number(query.get('slow') ?? 0), defty: query.has('defty'), asks: query.has('asks'), away: query.has('away'), home: home.href, ...(query.has('deft') ? { deft: query.get('deft')! } : {}), ...(theme === 'dark' || theme === 'light' ? { theme } : {}),
   note: (entry) => { journal.push(entry); sessionStorage.setItem(KEY, JSON.stringify(journal)); },
 });
 standIn.replay(journal);
@@ -33,7 +33,7 @@ Object.assign(window, { standIn, XMLHttpRequest: through(() => standIn) });
 const fill = (steps: number) => { standIn.turn('fillStart'); let n = 0; const go = () => { standIn.turn('fillStep', 2); if (++n < steps) setTimeout(go, 170); }; setTimeout(go, 350); };
 const STATES: Record<string, () => void> = {
   offline: () => setTimeout(() => standIn.turn('offline', true), 1500), expired: () => standIn.turn('mailboxOut', 'accounts'), trouble: () => standIn.turn('trouble', 'hello'), empty: () => standIn.turn('empty'),
-  filling: () => fill(Number(query.get('steps') ?? 30)), 'first-run': () => standIn.turn('noMailboxes'), writing: () => setTimeout(() => standIn.turn('writingOn', 'po', 'tomas'), 800), arriving: () => setInterval(() => standIn.turn('arrive'), 4000),
+  filling: () => fill(Number(query.get('steps') ?? 30)), 'first-run': () => standIn.turn('noMailboxes'), writing: () => { const one = setInterval(() => { if (!standIn.listening) return; clearInterval(one); standIn.turn('writingOn', 'po', 'tomas'); }, 50); }, arriving: () => setInterval(() => standIn.turn('arrive'), 4000),
 };
 if (!entries) { sessionStorage.setItem(KEY, '[]'); STATES[query.get('state') ?? '']?.(); }
 await import('../../../main.tsx');

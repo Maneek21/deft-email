@@ -19,13 +19,15 @@ import { Writing } from '../write/Writing.tsx';
 import { WaitsLine } from '../write/Underway.tsx';
 import { Avatar, IconButton, Kbd, usePhone } from './bits.tsx';
 import { DeftyMark, KindIcon } from './Dialog.tsx';
-import { Defty } from './Defty.tsx';
+import { fetched } from '../data/client.ts';
 import { iconOf } from './icons.ts';
 import { fills } from './List.tsx';
 import { MessageFrame, showsFrom } from './MessageFrame.tsx';
-import { Broken, Fence } from './Part.tsx';
+import { Broken, Fence, part } from './Part.tsx';
 import { Sending } from './Sending.tsx';
 import { LabelMark } from './Shell.tsx';
+
+const Defty = part(() => import('./Defty.tsx'), (it) => it.Defty);
 
 /** "me", the first name, or the mailbox: enough to know who it went to. */
 function useShort() {
@@ -116,11 +118,13 @@ export function Thread() {
 function OneThread({ row, thread }: { row: ThreadRow; thread: ThreadType | undefined }) {
   const may = useMail((m) => maySort(row.id, m)), answers = useMail((m) => maySend(row.id, m));
   const phone = usePhone(), Title = phone ? 'h1' : 'h2', scroll = useRef<HTMLDivElement>(null), bar = useRef<HTMLElement>(null), { id } = row;
-  const writing = useApp((s) => s.writing), waiting = useMail((m) => m.drafts.ofThread(id)?.id), sent = useMail((m) => Boolean(waiting && m.sending(waiting))), asking = useApp((s) => s.asking === id), asks = useMail((m) => Boolean(row.asks && m.drafts.ofThread(id)?.draft?.askedToSend)), rail = useApp((s) => s.rail), canAsk = useMail((m) => m.deft?.canAskDefty ?? false);
+  // Under the settings only the panel of Defty goes on. The editor puts itself away there, as it does without the panel.
+  const writing = useApp((s) => (s.setup ? null : s.writing)), waiting = useMail((m) => m.drafts.ofThread(id)?.id), sent = useMail((m) => Boolean(waiting && m.sending(waiting))), asking = useApp((s) => s.asking === id), asks = useMail((m) => Boolean(row.asks && m.drafts.ofThread(id)?.draft?.askedToSend)), rail = useApp((s) => s.rail), canAsk = useMail((m) => Boolean(m.deft?.defty));
   // On a phone the list is not beside it, so the way to the next one stands here.
   const before = useMail(() => phone && hasStep(-1)), after = useMail(() => phone && hasStep(1));
   const last = thread?.messages.at(-1), everyone = last ? new Set([...last.to, ...last.cc, last.from].map((one) => one.email)).size > 2 : false;
-  useEffect(() => { if (asking) scroll.current?.scrollTo({ top: 1e6 }); }, [asking]);
+  // As long as there is no button it is looked whether there can be one by now. Once it is there, its panel looks for whatever else has changed.
+  useEffect(() => { if (!canAsk) void fetched(() => import('../deft/allow.ts')).then(({ lookForDefty }) => lookForDefty(false), () => {}); }, [canAsk]);
   useLayoutEffect(() => { if (into.thread === id) { into.thread = null; scroll.current!.focus({ preventScroll: true }); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <article className="thread" ref={bar} aria-label={row.subject}>
@@ -144,7 +148,8 @@ function OneThread({ row, thread }: { row: ThreadRow; thread: ThreadType | undef
       </div>
       <div className="thread-foot">
         <Colleagues id={id} />
-        {writing ? <Writing draft={writing} thread={thread ?? null} /> : asking ? <Defty id={id} /> : sent && waiting ? <WaitsLine id={waiting} /> : asks ? <Asks id={id} />
+        {asking && <Defty id={id} />}
+        {writing ? <Writing draft={writing} thread={thread ?? null} /> : sent && waiting ? <WaitsLine id={waiting} /> : asks ? <Asks id={id} />
           : !answers ? <p className="delivery only-read">{may ? 'You can read and sort the mail of this mailbox. To answer it, ask the person who looks after it.' : 'You can read this mailbox. To answer or sort its mail, ask the person who looks after it.'}</p>
           : !phone && <div className="reply-row">{waiting ? <button type="button" className="btn primary" onClick={() => openDraft(waiting)}><PenLine size={14} aria-hidden="true" />Go on with your reply</button> : <>
             <button type="button" className="btn secondary" data-tip="Reply" data-keys="R" onClick={() => compose('reply')}><CornerUpLeft size={14} aria-hidden="true" />Reply</button>

@@ -58,13 +58,15 @@ export const routes = (deps: Deps): Routes<'threads'> => {
 
 const SEEN_FIRST = ['inbox', 'snoozed', 'archive', 'sent', 'spam', 'bin'];
 /** True copies are one mail for whoever reads: the one that stands where it is most likely looked for, and unread as long as one of them is. `count` of the row says how many there are. */
-function once(file: MailFile, thread: string, all: StoredMessage[]): StoredMessage[] {
-  if (new Set(all.map((one) => plainName(one.id))).size === all.length) return all;
+const once = (file: MailFile, thread: string, all: StoredMessage[]): StoredMessage[] => copiesOf(file, thread, all).map((copies) => {
+  const [first] = copies.toSorted((a, b) => SEEN_FIRST.indexOf(a.place) - SEEN_FIRST.indexOf(b.place) || (a.id < b.id ? -1 : 1));
+  return { ...first!, unread: copies.some((one) => one.unread) };
+});
+/** The mails of a thread, the true copies of one together. */
+export function copiesOf(file: MailFile, thread: string, all = file.messages(thread)): StoredMessage[][] {
+  if (new Set(all.map((one) => plainName(one.id))).size === all.length) return all.map((one) => [one]);
   const marks = new Map((sql(file, 'SELECT name, body_mark AS body FROM messages WHERE thread = ?').all(thread) as { name: string; body: string | null }[]).map((one) => [one.name, one.body]));
-  return [...Map.groupBy(all, (one) => `${plainName(one.id)} ${marks.get(one.id) ?? one.id}`).values()].map((copies) => {
-    const [first] = copies.toSorted((a, b) => SEEN_FIRST.indexOf(a.place) - SEEN_FIRST.indexOf(b.place) || (a.id < b.id ? -1 : 1));
-    return { ...first!, unread: copies.some((one) => one.unread) };
-  });
+  return [...Map.groupBy(all, (one) => `${plainName(one.id)} ${marks.get(one.id) ?? one.id}`).values()];
 }
 
 /** So many mails of one thread are fetched at the same time. What is here already needs no wait, so now and then the others have a turn. */

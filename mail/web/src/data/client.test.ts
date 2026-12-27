@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { call, Trouble, type Wire } from './client.ts';
 
 function wire(answer: () => Response | Promise<Response>) {
@@ -40,4 +40,12 @@ test('when our server says that Deft is away, the line is fine', async () => {
   expect(away).toMatchObject({ code: 'deft-away', passing: true, silent: false });
   const missing = await call(wire(() => Response.json({ error: { code: 'not-built', text: 'This is not built yet.', fix: null } }, { status: 501 })).one, 'me').catch((error: unknown) => error) as Trouble;
   expect(missing).toMatchObject({ code: 'not-built', passing: false });
+});
+
+test('Defty writes for up to a minute, so its answer is waited for longer than any other, and a no says when a new day begins', async () => {
+  const waits = vi.spyOn(AbortSignal, 'timeout'), { one } = wire(() => Response.json({ error: { code: 'defty-day', text: 'You have asked often.', fix: null, at: 1_800_000_000_000 } }, { status: 409 })), stop = new AbortController();
+  const trouble = await call(one, 'askDefty', { at: { id: 't' }, signal: stop.signal, in: { key: '4f9c1a5e-2f0e-4d3e-9a3e-0e6f6f1d2c3b', messages: ['m'], want: 'agreed', answers: null, text: '', to: 'x', begun: false } }).catch((error: unknown) => error);
+  await call(one, 'me').catch(() => {});
+  expect([waits.mock.calls.flat(), trouble]).toMatchObject([[65_000, 30_000], { code: 'defty-day', at: 1_800_000_000_000 }]);
+  waits.mockRestore();
 });

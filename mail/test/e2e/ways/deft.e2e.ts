@@ -100,7 +100,7 @@ test('a mailbox is shared with a colleague: they read and answer in it, see each
   await her.page.context().close();
 });
 
-test('Defty is not offered as long as Deft cannot run it here', async ({ way }) => {
+test('Defty is not offered as long as Deft says nothing of it', async ({ way }) => {
   await way.open(PAPER);
   await expect(way.page.getByText('Ask Defty')).toHaveCount(0);
   if (way.hand === 'keys') { await way.page.keyboard.press('d'); await way.page.waitForTimeout(100); }

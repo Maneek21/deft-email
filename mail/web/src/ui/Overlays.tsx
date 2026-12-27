@@ -108,7 +108,7 @@ function Palette() {
     {!total && <p className="palette-none" role="status">Nothing found.</p>}</Dialog>;
 }
 function Help() {
-  const groups: CommandGroup[] = ['Move', 'Choose', 'Sort', 'Write', 'With Deft', 'Go to'], can = useMail((m) => m.deft?.canAskDefty), boxes = useMail((m) => m.me?.mailboxes.length ?? 0);
+  const groups: CommandGroup[] = ['Move', 'Choose', 'Sort', 'Write', 'With Deft', 'Go to'], can = useMail((m) => Boolean(m.deft?.defty)), boxes = useMail((m) => m.me?.mailboxes.length ?? 0);
   const all = COMMANDS.filter((one) => one.keys.length && (one.id !== 'defty' || can));
   return <Dialog title="Keyboard shortcuts" onClose={close} width={860}><div className="help" tabIndex={0} role="region" aria-label="All shortcuts">{groups.map((group) => <section key={group}><h3>{group}</h3><ul>{all.filter((one) => one.group === group).map((one) => <li key={one.id}><span>{one.name}</span><span className="either">{one.keys.map((key, i) => <span key={key}>{i > 0 && <span className="quiet"> or </span>}<Kbd keys={caps(key)} /></span>)}</span></li>)}
     {group === 'Go to' && boxes > 0 && <li><span>A mailbox</span><Kbd keys={['1', '…', String(Math.min(9, boxes + 1))]} /></li>}</ul></section>)}</div><p className="help-note quiet">Most are the keys of Gmail. They rest while you type.</p></Dialog>;

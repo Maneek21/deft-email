@@ -4,7 +4,7 @@ import { Copy, nameOf, type Me } from './copy.ts';
 import { door, forgetDoor } from './door.ts';
 import type { Mail } from './mail.ts';
 import type { Place } from './start.ts';
-import { secret } from './session.ts';
+import { secret, type More } from './session.ts';
 
 /** They have signed in anew since, here or in another tab. */
 const BEFORE = { text: 'This permission was asked for before the last sign-out, so it was not kept.', fix: 'You can ask for it again at any time.' };
@@ -13,7 +13,7 @@ const signedOut = () => new Trouble('sign-in', 'You are signed out, so this perm
 /** What the address in the log was good for is over. */
 export const closed = (error: unknown): never => { if (error instanceof Trouble && error.code === 'door-closed') forgetDoor(); throw error; };
 /** Gives the address of Deft's own page. The person says yes there and comes back with a code. */
-export async function signIn(m: Mail, alsoFor?: 'files' | 'events'): Promise<string> {
+export async function signIn(m: Mail, alsoFor?: More): Promise<string> {
   const browser = secret(), { url } = await m.call('signInStart', { in: { way: 'page', browser, ...(alsoFor ? { alsoFor } : {}) }, door: alsoFor ? null : door() }).catch(closed);
   let state: string | null = null;
   try { state = new URL(url).searchParams.get('state'); } catch { /* the server knows it */ }

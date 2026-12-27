@@ -71,6 +71,7 @@ In Email itself you may not find these at once:
 - **Mail that files itself.** After you have archived or labelled mail of the same sender three times, Email asks whether it should always do so. You can also begin yourself: **Always do this with such mail** in the menu of a thread, or **Rules** in the settings. You see what a rule does before you keep it, and a line in the thread says when one has moved a mail.
 - **Out of office.** Under **Settings** you write once what people are told while you are away. Your provider sends it, also when Email is not running. With an app password the settings lead you to the page of your provider instead.
 - **An assistant.** Claude Code, Codex or another program can read, sort and write drafts for you, with a key that you make under **Agents** in the settings. Only you send. [How it works](docs/agents.md).
+- **Defty.** When your workspace has turned it on, **Ask Defty** stands above an open mail (key `D`). Defty, the assistant of your Deft, drafts a reply or tells you what was agreed. The panel says first what it reads and which AI provider gets the text. A draft never goes by itself: read it, then press **Send**.
 - **This device.** There, also in the settings, you see how Email becomes an app with a window of its own. It can tell you about new mail, and about a mail that comes back, while its page is closed. It can also open the email addresses you press on other pages.
 
 ## Your key
@@ -173,6 +174,8 @@ You need the server of your Deft or another one, with Docker, 1 GB of free memor
 
 You can also show Email inside of your Deft, beside its own menu: see [below](#email-inside-deft).
 
+**Ask Defty** is off until an owner or admin of your Deft turns it on there: open **Settings**, **AI configuration**, **Web search**, and below it switch on **Defty can write for connected apps**. It uses the AI provider of your workspace, and its key. When you come back to Email, the button stands above every open mail.
+
 **When something is not right:** the log says what to do (`docker compose logs email`). When you have changed `.env`, type `docker compose up -d --wait` again.
 
 - **The address with the code has run out:** `docker compose restart email`, and look into the log again.
@@ -199,7 +202,7 @@ Email can stand inside of Deft, with Deft's menu beside it. Your Deft has a part
    docker compose up -d --wait
    ```
 
-   Before the last line let people come in, as in step 4 above: your proxy passes the new name on to Email, and has a certificate for it. Inside of Deft Email works with `https://` only. What that step adds to `.env` stays there, because the lines before have made the file.
+   Before the last line let people come in, as in step 4 above: your proxy passes the new name on to Email, and has a certificate for it. Inside of Deft Email works with `https://` only. The lines only add to `.env`: what stands there already stays, and of two lines for one setting the last one counts.
 
    With the third setting Email belongs to your workspace from its first start, so you need no address out of the log. When the API of your Deft has an address of its own, there is a line with `DEFT_API_URL` too.
 4. **Press "Check",** then **"Add it for everybody".** *Everybody of your workspace but guests has Email in the menu of Deft.*
@@ -211,6 +214,7 @@ The first time each person presses **Sign in**. A new tab opens, Deft shows what
 
 - **"Nothing answers":** look whether `https://email.team.example` opens in a tab of its own. When it does not, the name, the proxy or Email itself is not there yet. When it does, compare `DEFT_URL` in `.env` with the address of your Deft: only that one may show Email.
 - **"This browser keeps Email apart inside of Deft":** the browser, or the app in which you opened Deft, does not let the frame see the sign-in. Use Email in its own window there.
+- **Email gets another name:** press **Change address** on its card in Deft, and type on your server what the window shows. Everybody signs in to Email once more at the new name.
 - **Notices about new mail, and Email as an app,** are set in Email's own window. The way there stands above the frame.
 - **Signing out of Deft** signs you out of Email in this browser too, while Email is open in Deft. You can also sign out of Email alone, in its settings.
 
