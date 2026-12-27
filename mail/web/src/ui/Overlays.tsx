@@ -3,12 +3,16 @@ import { createElement, useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, Ban, Bell, BellOff, BookmarkPlus, BookPlus, CalendarPlus, ChevronLeft, ChevronRight, Clock, CornerUpLeft, Download, FileCode, FolderPlus, Forward, ListFilter, Mail, MailOpen, Mails, MessageSquareText, MoveRight, Pencil, Plus, Printer, ReplyAll, Search, ShieldAlert, SquareCheck, Star, Tag, Trash2 } from 'lucide-react';
 import type { Attachment, Remind, ThreadRow } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
-import { ask, block, download, goTo, moveTo, original, putLabel, regroup, remind, show, snooze, toggleLabel, toggleStar, toggleUnread, waitsFor } from '../lib/actions.ts';
-import { boxCommands, caps, COMMANDS, labelCommands, writingCommands, type Command, type CommandGroup } from '../lib/commands.ts';
+import { archive, archiveWord, goTo, moveTo, show, toggleStar, waitsFor } from '../lib/actions.ts';
+import { ask, block, download, original, putLabel, regroup, remind, snooze, toggleLabel, toggleUnread } from '../lib/deeds.ts';
+import { fits, seldom } from '../lib/also.ts';
+import { editor } from '../lib/back.ts';
+import { boxCommands, caps, COMMANDS, searchFor, type Command, type CommandGroup } from '../lib/commands.ts';
 import { GROUPS, placeOf } from '../lib/lists.ts';
 import { printThread } from '../lib/print.ts';
 import { closeOverlay, get, isPhone, mail, maySend, maySort, set, useApp, useMail, type Overlay } from '../lib/store.ts';
-import { at, clockFor, fromField, now, toField, twice, whenFull } from '../lib/time.ts';
+import { clockFor, now, toField, twice, whenFull } from '../lib/time.ts';
+import { at, fromField } from '../lib/dates.ts';
 import { fileKind, size } from '../lib/files.ts';
 import { many, nameOf, names } from '../lib/text.ts';
 import { SaveReply } from '../replies/Kept.tsx';
@@ -27,7 +31,8 @@ import { lastFrom } from '../deft/guess.ts';
 import { iconOf } from './icons.ts';
 import { Labels } from './Labels.tsx';
 import { Rail } from './Rail.tsx';
-import { BoxMark, LabelMark, Places } from './Shell.tsx';
+import { BoxMark, Places } from './Places.tsx';
+import { LabelMark } from './Shell.tsx';
 
 const close = closeOverlay;
 const failed = (error: unknown) => (error instanceof Trouble ? `${error.text} ${error.fix ?? ''}` : '');
@@ -78,20 +83,25 @@ function FilesView({ files, start, message, thread, told }: { files: Attachment[
 const nameOfCommand = (one: Command) => one.says?.() ?? one.name;
 /** What is done most stands first: with a thread open that is sorting it, and without one it is writing. */
 const FIRST: CommandGroup[] = ['Sort', 'Write', 'With Deft', 'Go to', 'Choose', 'Move'], ALONE: CommandGroup[] = ['Write', 'Go to', 'Sort', 'With Deft', 'Choose', 'Move'];
+/** What the open editor offers. */
+const writingCommands = (): Command[] => (get().writing ? editor.commands?.() ?? [] : []);
+const labelCommands = (): Command[] => (mail.me?.labels ?? []).map((one) => ({ id: `label-${one.id}`, name: `${one.kind === 'folder' ? 'Folder' : 'Label'}: ${one.name}`, keys: [], group: 'Go to', run: () => goTo('all', { box: one.mailbox, label: one.id }) }));
 function Palette() {
   const [text, setText] = useState(''), [here, setHere] = useState(0), list = useRef<HTMLDivElement>(null), q = text.trim().toLowerCase();
   // What can be done now is worked out once, for the thread that was open when this opened.
   const ready = useMemo(() => { const mine = writingCommands(), all = [...mine, ...COMMANDS, ...boxCommands(), ...labelCommands()].filter((one) => !one.hidden && (!one.ready || one.ready())), order = !mine.length && all.some((one) => one.id === 'archive') ? FIRST : ALONE; return all.sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group)); }, []);
-  const low = (one: Command) => nameOfCommand(one).toLowerCase(), found = ready.filter((one) => !q || low(one).includes(q) || one.name.toLowerCase().includes(q) || one.note?.toLowerCase().includes(q)).sort((a, b) => Number(low(b).startsWith(q)) - Number(low(a).startsWith(q)));
-  const commands = q ? found.slice(0, 7) : ready;
+  const more = useMemo(seldom, []);
+  const commands = useMemo(() => (q ? [...ready, ...more].flatMap((one) => { const n = fits(q, nameOfCommand(one), `${one.name} ${one.note ?? ''}`, one.id); return n === null ? [] : [{ one, n }]; }).sort((x, y) => x.n - y.n).slice(0, 7).map((x) => x.one) : ready), [q, ready, more]);
   // Only rows that are here already. The whole mail is searched with "/".
   const rows = useMemo(() => { const words = q.split(/\s+/); return q.length < 2 ? [] : [...mail.book.base.values()].filter((row) => { const all = `${row.subject} ${row.people.map((one) => `${one.name} ${one.email}`).join(' ')}`.toLowerCase(); return words.every((word) => all.includes(word)); }).sort((a, b) => b.at - a.at).slice(0, 5); }, [q]);
-  const total = commands.length + rows.length;
+  // Whatever was typed can be a word in a mail too.
+  const total = commands.length + rows.length + Number(q !== '');
   const run = (i: number) => {
     // Whatever was open under it goes too: the command is for the mail.
     set({ overlay: null });
     // The window gives the keyboard back first, then the command may take it.
     if (i < commands.length) setTimeout(() => commands[i]!.run(), 0);
+    else if (i === commands.length + rows.length) setTimeout(() => searchFor(text.trim()), 0);
     else { const row = rows[i - commands.length]!, where = row.places.find((one) => one !== 'sent') ?? 'sent'; goTo(where, { box: null }); show(row.id, true); }
   };
   useEffect(() => { list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }); }, [here]);
@@ -104,14 +114,14 @@ function Palette() {
     <div ref={list} id="palette-list" role="listbox" aria-label="Commands and mail" className="palette-list" tabIndex={-1}>
       {q ? commands.length > 0 && <div role="group" aria-label="Commands">{commands.map(line)}</div> : heads.map((head) => <div key={head} role="group" aria-label={head}><p aria-hidden="true" className="menu-heading">{head}</p>{commands.map((one, i) => (one.group === head ? line(one, i) : null))}</div>)}
       {rows.length > 0 && <div role="group" aria-label="Mail on this device"><p aria-hidden="true" className="menu-heading">Mail on this device</p>{rows.map((one, n) => option(commands.length + n, one.id, <><Mail size={16} strokeWidth={1.5} aria-hidden="true" /><span className="grow ellipsis">{one.subject}</span><span className="quiet small-text ellipsis">{names(one)}</span></>))}</div>}
-    </div>
-    {!total && <p className="palette-none" role="status">Nothing found.</p>}</Dialog>;
+      {q && option(commands.length + rows.length, 'search-for', <><Search size={16} strokeWidth={1.5} aria-hidden="true" /><span className="grow ellipsis">Search all mail for “{text.trim()}”</span></>)}
+    </div></Dialog>;
 }
 function Help() {
   const groups: CommandGroup[] = ['Move', 'Choose', 'Sort', 'Write', 'With Deft', 'Go to'], can = useMail((m) => Boolean(m.deft?.defty)), boxes = useMail((m) => m.me?.mailboxes.length ?? 0);
   const all = COMMANDS.filter((one) => one.keys.length && (one.id !== 'defty' || can));
   return <Dialog title="Keyboard shortcuts" onClose={close} width={860}><div className="help" tabIndex={0} role="region" aria-label="All shortcuts">{groups.map((group) => <section key={group}><h3>{group}</h3><ul>{all.filter((one) => one.group === group).map((one) => <li key={one.id}><span>{one.name}</span><span className="either">{one.keys.map((key, i) => <span key={key}>{i > 0 && <span className="quiet"> or </span>}<Kbd keys={caps(key)} /></span>)}</span></li>)}
-    {group === 'Go to' && boxes > 0 && <li><span>A mailbox</span><Kbd keys={['1', '…', String(Math.min(9, boxes + 1))]} /></li>}</ul></section>)}</div><p className="help-note quiet">Most are the keys of Gmail. They rest while you type.</p></Dialog>;
+    {group === 'Write' && <li><span>Add Cc, or Bcc</span><span className="either"><Kbd keys={caps('mod+shift+c')} /><span className="quiet"> or </span><Kbd keys={caps('mod+shift+b')} /></span></li>}{group === 'Go to' && boxes > 0 && <li><span>A mailbox</span><Kbd keys={['1', '…', String(Math.min(9, boxes + 1))]} /></li>}</ul></section>)}</div><p className="help-note quiet">Most are the keys of Gmail. They rest while you type.</p></Dialog>;
 }
 
 // ── Asking first ────────────────────────────────────────────────
@@ -135,13 +145,14 @@ function SignOut() {
 
 // ── Menus for threads ───────────────────────────────────────────
 function MenuFor({ overlay }: { overlay: Extract<Overlay, { ids: string[] }> }) {
-  const { ids, kind } = overlay, rev = useMail((m) => (kind === 'label' ? m.rev : 0)), away = () => set((s) => (s.overlay === overlay ? { overlay: null } : {}));
+  const { ids, kind, at: here } = overlay, rev = useMail((m) => (kind === 'label' ? m.rev : 0)), away = () => set((s) => (s.overlay === overlay ? { overlay: null } : {}));
   const anchor = useMemo(() => {
+    if (here) return here;
     const chip = kind === 'remind' && !get().selected.size ? document.querySelector('.thread .wait-chip') : null;
     if (chip) return chip.getBoundingClientRect();
     const names_ = { snooze: ['Snooze'], label: ['Label', 'More'], move: ['Move to', 'More'], more: ['More'], remind: ['Remind me if nobody answers', 'More'] }[kind], bar = document.querySelector(get().selected.size ? '.chosen-bar' : '.thread-bar');
     return names_.map((name) => bar?.querySelector(`[aria-label="${name}"]`)).find(Boolean)?.getBoundingClientRect() ?? null;
-  }, [kind]);
+  }, [kind, here]);
   const rows = ids.flatMap((id) => mail.book.row(id) ?? []), [first] = rows, boxes = new Set(rows.map((one) => one.mailbox)), labels = (mail.me?.labels ?? []).filter((one) => boxes.size === 1 && boxes.has(one.mailbox));
   void rev;
   if (!first) return null;
@@ -164,14 +175,17 @@ function MenuFor({ overlay }: { overlay: Extract<Overlay, { ids: string[] }> }) 
       ...labels.filter((one) => one.kind === 'folder').map((one): MenuItem => ({ label: one.name, mark: <LabelMark label={one} />, on: rows.every((row) => row.labels.includes(one.id)), run: () => putLabel(ids, one.id) })),
     ]} />;
   }
-  return <Menu label="More" anchor={anchor} onClose={away} items={moreItems(ids, first)} />;
+  return <Menu label="More" anchor={anchor} onClose={away} items={moreItems(ids, first, here)} />;
 }
 /** A rule for mail like this, where all of it is from one sender. */
 const always = (ids: string[]): MenuItem[] => (mayRule(ids) ? [{ label: 'Always do this with such mail', icon: ListFilter, run: () => setTimeout(() => set({ overlay: { kind: 'rule', of: ids } }), 0) }] : []);
-function moreItems(ids: string[], first: ThreadRow): MenuItem[] {
+/** `at`: it was opened in the list, where the buttons over a thread are not beside it. */
+function moreItems(ids: string[], first: ThreadRow, at?: DOMRect): MenuItem[] {
   const may = ids.some((id) => maySort(id)), box = mail.mailbox(first.mailbox);
-  const phone = isPhone(), one = ids.length === 1 ? mail.threads.get(ids[0]!) : undefined, them = one && lastFrom(one.messages), over = (kind: 'move' | 'label') => () => setTimeout(() => set({ overlay: { kind, ids } }), 0);
+  const phone = isPhone(), one = ids.length === 1 ? mail.threads.get(ids[0]!) : undefined, them = one && lastFrom(one.messages), over = (kind: 'move' | 'label' | 'snooze') => () => setTimeout(() => set({ overlay: { kind, ids, ...(at ? { at } : {}) } }), 0);
   return [
+    ...(at && ids.length === 1 && maySend(first.id) ? [{ label: 'Reply', icon: CornerUpLeft, run: () => { show(first.id, true); compose('reply'); } }, { label: 'Forward', icon: Forward, run: () => { show(first.id, true); compose('forward'); } }] as MenuItem[] : []),
+    ...(at && may ? [{ label: archiveWord(ids), icon: Archive, keys: ['E'], run: () => archive(ids) }, { label: 'Snooze', icon: Clock, keys: ['B'], run: over('snooze') }] as MenuItem[] : []),
     ...(phone && one && maySend(first.id) ? [{ label: 'Reply all', icon: ReplyAll, run: () => compose('all') }, { label: 'Forward', icon: Forward, run: () => compose('forward') }] as MenuItem[] : []),
     ...(phone && one ? [{ label: 'Save to Knowledge', icon: BookPlus, run: () => setTimeout(() => set({ overlay: { kind: 'save', id: ids[0]! } }), 0) }] as MenuItem[] : []),
     ...(may ? [{ label: first.unread ? 'Mark read' : 'Mark unread', icon: first.unread ? MailOpen : Mail, keys: caps(first.unread ? 'shift+i' : 'shift+u'), run: () => { toggleUnread(ids); if (phone) set({ opened: false }); } },
@@ -179,7 +193,7 @@ function moreItems(ids: string[], first: ThreadRow): MenuItem[] {
     { label: 'Label', icon: Tag, keys: ['L'], run: over('label') }, { label: 'Move to', icon: MoveRight, keys: ['V'], run: over('move') },
     ...(first.places.includes('inbox') ? [] : [{ label: 'Back to the inbox', icon: CornerUpLeft, run: () => moveTo(ids, 'inbox') }])] as MenuItem[] : []),
     ...always(ids),
-    ...(ids.some(waitsFor) ? [{ label: 'Remind me if nobody answers', icon: Bell, keys: ['W'], run: () => setTimeout(() => set({ overlay: { kind: 'remind', ids: ids.filter(waitsFor) } }), 0) }] : []),
+    ...(ids.some(waitsFor) ? [{ label: 'Remind me if nobody answers', icon: Bell, keys: ['W'], run: () => setTimeout(() => set({ overlay: { kind: 'remind', ids: ids.filter(waitsFor), ...(at ? { at } : {}) } }), 0) }] : []),
     ...(one ? [{ label: 'Make an event', icon: CalendarPlus, run: () => setTimeout(() => set({ overlay: { kind: 'event', id: one.id } }), 0) }] : []),
     ...(one ? [{ label: 'Print', icon: Printer, run: () => void printThread(one) }] : []),
     ...(them ? [{ label: 'Save the original', icon: FileCode, run: () => void original(them.id) }] : []),

@@ -77,3 +77,23 @@ test('with the lines, words and letters far apart nothing is cut', async ({ page
   await page.waitForTimeout(150);
   await walk(page, (where) => whole(page, where));
 });
+
+test('the tools over a thread and under what one writes have room at every width, with a narrow and with a wide menu', async ({ page }) => {
+  test.skip(isPhone(page));
+  await open(page, 'defty');
+  await openRow(page, 'proof');
+  await page.keyboard.press('r');
+  await expect(page.locator('.composer')).toBeVisible();
+  // What stands outside of its bar cannot be seen, and nobody finds it.
+  const cut = () => page.evaluate(() => ['.thread-bar', '.composer-foot'].flatMap((name) => { const bar = document.querySelector(name)!.getBoundingClientRect(); return [...document.querySelectorAll<HTMLElement>(`${name} button`)].filter((one) => { const box = one.getBoundingClientRect(); return box.width > 0 && (box.right > bar.right || box.left < bar.left); }).map((one) => `${name}: ${one.getAttribute('aria-label') ?? one.textContent}`); }));
+  for (const menu of ['narrow', 'wide']) {
+    if (menu === 'wide') await page.getByRole('button', { name: 'Wide menu' }).click();
+    for (const width of [1920, 1440, 1366, 1364, 1280, 1181, 1100, 1002, 900, 768, 722]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect.poll(cut, `${menu}, ${width}`).toEqual([]);
+      // The mail in the middle is what one is here for.
+      expect((await page.locator('.reader').boundingBox())!.width, `${menu}, ${width}`).toBeGreaterThan(350);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+  }
+});

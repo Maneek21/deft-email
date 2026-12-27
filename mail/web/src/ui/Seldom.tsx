@@ -3,15 +3,15 @@ import { useMemo } from 'react';
 import { Archive, Clock, Inbox, Mail, MoveRight, Star, Tag, Trash2, X } from 'lucide-react';
 import type { Outgoing } from '../../../shared/types.ts';
 import type { Writing } from '../data/drafts.ts';
-import { archive, archiveWord, moveTo, targets, toggleStar, toggleUnread } from '../lib/actions.ts';
+import { archive, archiveWord, moveTo, targets, toggleStar } from '../lib/actions.ts';
+import { toggleUnread } from '../lib/deeds.ts';
 import { STATE } from '../lib/sending.ts';
 import { mail, set, useApp, useMail } from '../lib/store.ts';
 import { gist, nameOf } from '../lib/text.ts';
 import { when, whenFull } from '../lib/time.ts';
-import { openDraft, openOut } from '../write/index.tsx';
+import { openOut } from '../write/away.ts';
+import { openDraft } from '../write/index.tsx';
 import { IconButton, usePhone } from './bits.tsx';
-
-export { AwayLine } from '../rules/AwayLine.tsx';
 
 export function DraftRow({ draft, top, height, current }: { draft: Writing; top: number; height: number; current: boolean }) {
   const { to = [], cc = [], subject, html = '' } = draft.body, waits = useMail((m) => Boolean(m.sending(draft.id))), two = useMail((m) => m.drafts.twins(draft.id).length > 0), asks = draft.draft?.askedToSend, text = useMemo(() => new DOMParser().parseFromString(html.replace(/<\/(p|div|li)>|<br\s*\/?>/gi, ' $&'), 'text/html').body.textContent ?? '', [html]);

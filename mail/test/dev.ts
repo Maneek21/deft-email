@@ -23,6 +23,8 @@ for (const person of ['u_maya', 'u_jonas', 'u_hanne']) await one.signIn(person);
 const labels = [{ ref: 'suppliers', name: 'Suppliers', color: '#8a6d3b' }, { ref: 'money', name: 'Money', color: '#3b7a57' }];
 const maya = one.connect('u_maya', 'maya@studio.example', { labels }), hello = one.connect('u_jonas', 'hello@studio.example', { name: 'Studio', style: 'folders' });
 one.share(hello.id, 'u_maya', 'reply');
+// The names that people see in the menu.
+one.store.changeMailbox(maya.id, { name: 'Maya' }); one.store.changeMailbox(hello.id, { name: 'Hello' });
 for (const mail of madeUpMail()) maya.box.deliver(mail);
 for (const mail of sharedMail()) hello.box.deliver(mail);
 for (const { id } of [maya, hello]) await one.live(id);

@@ -29,8 +29,8 @@ test('a window that can not be loaded says so, the mail goes on, and trying agai
 
 test('the line goes right after the list came: when it is back, a thread opens and what was pressed goes out, in the same page', async ({ page, quiet }) => {
   let away = true, loads = 0;
-  // All files that are asked for after the list.
-  await page.route(/\/assets\/(Thread|Rail|SignIn|Overlays|Floating|Seldom|Settings|Connect|search|answer|going|out|saving|upload|signing|reading|tidy|allow|notify)-/, (route) => (away ? route.abort() : route.continue()));
+  // All files that are asked for after the list. The search by its looks: the picture on its button has the same name, and is there before.
+  await page.route(/\/assets\/((Thread|Rail|SignIn|Overlays|Floating|Seldom|Settings|Connect|Toasts|Notices|Places|ThreadBar|Empty|motion|answer|away|going|out|saving|written|upload|signing|reading|tidy|allow|notify)-|search-[^/]+\.css)/, (route) => (away ? route.abort() : route.continue()));
   page.on('load', () => { loads++; });
   await open(page);
   await row(page, 'proof').locator('[data-main]').click();

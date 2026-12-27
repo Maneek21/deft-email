@@ -3,9 +3,10 @@ import { useEffect, useLayoutEffect, useMemo } from 'react';
 import { Search } from 'lucide-react';
 import type { Item } from '../lib/lists.ts';
 import { show } from '../lib/actions.ts';
-import { get, isPhone, mail, set, useApp, useMail } from '../lib/store.ts';
+import { get, isPhone, mail, noLine, set, useApp, useMail } from '../lib/store.ts';
 import { many, nameOf } from '../lib/text.ts';
-import { Empty, Rows, Skeleton } from '../ui/List.tsx';
+import { Empty } from '../ui/Empty.tsx';
+import { Rows, Skeleton } from '../ui/List.tsx';
 import { enter, leave } from './enter.ts';
 import { deleted, useSearch } from './find.ts';
 import { usePeople } from './people.ts';
@@ -20,8 +21,10 @@ function People({ text }: { text: string }) {
   return word && people.length ? <div className="search-people" role="group" aria-label="People">{people.map((one) => <button key={one.email} type="button" className="pill" title={one.email} onClick={() => put(swapLast(text, one))}><span className="ellipsis">From {nameOf(one)}</span></button>)}</div> : null;
 }
 
-export function Results({ text }: { text: string }) {
-  const box = useApp((s) => s.box), name = useMail((m) => (box ? m.mailbox(box)?.name : null)), rev = useMail((m) => m.book.rev), { found, busy, next, again } = useSearch(text, box), typed = found?.text ?? '';
+/** Nothing stands behind "from:" yet, so nothing is asked, and nobody hears that nothing was found. */
+const isBegun = (text: string) => /^-?[a-z_]+:$/i.test(text.trim());
+export function Results({ text: typed_ }: { text: string }) {
+  const text = isBegun(typed_) ? '' : typed_, box = useApp((s) => s.box), name = useMail((m) => (box ? m.mailbox(box)?.name : null)), rev = useMail((m) => m.book.rev), { found, busy, next, again } = useSearch(text, box), typed = found?.text ?? '';
   const marks = useMemo(() => marksOf(typed), [typed]);
   // The rows are the ones of the mail itself, so what is done to them shows here too.
   const items = useMemo<Item[]>(() => {
@@ -56,6 +59,6 @@ export function Results({ text }: { text: string }) {
       : !found ? <Skeleton flat rows={4} />
         : found.problem ? <div className="empty"><div role="alert"><h2>{found.problem.text.replace(/\.$/, '')}</h2><p>{found.problem.fix}</p></div><button type="button" className="btn secondary small" onClick={again}>Search again</button></div>
           : found.more === 'asking' ? <Empty icon={Search} title="Nothing here yet" text="Your mail provider is asked too. What it finds shows up here by itself." />
-            : <Empty icon={Search} title="Nothing found" text={found.here ? 'You are offline, so only the mail on this device was searched.' : 'Check the spelling, or use fewer words. To look in spam or in the bin, add in:spam or in:bin.'} />}
+            : <Empty icon={Search} title="Nothing found" text={found.here ? `${noLine()}, so only the mail on this device was searched.` : 'Check the spelling, or use fewer words. To look in spam or in the bin, add in:spam or in:bin.'} />}
   </>;
 }

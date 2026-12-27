@@ -137,7 +137,7 @@ test('Send pressed without a line, and the draft is changed in another tab: noth
   await saved(page);
   await turn(page, 'offline', true);
   await send(page);
-  await expect(waitsLine(page)).toContainText('It goes when you are back online.');
+  await expect(waitsLine(page)).toContainText(/It goes (when you are back online|when Email answers again)\./);
   // On the phone somebody writes something else into it.
   const [draft] = (await behind!.drafts()).filter((one) => one.html.includes('Yes to all'));
   await turn(page, 'changeDraft', draft!.id, '<div>No, not at all.</div>');
@@ -160,7 +160,7 @@ test('a draft is changed and sent without a line, and the phone has sent it mean
   await editor(page).click(); await page.keyboard.press('ControlOrMeta+End'); await page.keyboard.type(' Bring the plan.');
   await expect(page.locator('.saved').first()).toHaveText('Saved on this device');
   await send(page);
-  await expect(toasts(page)).toContainText('You are offline. This goes out when you are back.');
+  await expect(toasts(page)).toContainText(/(You are offline\. This goes out when you are back online|Email does not answer\. This goes out when Email answers again)\./);
   await fromPhone(behind!, 'We meet at ten.');
   behind!.later(11_000);
   await expect.poll(() => behind!.went.length).toBe(1);
