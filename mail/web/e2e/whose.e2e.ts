@@ -285,7 +285,11 @@ test('the note for a colleague begins with the name, and the name is told with i
   await page.keyboard.press('Enter');
   await expect(page.locator('.note-text').last()).toHaveText('@Hanne they want one price.');
   await settled(page);
-  expect((await asked(page, /\/notes$/)).map((one) => one.body)).toMatchObject([{ text: '@Hanne they want one price.', mentions: ['hanne'] }]);
+  // Any name with an @ is told, by the first name or by all of it, and an address is none.
+  await note.fill('@Tomás Rey and @bea: ask jonas@oscar.example, not @Hanneke'); await page.keyboard.press('Enter');
+  await expect(page.locator('.note-text').last()).toContainText('not @Hanneke');
+  await settled(page);
+  expect((await asked(page, /\/notes$/)).map((one) => one.body)).toMatchObject([{ text: '@Hanne they want one price.', mentions: ['hanne'] }, { mentions: ['bea', 'tomas'] }]);
 });
 
 test('whoever is taken out of a mailbox has nothing there any more', async ({ page }) => {

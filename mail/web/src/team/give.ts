@@ -4,7 +4,7 @@ import { change, goTo, show, toNew } from '../lib/actions.ts';
 import { writeNote } from '../lib/commands.ts';
 import { forTeam } from '../lib/lists.ts';
 import { notice } from '../lib/notify.ts';
-import { callName, dismiss, get, mail, maySort, toast } from '../lib/store.ts';
+import { callName, dismiss, get, isPhone, mail, maySort, toast } from '../lib/store.ts';
 import { many } from '../lib/text.ts';
 import { noting } from '../deft/notes.ts';
 
@@ -31,10 +31,12 @@ export function give(all: string[], who: string | null): void {
   change(ids, { do: 'own', person: who }, `${name} ${has} ${n === 1 ? 'it' : who === null ? 'them' : many(n, 'thread')} now.`, search === null && who !== me && forTeam(where), 'next',
     n === 1 && who !== null && who !== me ? { action: { label: 'Add a note', run: () => noteTo(ids[0]!, who) } } : {});
 }
-export const take = (ids: string[]): void => { const me = mail.me?.person.id, mine = me && ids.filter((id) => takers([id]).some((one) => one.id === me)); if (mine) give(mine, me); };
+/** Those that one can take: whoever may only sort gives them to others. */
+export const takeable = (ids: string[]): string[] => ids.filter((id) => takers([id]).some(isMe));
+export const take = (ids: string[]): void => { if (mail.me) give(takeable(ids), mail.me.person.id); };
 /** The private note of this thread, with a name in it. Whoever is named hears of it. */
 function noteTo(id: string, who: string): void {
-  if (get().current !== id || !get().opened) show(id, true);
+  if (get().current !== id || (isPhone() && !get().opened)) show(id, true);
   const had = mail.begun().get(id)?.trimEnd() ?? '', name = `@${callName(who) ?? ''}`;
   if (!had.includes(name)) noting(mail, id, `${had}${had && ' '}${name} `);
   mail.changed(); writeNote();
@@ -42,9 +44,9 @@ function noteTo(id: string, who: string): void {
   setTimeout(() => { const field = document.querySelector<HTMLTextAreaElement>('#team-note'); field?.focus(); field?.setSelectionRange(field.value.length, field.value.length); }, 80);
 }
 
-/** The colleagues whose names stand in these words with an @. They hear of the note. */
+/** The colleagues whose names stand in these words with an @, but not in an address. They hear of the note. */
 export function named(thread: string, text: string): string[] {
-  const has = (name: string) => new RegExp(`@${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu').test(text);
+  const has = (name: string) => new RegExp(`(?<![\\p{L}\\p{N}._-])@${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu').test(text);
   return (boxOf(thread)?.people ?? []).filter((one) => !isMe(one) && (has(one.name) || has(callName(one.id)!))).map((one) => one.id);
 }
 
