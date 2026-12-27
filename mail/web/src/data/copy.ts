@@ -263,7 +263,7 @@ export class Copy {
   async withdraw(n: number, press?: string): Promise<boolean | null> {
     return this.step(n, (row, _, drop) => {
       // What goes out as mail says so in the moment it leaves. Everything else is on its way as soon as a page has it, and may be done although no answer came.
-      if (!row || row.left || (press && press !== pressOf(row.what)) || (!sends(row) && (row.tried || row.taken))) return false;
+      if (!row || row.left || (press && press !== pressOf(row.what)) || (!sends(row) && !(press && row.open) && (row.tried || row.taken))) return false;
       drop();
       return true;
     });

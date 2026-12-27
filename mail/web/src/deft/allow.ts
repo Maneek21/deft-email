@@ -26,8 +26,10 @@ export async function allow(need: More, over: Over | null, thread: string, wante
 }
 /** Deft took the permission back, or never gave it, and said so after the press: the wish goes along as it was. Where nobody knows whether it was saved, it stands above the mail all the while, and goes on from there. */
 export function allowFor(need: More, { name, in: wish }: Making, thread: string): void {
-  void allow(need, mail.unsureFor(thread).some((one) => !one.open?.no && makes(one)?.in.key === wish.key) ? null : name === 'keepFile' ? { is: 'file', message: wish.message, file: wish.file }
-    : name === 'makeEvent' ? { is: 'event', kept: { key: wish.key, title: wish.title, start: toField(wish.start), end: toField(wish.end), place: wish.place } } : null, thread);
+  const all = mail.unsureFor(thread).filter((one) => makes(one)!.in.key === wish.key);
+  void allow(need, all.some((one) => !one.open?.no) ? null : name === 'keepFile' ? { is: 'file', message: wish.message, file: wish.file }
+    // With its own line above the mail, which is seen to when it is saved. Another window can have one of the same card, with other words.
+    : name === 'makeEvent' ? { is: 'event', kept: { key: wish.key, title: wish.title, start: toField(wish.start), end: toField(wish.end), place: wish.place, from: all.find((one) => JSON.stringify(makes(one)!.in) === JSON.stringify(wish))?.n } } : null, thread);
 }
 
 /** The first thing after coming in. `state` is the one Deft sent back: only the place that was left with it is opened. */

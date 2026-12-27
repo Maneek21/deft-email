@@ -22,6 +22,8 @@ function nextOf(m: Mail, all: Waiting[]): Waiting | undefined {
   const now = Date.now(), held = new Set<string>();
   return all.find((one) => { const names = about(one), free = (m.aside.get(one.n) ?? 0) <= now && !names.some((name) => held.has(name)); if (!free) names.forEach((name) => held.add(name)); return free; });
 }
+/** The presses for Deft that were asked once more because their thing was there already. */
+const more = new WeakMap<Mail, Set<number>>(), onceMore = (m: Mail) => { const all = more.get(m) ?? new Set<number>(); more.set(m, all); return all; };
 export async function runLane(m: Mail, lane: Lane): Promise<void> {
   const mine = () => m.waiting.filter((one) => laneOf(one) === lane), again = (ms: number) => { clearTimeout(m.retry[lane]); m.retry[lane] = setTimeout(() => void runLane(m, lane), ms); };
   if (m.running.has(lane) || !mine().length) return;
@@ -89,6 +91,8 @@ export async function runLane(m: Mail, lane: Lane): Promise<void> {
         // Whether the permission is there is looked at before that press is looked for, so without it nobody knows either. With it the same again helps.
         const known = error.code === 'not-known' || error.code === 'cannot-find', needs = needsOf(m, now, error);
         if (makes(now) && (known || (tried && error.code !== 'deft-said-no'))) {
+          // The thing is there by now, but it can have the words of the same card in another window. The same press once more, and the server says so.
+          if (now.what.is === 'ask' && now.what.card && isThere(m, now, makes(now)!.in.key) && !onceMore(m).has(now.n)) { onceMore(m).add(now.n); continue; }
           const anew = error.code === 'cannot-find' || (!known && !error.passing && !needs);
           const hears = m.answers_.has(now.n), { in: asked } = makes(now)!, there = lose(m, now, known ? { text: error.text, fix: error.fix, ...(anew ? { anew } : {}) } : anew ? { text: 'Email can not ask Deft for this once more.', fix: 'Look there. If it is missing, make it anew.', anew } : { text: 'Email gave no clear answer, so nobody knows whether this was saved in Deft.', fix: 'Look in Deft, or try the same once more.' });
           if (needs && !there) m.onSay({ text: error.text, fix: error.fix, needs });
@@ -225,7 +229,10 @@ function apart(m: Mail, one: Waiting, text: string) {
   lose(m, { ...one, what: { ...what, ask: { ...what.ask, in: { ...what.ask.in, key } }, card: { ...what.card, kept: { ...kept, key, was: kept.key } } } as Pressed }, { text, fix: 'Open it again to save this one as well.', no: true });
 }
 const FROM_ANOTHER = 'One from another window is there already. What you typed here can be missing in it.';
-/** Deft had refused this one, and has the thing of its card now, from another window. Where that window knew of this one, it took it out of the store, and nothing is left to say. */
+/**
+ * Deft has the thing of this card now. When it had refused this one, the thing came from another window. When nobody knew what became of this one, only the server can say whether it was made with these words: it is asked once more, and makes nothing twice.
+ * Where another window has seen to this one, it took it out of the store, and nothing is left to do.
+ */
 export async function elsewhere(m: Mail, one: Waiting) {
   const { life } = m;
   // What the store had no room for is not there either, and nobody else can have seen to it.
@@ -233,7 +240,7 @@ export async function elsewhere(m: Mail, one: Waiting) {
   if (!now || life !== m.life || !m.unsure.includes(now)) return;
   // Another window with the same line can have been quicker, and has the words under the same number. That row is not touched.
   m.unsure = m.unsure.filter((x) => x !== now);
-  if (left !== false) apart(m, now, FROM_ANOTHER);
+  if (left !== false) { if (now.open?.no) apart(m, now, FROM_ANOTHER); else void m.tryAgainFor(now); }
   m.changed();
 }
 /** The server said no: what was shown goes back, and the person hears why. */
@@ -272,7 +279,8 @@ export function lose(m: Mail, one: Waiting, how: NonNullable<Waiting['open']>): 
   const there = isThere(m, one, key);
   // Then what is there came from another window (`elsewhere`).
   if (there && how.no && one.what.is === 'ask' && one.what.card) { apart(m, one, FROM_ANOTHER); return false; }
-  if (there) { void m.copy?.dropWaiting(one.n); m.tell_(one.n, there); return true; }
+  // With a card nobody knows whose words it has: then it stands above the mail.
+  if (there && !(one.what.is === 'ask' && one.what.card)) { void m.copy?.dropWaiting(one.n); m.tell_(one.n, there); return true; }
   // Two pages can come to this for the same press. Two that were refused with other words are two.
   m.unsure = [...m.unsure.filter((x) => makes(x)!.in.key !== key || (x.open?.no && pressOf(x.what) !== pressOf(one.what))), open];
   m.keepWaiting(open);

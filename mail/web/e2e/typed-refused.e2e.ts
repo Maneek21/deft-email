@@ -208,6 +208,28 @@ test('a permission that Deft wants after an answer was lost leaves it open what 
   await expect(line(page)).toHaveCount(0);
 });
 
+test('a card that goes to Deft for a permission after the press sees to its own line when it is saved', async ({ page }) => {
+  standInOnly(page, 'a permission that is taken back');
+  await open(page, 'asks');
+  const asks = (on: boolean) => page.evaluate((on) => { (window.standIn as unknown as { options: { asks: boolean } }).options.asks = on; }, on);
+  await asks(false);
+  await openRow(page, 'proof');
+  await more(page, 'Make an event');
+  const event = card(page, 'New event'), save = event.getByRole('button', { name: /^Save/ });
+  await event.locator('#event-title').fill('Look at the proof');
+  await expect(save).toBeVisible();
+  await asks(true);
+  await save.click();
+  await expect(line(page)).toContainText('“Look at the proof” was not saved in Deft.');
+  await settled(page);
+  await toasts(page).getByRole('button', { name: 'Allow in Deft' }).click();
+  await expect(event.locator('#event-title')).toHaveValue('Look at the proof');
+  await expect(line(page)).toHaveCount(1);
+  await save.click();
+  await expect(page.locator('a.chip')).toHaveCount(1);
+  await expect(line(page)).toHaveCount(0);
+});
+
 test('"Open it again" in a message asks before it takes the place of a card with something typed in it', async ({ page }) => {
   standInOnly(page, 'Deft refuses with words of our own');
   await open(page);

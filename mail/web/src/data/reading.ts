@@ -5,9 +5,10 @@
 import type { DeftLink, Message } from '../../../shared/types.ts';
 import { begunIn, moveNote } from '../deft/notes.ts';
 import { load, Trouble } from './client.ts';
+import { answer } from './copy.ts';
 import { KEEP_IN_MEMORY, type Mail } from './mail.ts';
 import { missing as textsFor } from './tidy.ts';
-import { keysOf, type Waiting } from './waiting.ts';
+import { keysOf, pressOf, type Waiting } from './waiting.ts';
 
 const TEXTS = 25;
 /** So often the copy is put in order. */
@@ -81,14 +82,37 @@ export async function fill(m: Mail) {
   } catch { /* the next event starts it again */ } finally { m.filling = false; }
 }
 
+/** The pages that were open when somebody looked last. */
+const wereOpen = new WeakMap<Mail, ReadonlySet<string>>();
 /**
- * These are in Deft. What nobody knew about one of them is settled. Where another one was made anew for it and was refused, only that is left to say.
- * One that Deft has certainly refused was not made by its own press, so what is there came from the same card in another window, and what was typed here can be missing in it (`elsewhere` in out.ts).
+ * What was pressed in a page that was closed before it had left. A page that starts finds it in the store, and so does one that stays open, as soon as another one has gone: otherwise nobody would see it, and it would not go out.
+ * A browser that can not say which pages are open leaves it to the next one that starts.
+ */
+export async function left(m: Mail) {
+  const { life } = m, press = () => [...m.waiting, ...m.unsure].map((one) => pressOf(one.what)), knew = press(), open = await m.open_(), were = wereOpen.get(m);
+  if (!open || m.phase !== 'in' || (were && [...were].every((one) => open.has(one)))) return;
+  const all = await m.copy?.in(['waiting'], 'readonly', (store) => answer(store('waiting').getAll()) as Promise<Waiting[]>);
+  if (!all || life !== m.life) return;
+  wereOpen.set(m, open);
+  const theirs = (one: Waiting) => one.by !== undefined && one.by !== m.name && !open.has(one.by) && ![...knew, ...press()].includes(pressOf(one.what));
+  if (!all.some(theirs)) return;
+  // The words and the files of a mail that goes with it.
+  await m.catchUp();
+  if (life !== m.life) return;
+  const mine = all.filter(theirs), sorted = (some: Waiting[]) => some.sort((a, b) => a.n - b.n);
+  m.waiting = sorted([...m.waiting, ...mine.filter((one) => !one.open)]); m.unsure = sorted([...m.unsure, ...mine.filter((one) => one.open)]);
+  m.lay(); m.changed();
+  void m.run();
+}
+
+/**
+ * These are in Deft. What nobody knew about a file is settled. Where another one was made anew for it and was refused, only that is left to say.
+ * What was typed on a card can be missing in it, because the same card can have been saved in another window with other words: `elsewhere` in out.ts sees to that.
  */
 export function found(m: Mail, links: DeftLink[]) {
   for (const one of m.unsure) {
     const [key, instead] = keysOf(one).map((key) => links.some((link) => link.key === key));
-    if (key && one.open?.no && one.what.is === 'ask' && one.what.card) void load(() => import('./out.ts')).then((out) => out.elsewhere(m, one)).catch(() => { /* It stands there as it is. */ });
+    if (key && one.what.is === 'ask' && one.what.card) void load(() => import('./out.ts')).then((out) => out.elsewhere(m, one)).catch(() => { /* It stands there as it is. */ });
     else if (key) m.settled(one);
     else if (instead && one.open?.again) { const now: Waiting = { ...one, open: { text: one.open.again, fix: null, no: true } }; m.unsure = m.unsure.map((x) => (x === one ? now : x)); m.keepWaiting(now); m.changed(); }
   }
