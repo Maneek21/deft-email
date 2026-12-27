@@ -36,7 +36,7 @@ const give = (ask: Making, id: string, title: string, done: string, open: string
   close();
   // This press takes the place of what stood there of it, and of the one that it is made anew for. When it is refused, one line speaks of both (`refused` in data/out.ts).
   const all = mail.unsureFor(id), mine = from ?? all.filter((one) => one.open?.no && makes(one)?.in.key === kept.key).at(-1)?.n;
-  for (const one of all) if (keysOf(one).some((key) => key === kept.key || key === kept.instead) && !(one.open?.no && one.n !== mine)) mail.settled(one);
+  for (const one of all) if ((one.n === from || keysOf(one).some((key) => key === kept.key || key === kept.instead)) && !(one.open?.no && one.n !== mine)) mail.settled(one);
   void became(mail.make(ask, id, card), id, title, done, open, () => reopen(card, id));
 };
 

@@ -220,6 +220,8 @@ function slower(m: Mail, one: Waiting, answer: DeftLink) {
 /** What was typed on this card stands above the mail, with a key of its own from now on. */
 function apart(m: Mail, one: Waiting, text: string) {
   const what = one.what as Extract<Pressed, { is: 'ask' }>, key = crypto.randomUUID(), { instead: _, first: __, ...kept } = what.card!.kept;
+  // The old press goes from the store first: otherwise it would lie there beside this one, and go out again after a reload.
+  void m.copy?.dropWaiting(one.n);
   lose(m, { ...one, what: { ...what, ask: { ...what.ask, in: { ...what.ask.in, key } }, card: { ...what.card, kept: { ...kept, key, was: kept.key } } } as Pressed }, { text, fix: 'Open it again to save this one as well.', no: true });
 }
 const FROM_ANOTHER = 'One from another window is there already. What you typed here can be missing in it.';
@@ -268,10 +270,9 @@ export function lose(m: Mail, one: Waiting, how: NonNullable<Waiting['open']>): 
   const { taken: _, tried, ...rest } = one, open: Waiting = { ...rest, ...(tried && !how.no ? { tried } : {}), open: how }, { key } = makes(one)!.in;
   m.waiting = m.waiting.filter((x) => x.n !== one.n);
   const there = isThere(m, one, key);
-  if (there) void m.copy?.dropWaiting(one.n);
   // Then what is there came from another window (`elsewhere`).
   if (there && how.no && one.what.is === 'ask' && one.what.card) { apart(m, one, FROM_ANOTHER); return false; }
-  if (there) { m.tell_(one.n, there); return true; }
+  if (there) { void m.copy?.dropWaiting(one.n); m.tell_(one.n, there); return true; }
   // Two pages can come to this for the same press. Two that were refused with other words are two.
   m.unsure = [...m.unsure.filter((x) => makes(x)!.in.key !== key || (x.open?.no && pressOf(x.what) !== pressOf(one.what))), open];
   m.keepWaiting(open);
