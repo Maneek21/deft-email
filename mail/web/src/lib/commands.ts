@@ -128,8 +128,15 @@ export function onKey(event: KeyboardEvent) {
   const take = (one: Command | undefined) => { if (!one) return; event.preventDefault(); if (!one.ready || one.ready()) one.run(); };
   // In the text of a mail the editor decides: marked words become a link, and otherwise it opens the same list.
   if (key === 'mod+k') { if (at('[data-editor]')) return; event.preventDefault(); if (s.overlay?.kind === 'palette') closeTop(); else openOver('palette'); return; }
-  if (key === 'Escape') { event.preventDefault(); return back(); }
+  if (key === 'Escape') { event.preventDefault(); if (begins.soon && !s.overlay && !windowOpen()) return begins.soon.end(); return back(); }
   if (typing || (!bySecondHand(event) && (event.altKey || (isMac ? event.ctrlKey : event.metaKey)))) return;
+  // An answer that has not begun yet: what is typed goes into it.
+  const { soon } = begins;
+  if (soon && !s.overlay && !windowOpen() && !key.startsWith('mod+')) {
+    const { typed } = soon, now = event.key === 'Backspace' ? typed.slice(0, -1) : event.key === 'Enter' ? `${typed}\n` : event.key.length === 1 ? typed + event.key : null;
+    if (now !== null) { event.preventDefault(); soon.typed = now; }
+    return;
+  }
   if (key === '?') return take(KEYS.get(key));
   if (!free(s)) return;
   if (/^(shift\+)?(Enter| )$/.test(key) && at(press)) return;

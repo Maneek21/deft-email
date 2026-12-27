@@ -11,12 +11,12 @@ import { compose } from '../write/index.tsx';
 import { bringSetup, Setup } from '../setup/index.tsx';
 import { bringMenus, useMedia, usePhone } from './bits.tsx';
 import { ChosenBar, List, Nothing, Results } from './List.tsx';
-import { Broken, BrokenWindow, Fence, part } from './Part.tsx';
+import { Broken, BrokenWindow, Fence, Later, part } from './Part.tsx';
 import { PersonRow, Places, Sidebar, useWideMenu } from './Shell.tsx';
 
 // The list is on the screen first. What a thread needs comes right after it, and then what the settings need.
 const Thread = part(() => import('./Thread.tsx'), (it) => it.Thread, { say: (it) => <Broken {...it} back={isPhone() ? leaveThread : null} /> }), Rail = part(() => import('./Rail.tsx'), (it) => it.Rail, { wait: <span className="skeleton" /> }), SignIn = part(() => import('./SignIn.tsx'), (it) => it.SignIn), Asking = part(() => import('./SignIn.tsx'), (it) => it.Asking), Gate = part(() => import('./SignIn.tsx'), (it) => it.Gate);
-const Overlays = part(() => import('./Overlays.tsx'), (it) => it.Overlays, { say: (it) => <BrokenWindow {...it} onClose={closeOverlay} /> }), Tooltips = part(() => import('./Floating.tsx'), (it) => it.Tooltips, { say: () => null }), Toasts = part(() => import('./Toasts.tsx'), (it) => it.Toasts, { say: () => null }), ThreadBar = part(() => import('./ThreadBar.tsx'), (it) => it.ThreadBar, { wait: <nav className="bottom" />, say: () => null });
+const Overlays = part(() => import('./Overlays.tsx'), (it) => it.Overlays, { say: (it) => <BrokenWindow {...it} onClose={closeOverlay} /> }), Tooltips = part(() => import('./Floating.tsx'), (it) => it.Tooltips, { say: (it) => <Later {...it} /> }), Toasts = part(() => import('./Toasts.tsx'), (it) => it.Toasts, { say: (it) => <Later {...it} /> }), ThreadBar = part(() => import('./ThreadBar.tsx'), (it) => it.ThreadBar, { wait: <nav className="bottom" />, say: (it) => <Later {...it} /> });
 
 /** One place in the bar at the foot of a phone. */
 export const BarItem = ({ icon: Icon, label, run, on }: { icon: LucideIcon; label: string; run: () => void; on?: boolean }) => <button type="button" onClick={run} aria-current={on ? 'page' : undefined}><Icon size={20} strokeWidth={1.5} aria-hidden="true" /><span>{label}</span></button>;

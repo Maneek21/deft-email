@@ -126,7 +126,7 @@ export async function end(d: Drafts, id: string): Promise<void> {
     if (!error.passing) { d.host.forget(id, undefined); d.leaving.delete(draft); d.leaving.delete(one.key); return; }
     d.thrown.set(id, thrown);
     d.bring(id);
-    d.host.say('The draft is still there. Email could not be reached.', 'Delete it again when you are back online.');
+    d.host.say('The draft is still there. Email could not be reached.', 'Delete it again when Email can be reached.');
     return;
   }
   d.leaving.delete(draft); d.leaving.delete(one.key);

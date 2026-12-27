@@ -1,6 +1,6 @@
 /** What else people call the commands: the words of the programs that they come from. And the commands that Ctrl K offers only to somebody who looks for them. It comes with the windows. */
 import type { Command } from './commands.ts';
-import { mail, set, type SetPart } from './store.ts';
+import { framed, mail, set, type SetPart } from './store.ts';
 
 const ALSO: Record<string, string> = {
   archive: 'done file away', snooze: 'later remind', remind: 'follow up nudge', star: 'flag important pin', label: 'tag category folder', move: 'folder file', read: 'seen', unread: 'not read', spam: 'junk report phishing', delete: 'trash bin remove', rule: 'rules filter filters automatic', undo: 'take back',
@@ -10,9 +10,12 @@ const ALSO: Record<string, string> = {
   'set-boxes': 'account share team alias blocked addresses disconnect', signature: 'footer', 'set-rules': 'filter filters', 'set-replies': 'templates canned snippets quick parts', 'set-agents': 'ai assistant key', 'set-here': 'notifications notices install app default', 'set-ways': 'undo send pictures images colors colours notifications', connect: 'add account another', labels: 'new rename delete label folder manage', 'sign-out': 'log out logout leave',
 };
 const settings = (id: string, name: string, at: SetPart): Command => ({ id, name, note: 'Settings', keys: [], group: 'Go to', run: () => set({ setup: at }) });
+const manages = () => Boolean(mail.me?.mailboxes.some((one) => one.may === 'manage'));
 /** They stand in the settings, where most people look for them once. */
 export const seldom = (): Command[] => [
-  settings('signature', 'Signature', 'boxes'), settings('set-rules', 'Rules', 'rules'), settings('set-replies', 'Saved replies', 'replies'), settings('set-boxes', 'Mailboxes', 'boxes'), settings('set-ways', 'Preferences', 'ways'), settings('set-agents', 'Agents', 'agents'), settings('set-here', 'This device', 'here'),
+  // Only what stands there for this person.
+  ...(manages() ? [settings('signature', 'Signature', 'boxes'), settings('set-agents', 'Agents', 'agents')] : []), ...(framed ? [] : [settings('set-here', 'This device', 'here')]),
+  settings('set-rules', 'Rules', 'rules'), settings('set-replies', 'Saved replies', 'replies'), settings('set-boxes', 'Mailboxes', 'boxes'), settings('set-ways', 'Preferences', 'ways'),
   { id: 'connect', name: 'Connect a mailbox', keys: [], group: 'Go to', run: () => set({ setup: 'connect' }) },
   ...(mail.me?.mailboxes.some((one) => one.may !== 'read') ? [{ id: 'labels', name: 'Change labels and folders', keys: [], group: 'Go to' as const, run: () => set({ overlay: { kind: 'labels' } }) }] : []),
   { id: 'sign-out', name: 'Sign out', keys: [], group: 'Go to', run: () => set({ overlay: { kind: 'sign-out' } }) },

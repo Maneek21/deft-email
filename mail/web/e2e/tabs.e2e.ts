@@ -1,7 +1,7 @@
 /** Two tabs of one browser, a tab that dies, an answer that gets lost: what was written stays, and a mail goes once, as it was seen. On the real server, which has the last word on what truly happened. */
 import { expect, type Page } from '@playwright/test';
 import { asked, composer, editor, file, fresh, goTo, later, reply, saved, send, stop, toasts } from './hand.ts';
-import { agree, open, openRow, row, settled, tab, test, turn } from './page.ts';
+import { agree, isPhone, open, openRow, row, settled, tab, test, turn } from './page.ts';
 import type { RealSite } from './real.ts';
 
 test.skip(({ real }) => !real, 'The stand-in lives in one tab.');
@@ -113,6 +113,7 @@ test('a mail whose answer is lost, in a tab that is then closed: the next one sa
   await send(page);
   await expect.poll(() => behind!.lostNow).toBe(1);
   await expect(waitsLine(page)).toContainText('Nobody knows yet whether your reply has gone out.');
+  if (!isPhone(page)) await expect(row(page, 'lead')).toContainText('May have gone out');
   const two = await tab(page, false);
   await page.close();
   await two.goto(behind!.rig.config.url);

@@ -12,7 +12,7 @@ import { firstName, gist, names, pieces, unanswered } from '../lib/text.ts';
 import { enter, leave } from '../search/enter.ts';
 import { compose } from '../write/index.tsx';
 import { IconButton, usePhone } from './bits.tsx';
-import { part } from './Part.tsx';
+import { Later, part } from './Part.tsx';
 import { LabelMark, useWideMenu } from './Shell.tsx';
 import { STATE } from '../lib/sending.ts';
 
@@ -20,11 +20,11 @@ import { STATE } from '../lib/sending.ts';
 export const Results = part(() => import('../search/index.tsx'), (it) => it.Results);
 // Drafts, what is on its way, and the bar over chosen rows come after the first list.
 /** What is wrong, and the automatic reply for as long as it is on. */
-const Notices = part(() => import('./Notices.tsx'), (it) => it.Notices, { say: () => null });
+const Notices = part(() => import('./Notices.tsx'), (it) => it.Notices, { say: (it) => <Later {...it} /> });
 /** On its way while the mail is read. The first rows are drawn together with it, so it pushes nothing down. They do not wait for it longer than a moment. */
 const notices = { here: false, come: Promise.race([Notices.ahead(), new Promise((go) => { setTimeout(go, 3000); })]).then(() => { notices.here = true; }) };
 /** What a place is for, while there is nothing in it. */
-export const Nothing = part(() => import('./Empty.tsx'), (it) => it.Nothing, { say: () => null });
+export const Nothing = part(() => import('./Empty.tsx'), (it) => it.Nothing, { say: (it) => <Later {...it} /> });
 /** Whether there is anything of that to say. */
 const isAmiss = (m: typeof mail, box: string | null) => !m.line.up || inView(m.me?.mailboxes, box).some((one) => one.away || one.cannotSend || one.health.state !== 'live');
 const DraftRow = part(() => import('./Seldom.tsx'), (it) => it.DraftRow), OutRow = part(() => import('./Seldom.tsx'), (it) => it.OutRow);
@@ -32,6 +32,7 @@ export const ChosenBar = part(() => import('./Seldom.tsx'), (it) => it.ChosenBar
 
 /** How rows follow a finger and close up. It comes right after the first list. */
 let motion: typeof import('./motion.ts') | null = null;
+const bringMotion = () => void fetched(() => import('./motion.ts')).then((it) => { motion = it; }, () => {});
 /** How high a row is, with letters as they come. */
 const SIZE = { desk: { big: 72, small: 54, head: 38, none: 40 }, phone: { big: 84, small: 64, head: 46, none: 48 } };
 const isBig = (row: ThreadRow, flat: boolean) => !flat && row.group !== 'rest';
@@ -41,8 +42,8 @@ const Row = memo(function Row({ row, found, marks, top, height, current, chosen,
   const { id } = row;
   useToday();
   const writer = useMail((m) => { const [who] = m.writers.get(id) ?? []; return who && who !== m.me?.person.id ? m.person(who) : undefined; });
-  // Send was pressed, and it is still here: without a line, or while a file goes up.
-  const held = useMail((m) => { const one = m.drafts.ofThread(id); return Boolean(one && m.sending(one.id) && (!m.line.up || m.uploads.of(one.id).length)); });
+  // Send was pressed, so it is no draft. While it is still here that is said, and also when nobody can say yet whether it has gone.
+  const held = useMail((m) => { const one = m.drafts.ofThread(id), sent = one && m.sending(one.id); return !sent ? null : m.inDoubt(sent) ? 'May have gone out' : !m.line.up || m.deftAway || m.uploads.of(one.id).length ? 'Waits to go out' : ''; });
   const mailbox = useMail((m) => (box ? undefined : m.mailbox(row.mailbox))), may = useMail((m) => maySort(id, m)), names_ = names(row);
   const state = row.sending && row.sending !== 'accepted' ? row.sending : null, wrong = state && STATE[state].wrong;
   const line: ReactNode = writer ? <span className="tone-progress"><PenLine size={12} aria-hidden="true" /> {firstName(writer)} is replying</span>
@@ -52,7 +53,7 @@ const Row = memo(function Row({ row, found, marks, top, height, current, chosen,
   const later = () => set({ overlay: { kind: waits ? 'remind' : 'snooze', ids: [id] } });
   /** The finger did more than press. */
   const moved = useRef(false);
-  const down = (event: React.PointerEvent<HTMLElement>) => { if (!event.isPrimary) return; moved.current = false; motion?.follow(event.nativeEvent, event.currentTarget, moved, { right: () => archive([id]), left: later, long: () => choose(id) }); };
+  const down = (event: React.PointerEvent<HTMLElement>) => { if (!event.isPrimary) return; moved.current = false; if (!motion) bringMotion(); motion?.follow(event.nativeEvent, event.currentTarget, moved, { right: () => archive([id]), left: later, long: () => choose(id) }); };
   const press = (event: React.MouseEvent) => {
     if (moved.current) return;
     if (event.shiftKey) return toggleSelect(id, true);
@@ -73,7 +74,7 @@ const Row = memo(function Row({ row, found, marks, top, height, current, chosen,
           <span className="row-1"><span className="row-names"><span className="sr-only">{row.unread ? 'Unread. ' : ''}</span><bdi><Marked text={names_} marks={marks} /></bdi>{row.count > 1 && <span className="row-count"><span className="sr-only">, </span>{row.count}<span className="sr-only"> messages. </span></span>}</span>
             {row.starred && <Star size={12} strokeWidth={1.7} className="row-star" role="img" aria-label="Starred" />}{row.files > 0 && <Paperclip size={12} strokeWidth={1.7} className="row-clip" role="img" aria-label="Has a file" />}<time dateTime={new Date(row.at).toISOString()}>{when(row.at)}</time></span>
           <span className="row-2"><span className="row-subject" dir="auto"><Marked text={row.subject || '(no subject)'} marks={marks} />{!tall && <span className="row-snippet"> {found !== undefined ? pieces(found).map(([words, is], i) => (is ? <mark key={i}>{words}</mark> : words)) : line ?? snippet}</span>}</span>
-            {held ? <span className="row-box">Waits to go out</span> : (draft || (row.draft && !mail.drafts.leaving.has(row.draft))) && <span className="row-draft">Draft</span>}<Labels ids={row.labels} not={label} />{mailbox?.shared && <span className="row-box">{mailbox.name}</span>}</span>
+            {held ? <span className="row-box">{held}</span> : held === null && (draft || (row.draft && !mail.drafts.leaving.has(row.draft))) && <span className="row-draft">Draft</span>}<Labels ids={row.labels} not={label} />{mailbox?.shared && <span className="row-box">{mailbox.name}</span>}</span>
           {tall && <span className="row-3"><span className="row-why" dir="auto">{line ?? snippet}</span>{row.due && !wrong ? <span className="due" data-soon={dayDiff(row.due) <= 1 || undefined}><Clock size={11} strokeWidth={2} aria-hidden="true" /><span className="sr-only">Due </span>{dueWord(row.due)}</span> : null}</span>}
         </button>
         <label className="row-check"><input type="checkbox" checked={chosen} tabIndex={tab ? 0 : -1} aria-label={`Choose ${row.subject}`} onChange={() => {}} onClick={(event) => toggleSelect(id, event.shiftKey)} /></label>
@@ -116,7 +117,7 @@ export function Rows({ items, flat, marks }: { items: Item[]; flat: boolean; mar
   const waits = useApp((s) => s.where === 'waiting' && s.search === null);
   const filling = useMail((m) => fills(m, box)), drafted = useMail((m) => m.drafts.all.size ? m.drafts.list().map((one) => one.body.thread ?? '').join(' ') : '');
   const up = useMail((m) => m.line.up);
-  useEffect(() => { if (!motion) void fetched(() => import('./motion.ts')).then((it) => { motion = it; }, () => {}); }, [up]);
+  useEffect(() => { if (!motion) bringMotion(); }, [up]);
   const k = useSyncExternalStore(onLetters, letters), size = useMemo(() => { const { big, small, head, none } = phone ? SIZE.phone : SIZE.desk; return { big: big * k, small: small * k, head: head * k, none: none * k }; }, [phone, k]);
   const { tops, heights, total, index } = useMemo(() => {
     const tops_ = new Float64Array(items.length), heights_ = new Float64Array(items.length), index_ = new Map<string, number>();
@@ -159,14 +160,16 @@ export function Rows({ items, flat, marks }: { items: Item[]; flat: boolean; mar
     was.current = { tops, index, scroll: el.scrollTop };
     measure();
   });
-  // A line over the list that comes or goes moves nothing under the eyes of whoever has scrolled down.
+  // A line over the list that comes or goes moves nothing under the eyes of whoever has scrolled down, also when the rows change in the same moment.
+  const look = useRef(measure);
+  look.current = measure;
   useEffect(() => {
     const el = scroll.current!, place = () => el.getBoundingClientRect().top - el.closest('.list')!.getBoundingClientRect().top;
     let top = place();
-    const watch = new ResizeObserver(() => { const by = place() - top; top += by; if (by && el.scrollTop > 2) el.scrollTop += by; measure(); });
+    const watch = new ResizeObserver(() => { const by = place() - top; top += by; if (by && el.scrollTop > 2) el.scrollTop += by; look.current(); });
     watch.observe(el);
     return () => watch.disconnect();
-  }, [measure]);
+  }, []);
 
   const followed = useRef<string | null>(null);
   // The chosen row stays in sight, and takes the keyboard with it when the keyboard is in the list.
@@ -237,9 +240,10 @@ export function List() {
   const items = useSteady(useMemo(() => itemsOf(mail, { where, box, label }, collapsed), [rev, where, box, label, collapsed])); // eslint-disable-line react-hooks/exhaustive-deps
   // What has left the list is not chosen any more, before anybody can press something.
   useLayoutEffect(prune, [items, found, search, chosen]);
-  const amiss = useMail((m) => isAmiss(m, box)) || news, [, draw] = useState(0), first = useRef(true);
-  useEffect(() => { if (!notices.here) void notices.come.then(() => draw(1)); }, []);
-  if (notices.here || (items.length && !amiss)) first.current = false;
+  const amiss = useMail((m) => isAmiss(m, box)) || news, [here, draw] = useState(notices.here), first = useRef(true);
+  // They can come between the first drawing of the list and this.
+  useEffect(() => { if (!here) void notices.come.then(() => draw(true)); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (here || (items.length && !amiss)) first.current = false;
   const waits = amiss && first.current;
   const place = placeOf(where), mark = label ? labels.get(label) : undefined, name = label ? mark?.name ?? 'Label' : place.name, flat = where !== 'inbox', drawer = phone || framed || !wide;
   const title = <h1 className="place-title ellipsis">{search?.trim() || (phone && search !== null) ? 'Search' : name}</h1>;

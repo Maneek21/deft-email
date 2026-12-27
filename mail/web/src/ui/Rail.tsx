@@ -7,7 +7,7 @@ import { notesOf, noting, waitingNotes } from '../deft/notes.ts';
 import { show } from '../lib/actions.ts';
 import { intoThread } from '../lib/commands.ts';
 import { addNote } from '../lib/deeds.ts';
-import { mail, set, useApp, useMail } from '../lib/store.ts';
+import { mail, set, useApp, useMail, whenBack } from '../lib/store.ts';
 import { dayDiff, dueWord, when, whenFull } from '../lib/time.ts';
 import { monthName } from '../lib/dates.ts';
 import { fileKind } from '../lib/files.ts';
@@ -30,7 +30,7 @@ const Waits = ({ name, icon }: { name: string; icon: React.ReactNode }) => <li><
 
 /** What Deft already knows, beside the mail: who this is, the work, the files, and what colleagues say among themselves. */
 export function Rail() {
-  const id = useApp((s) => s.current)!, panel = useMail((m) => m.panels.get(id)), made = useMail((m) => m.links.get(id) ?? NOTHING), unknown = useMail((m) => m.unknown.has(id)), row = useMail((m) => m.book.row(id)), shared = useMail((m) => m.mailbox(m.book.row(id)?.mailbox ?? '')?.shared ?? false), up = useMail((m) => m.line.up);
+  const back = useMail(whenBack), id = useApp((s) => s.current)!, panel = useMail((m) => m.panels.get(id)), made = useMail((m) => m.links.get(id) ?? NOTHING), unknown = useMail((m) => m.unknown.has(id)), row = useMail((m) => m.book.row(id)), shared = useMail((m) => m.mailbox(m.book.row(id)?.mailbox ?? '')?.shared ?? false), up = useMail((m) => m.line.up);
   useBeside(id);
   // What came out of this thread first, whatever became of it. Then what is open with the same person.
   const both = (kind: DeftLink['kind'], known: DeftLink[] = []) => { const mine = made.filter((one) => one.kind === kind), ids = new Set(mine.map((one) => one.id)); return [...mine, ...known.filter((one) => !ids.has(one.id) && !one.gone && !isDone(one))].slice(0, 6); };
@@ -43,7 +43,7 @@ export function Rail() {
     <section aria-label="Contact">{them ? <>
       <div className="rail-person"><Avatar who={them} size={40} /><div className="grow"><h3 className="ellipsis" title={nameOf(them)}>{nameOf(them)}</h3>{them.name && <p className="quiet ellipsis" title={them.email}>{them.email}</p>}</div></div>
       {panel && <p className="rail-about">{!panel.teamKnown ? '' : panel.team ? 'In your team. ' : 'Not in your team. '}{panel.count === 0 ? 'Has not written to you yet.' : `${many(panel.count, 'message')} from them${panel.firstAt ? `${panel.count === 1 ? ', in' : ', the first in'} ${monthName(panel.firstAt)}` : ''}.`}</p>}</> : up && <div className="rail-person" aria-hidden="true"><span className="skeleton face-wait" /><div className="grow rail-wait"><span className="skeleton" style={{ width: '55%' }} /><span className="skeleton" style={{ width: '85%' }} /></div></div>}
-      {!panel && !unknown && (up ? <div className="rail-about rail-wait" aria-hidden="true"><span className="skeleton" /><span className="skeleton" style={{ width: '50%' }} /></div> : <p className="rail-about quiet">Details show when you are back online.</p>)}</section>
+      {!panel && !unknown && (up ? <div className="rail-about rail-wait" aria-hidden="true"><span className="skeleton" /><span className="skeleton" style={{ width: '50%' }} /></div> : <p className="rail-about quiet">Details show {back}.</p>)}</section>
     <div className="rail-rest"><section aria-label="Tasks">
       <div className="rail-title"><h3>Tasks</h3><IconButton icon={Plus} size={14} label="Make a task" keys="T" onClick={() => set({ overlay: { kind: 'task', id } })} /></div>
       {tasks.length + newTasks.length ? <ul>{newTasks.map((name, i) => <Waits key={`waits-${i}`} name={name} icon={<Circle size={14} aria-hidden="true" />} />)}{tasks.map((one) => {

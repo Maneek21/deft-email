@@ -135,10 +135,11 @@ export function markRead(ids: string[], read: boolean) {
   set({ selected: new Set(), overlay: null });
   if (done) toast(`${threads(ids.length)} marked ${read ? 'read' : 'unread'}.`, { ...done, ms: 4000 });
 }
+export const lacksStar = (ids: string[]) => ids.some((id) => maySort(id) && !mail.book.row(id)?.starred);
 export function toggleStar(ids = targets()) {
   ids = ids.filter((id) => maySort(id));
   if (!ids.length) return;
-  const star = ids.some((id) => !mail.book.row(id)?.starred), done = mail.act(ids, { do: 'star', star });
+  const star = lacksStar(ids), done = mail.act(ids, { do: 'star', star });
   set({ selected: new Set() });
   if (done) toast(star ? `${threads(ids.length)} starred.` : ids.length === 1 ? 'Star removed.' : 'Stars removed.', { ...done, ms: 4000 });
 }

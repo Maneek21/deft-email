@@ -6,7 +6,7 @@ import { MOD, runCommand } from '../lib/commands.ts';
 import { asksToSend, draftsOf, outgoing, waitingOf, WHERE } from '../lib/lists.ts';
 import { framed, get, LARGE, mail, set, useApp, useMail } from '../lib/store.ts';
 import { Avatar, IconButton, Kbd, LOGO, MenuButton, useMedia } from './bits.tsx';
-import { part } from './Part.tsx';
+import { Later, part } from './Part.tsx';
 
 export const ICON: Record<Where, LucideIcon> = { inbox: Inbox, starred: Star, snoozed: Clock, waiting: Bell, drafts: FileText, scheduled: CalendarClock, sent: Send, archive: Archive, all: Mails, spam: ShieldAlert, bin: Trash2 };
 /** The page with names in its menu: by choice, and only when there is room. Before anybody has chosen, a large screen has them. */
@@ -39,7 +39,7 @@ export function MainPlaces({ named, rest: more, onGo }: { named?: boolean; rest?
 }
 
 /** The menu with names. The first places stand there from the beginning, and the rest comes below them. */
-export const Places = part(() => import('./Places.tsx'), (it) => it.Places, { wait: <nav aria-label="Places" className="places"><p className="nav-label">Mail</p><MainPlaces named /></nav> }), PersonRow = part(() => import('./Places.tsx'), (it) => it.PersonRow, { say: () => null });
+export const Places = part(() => import('./Places.tsx'), (it) => it.Places, { wait: <nav aria-label="Places" className="places"><p className="nav-label">Mail</p><MainPlaces named /></nav> }), PersonRow = part(() => import('./Places.tsx'), (it) => it.PersonRow, { say: (it) => <Later {...it} /> });
 // On its way at once where it will stand.
 if (!framed && matchMedia(ROOM).matches && (get().wide ?? matchMedia(LARGE).matches)) for (const one of [Places, PersonRow]) one.ahead();
 /** The menu of the page at its own address. In Deft there is none: Deft has its own beside the frame. */

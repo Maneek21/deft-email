@@ -9,6 +9,7 @@ import { Empty } from '../ui/Empty.tsx';
 import { Rows, Skeleton } from '../ui/List.tsx';
 import { enter, leave } from './enter.ts';
 import { deleted, useSearch } from './find.ts';
+import { FIELDS } from './here.ts';
 import { usePeople } from './people.ts';
 import { HELP, lastWord, marksOf, swapLast } from './words.ts';
 import './search.css';
@@ -21,8 +22,8 @@ function People({ text }: { text: string }) {
   return word && people.length ? <div className="search-people" role="group" aria-label="People">{people.map((one) => <button key={one.email} type="button" className="pill" title={one.email} onClick={() => put(swapLast(text, one))}><span className="ellipsis">From {nameOf(one)}</span></button>)}</div> : null;
 }
 
-/** Nothing stands behind "from:" yet, so nothing is asked, and nobody hears that nothing was found. */
-const isBegun = (text: string) => /^-?[a-z_]+:$/i.test(text.trim());
+/** Nothing stands behind "from:" yet, so nothing is asked, and nobody hears that nothing was found. "Invoice:" is a word like any other. */
+const isBegun = (text: string) => { const [, field] = /^-?([a-z_]+):$/i.exec(text.trim()) ?? []; return field !== undefined && FIELDS.test(field.toLowerCase()); };
 export function Results({ text: typed_ }: { text: string }) {
   const text = isBegun(typed_) ? '' : typed_, box = useApp((s) => s.box), name = useMail((m) => (box ? m.mailbox(box)?.name : null)), rev = useMail((m) => m.book.rev), { found, busy, next, again } = useSearch(text, box), typed = found?.text ?? '';
   const marks = useMemo(() => marksOf(typed), [typed]);

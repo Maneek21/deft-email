@@ -92,6 +92,10 @@ test('a word such as from: that is only begun finds nothing yet, and nobody is t
   await expect(page.getByText('Nothing found')).toHaveCount(0);
   await page.keyboard.type('hanne');
   await expect(page.locator('.search-line')).toContainText('5 threads found');
+  // A word that ends like that is a word.
+  await page.getByRole('searchbox').fill('Paper:');
+  await expect(page.locator('.search-help')).toHaveCount(0);
+  await expect(page.locator('.search-line, .empty').first()).toBeVisible();
 });
 test('Ctrl K knows the words of other programs, leads to what stands in the settings, and to the search when nothing fits', async ({ page }) => {
   test.skip(isPhone(page));
@@ -101,6 +105,8 @@ test('Ctrl K knows the words of other programs, leads to what stands in the sett
   await command(page, 'templates');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'Saved replies' })).toBeInViewport();
+  // The keyboard goes along, and a screen reader says where one is.
+  for (const [typed, name] of [['signature', 'Mailboxes'], ['preferences', 'Preferences'], ['this device', 'This device']] as const) { await command(page, typed); await page.keyboard.press('Enter'); await expect(page.getByRole('heading', { name, exact: true })).toBeFocused(); }
   await page.keyboard.press('Escape');
   await command(page, 'coffee beans');
   await page.keyboard.press('Enter');
@@ -139,6 +145,7 @@ test('the right button opens the menu of the row under it, and of all that are c
   await open(page);
   const menu = page.getByRole('menu', { name: 'More' }), main = (id: string) => row(page, id).locator('[data-main]');
   await openRow(page, 'proof');
+  // It says what it will do to all of them, whichever comes first.
   await main('po').click({ button: 'right' });
   await expect(menu).toBeVisible();
   await expect(row(page, 'po')).toHaveAttribute('data-asked', 'true');
@@ -157,6 +164,8 @@ test('the right button opens the menu of the row under it, and of all that are c
   await page.keyboard.press('Escape');
   await main('proof').click({ modifiers: ['Control'] }); await main('home').click({ modifiers: ['Control'] });
   await main('home').click({ button: 'right' });
+  // One of the two has a star already, and gets none taken away.
+  await expect(menu.getByRole('menuitem', { name: /^Star/ })).toBeVisible();
   await menu.getByRole('menuitem', { name: 'Archive' }).click();
   await expect(page.locator('.toasts')).toContainText('2 threads archived.');
 });
@@ -165,10 +174,49 @@ test('R pressed before the text of the mail is here begins the reply as soon as 
   await open(page, 'slow=400');
   await expect(page.locator('.row[data-row]').first()).toBeVisible();
   await page.keyboard.press('j'); await page.keyboard.press('r');
-  // Until then no key is one for the thread.
-  await page.keyboard.press('e');
+  // Until then no key is one for the thread: what is typed is what one answers.
+  await page.keyboard.type('Yess'); await page.keyboard.press('Backspace'); await page.keyboard.type(', e');
   await expect(editor(page)).toBeFocused();
+  await expect(editor(page)).toHaveText('Yes, e');
+  await page.keyboard.type('arly.');
+  await expect(editor(page)).toHaveText('Yes, early.');
   await expect(page.locator('.toast')).toHaveCount(0);
+});
+test('a reply that waits for the text does not open over what the person has gone on to', async ({ page }) => {
+  await open(page, 'slow=900');
+  const main = page.locator('.row[data-row] [data-main]').first(), rest = () => page.waitForTimeout(2200);
+  await expect(main).toBeVisible();
+  if (isPhone(page)) {
+    await main.click();
+    await page.locator('.bottom').getByRole('button', { name: 'Reply', exact: true }).click();
+    await page.goBack();
+    await rest();
+    await expect(page.locator('.composer')).toHaveCount(0);
+    await expect(main).toBeVisible();
+    return;
+  }
+  await page.keyboard.press('j'); await page.keyboard.press('r');
+  await page.locator('.list-top .btn.primary').click();
+  await page.keyboard.type('ada@post.example');
+  await rest();
+  await expect(page.locator('.composer.fresh')).toBeVisible();
+  await expect(page.locator('.composer.fresh')).toContainText('ada@post.example');
+  await page.keyboard.press('Escape');
+  // Escape takes it back.
+  await page.keyboard.press('j'); await page.keyboard.press('r'); await page.keyboard.press('Escape');
+  await rest();
+  await expect(page.locator('.composer')).toHaveCount(0);
+});
+test('an answer without a word that is sent all the same goes out', async ({ page }) => {
+  await open(page);
+  await openRow(page, 'lead');
+  await page.getByRole('button', { name: 'Reply', exact: true }).click();
+  await expect(editor(page)).toBeFocused();
+  const send = page.getByRole('button', { name: 'Send', exact: true });
+  await send.click();
+  await page.getByRole('button', { name: 'Send anyway' }).click();
+  await expect(page.locator('.toasts')).toContainText('Sending');
+  await expect(page.locator('.toasts')).not.toContainText('Not sent');
 });
 test('answered by keys alone: after each Send the keyboard is on the thread in the list, and j goes to the one below', async ({ page }) => {
   test.skip(isPhone(page));

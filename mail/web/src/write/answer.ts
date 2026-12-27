@@ -1,8 +1,8 @@
 /** What an answer begins with: who gets it, its subject and its files. It comes with the thread. */
 import type { Address, Attachment, Message, Thread } from '../../../shared/types.ts';
 import type { Body } from '../data/versions.ts';
-import { get, mail, sends, toast } from '../lib/store.ts';
-import { begins, openDraft, type Mode } from './index.tsx';
+import { mail, sends, toast } from '../lib/store.ts';
+import { asHtml, begins, openDraft, soon, type Mode } from './index.tsx';
 import { whoGets } from './who.ts';
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -22,23 +22,26 @@ function begin(thread: Thread, mode: Exclude<Mode, 'new'>) {
   const people = mode === 'forward' ? { to: [], cc: [] } : whoGets(answered, mode, mine), files: Attachment[] = mode === 'forward' ? [...answered.files.filter((one) => !one.inline), ...(answered.original ? [answered.original] : [])] : [];
   return { mode, mailbox: thread.mailbox, thread: thread.id, answers: answered.id, from, ...people, bcc: [], subject: subjectFor(thread.subject, mode), files };
 }
-/** Starts an answer to this thread, or goes on with the one that is there. */
-export function answer(id: string, mode: Exclude<Mode, 'new'>): void {
-  const thread = mail.threads.get(id), waiting = mail.drafts.ofThread(id);
-  // One draft for each thread: going back to it opens what is there, and another kind of answer turns it into that.
-  if (waiting) { if (waiting.body.mode !== mode && thread && !mail.sending(waiting.id)) turnInto(waiting.id, mode, thread); return openDraft(waiting.id); }
-  if (thread && !sends(mail.mailbox(thread.mailbox))) { toast('You may not send from this mailbox.', { fix: 'Ask whoever shares it with you for more.' }); return; }
-  const body = thread && begin(thread, mode);
+/** Starts an answer to this thread, or goes on with the one that is there. `typed`: what the person has written already, before there was a place for it. `late`: the text of the thread was waited for. */
+export function answer(id: string, mode: Exclude<Mode, 'new'>, typed = '', late = false): void {
+  const thread = mail.threads.get(id), here = () => Boolean(mail.threads.get(id)?.messages.length), waiting = mail.drafts.ofThread(id), turns = waiting && waiting.body.mode !== mode && !mail.sending(waiting.id);
+  if (!waiting && thread && !sends(mail.mailbox(thread.mailbox))) { toast('You may not send from this mailbox.', { fix: 'Ask whoever shares it with you for more.' }); return; }
   // The key came before the text did. The answer begins as soon as it is here, and until then no key is one for the thread. Nobody waits for that longer than a moment.
-  if (!thread && mail.line.up && !mail.missing.has(id)) {
-    begins.soon = true;
-    const end = () => { stop(); clearTimeout(late); begins.soon = false; if (get().current === id) (mail.threads.has(id) ? answer(id, mode) : notHere()); };
-    const stop = mail.subscribe(() => { if (mail.threads.has(id) || mail.missing.has(id) || get().current !== id) end(); }), late = setTimeout(end, 4000);
+  if (!here() && (!waiting || turns) && !late && mail.line.up && !mail.missing.has(id)) {
+    const go = soon(id, (all) => answer(id, mode, all, true), typed), end = () => { stop(); clearTimeout(clock); go(); };
+    const stop = mail.subscribe(() => { if (here() || mail.missing.has(id)) end(); }), clock = setTimeout(end, 4000);
     void mail.open(id);
     return;
   }
+  // One draft for each thread: going back to it opens what is there, and another kind of answer turns it into that.
+  if (waiting) {
+    if (turns && here()) turnInto(waiting.id, mode, thread!);
+    if (typed && !mail.sending(waiting.id)) mail.drafts.write(waiting.id, { html: `${waiting.body.html ?? ''}${asHtml(typed)}` });
+    return openDraft(waiting.id);
+  }
+  const body = thread && begin(thread, mode);
   if (!body) return notHere();
-  openDraft(mail.drafts.write(null, { ...body, html: '', signature: true, quote: true }));
+  openDraft(mail.drafts.write(null, { ...body, html: typed && asHtml(typed), signature: true, quote: true }));
 }
 const notHere = () => { toast('The text of this thread is not here yet.', { ms: 3000 }); };
 begins.answer = answer;

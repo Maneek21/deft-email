@@ -567,7 +567,7 @@ export class Mail {
       return;
     }
     const down = trouble?.silent ?? false;
-    if (!down) this.heardAt = this.world.now();
+    if (!down) { this.heardAt = this.world.now(); this.away = false; }
     if (trouble?.code === 'server-restored') { void this.restored(); return; }
     // The device has its line, and still nobody answers.
     if (down && !this.line.up && this.line.why === 'device' && this.world.online()) { this.line = { ...this.line, why: 'server' }; this.changed(); }
@@ -979,7 +979,7 @@ export class Mail {
     catch (error) {
       if (!(error instanceof Trouble)) throw error;
       this.patchMe(({ settings }) => ({ settings: { ...settings, ...Object.fromEntries(Object.entries(change).filter(([name, value]) => settings[name as keyof typeof settings] === value).map(([name]) => [name, old[name as keyof typeof old]])) } }));
-      this.onSay({ text: `This setting was not saved. ${error.text}`, fix: error.silent ? 'Choose it again when you are back online.' : error.fix });
+      this.onSay({ text: `This setting was not saved. ${error.text}`, fix: error.silent ? 'Choose it again when Email can be reached.' : error.fix });
     } finally { this.choosing--; }
     this.changed();
   }

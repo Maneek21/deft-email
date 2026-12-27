@@ -17,12 +17,14 @@ const heldUntil = (out: Outgoing) => { const most = Date.now() + (mail.me?.setti
 /** Sends a draft and shows for how long it can be taken back. Without a line, or while a file goes up, it waits, and says so. */
 export async function sendDraft(id: string, how: { sure?: boolean; goAt?: number; people?: number } = {}): Promise<void> {
   const fresh = !mail.drafts.all.get(id)?.body.thread;
+  // Asked for first: an empty answer that goes on purpose is no draft that was left without a word, and the editor drops those when it goes.
+  const sent = mail.send(id, how);
   flushSync(() => set({ writing: null, ...(fresh && isPhone() ? { opened: false } : {}) }));
   // The editor had the keyboard. It goes to the thread in the list, so that the next key goes on from there.
   if (document.activeElement === document.body) document.querySelector<HTMLElement>('.row[data-current="true"] [data-main], [data-thread-scroll]')?.focus({ preventScroll: true });
   // An answer that waits says so at the foot of its thread.
   const stop = () => stopSending(id), waits = !fresh ? 0 : !mail.line.up ? toast(`${noLine()}. This goes out ${whenBack()}.`, { undo: stop }) : mail.uploads.of(id).length ? toast('This goes out when its files are uploaded.', { undo: stop }) : 0;
-  const out = await mail.send(id, how);
+  const out = await sent;
   if (waits) dismiss(waits);
   // Another tab has seen to it, or it was taken back by the time the answer came.
   if (out === undefined) return;

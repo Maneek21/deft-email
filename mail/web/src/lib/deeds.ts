@@ -11,7 +11,8 @@ export function hasStep(by: number): boolean {
   const ids = visible(), { current } = get(), there = new Set(ids), all = current ? placeIn(ids, current) : ids, here = current ? all.indexOf(current) : -1;
   return here !== -1 && (by > 0 ? all.slice(here + 1) : all.slice(0, here)).some((id) => there.has(id));
 }
-export const toggleUnread = (ids = targets()) => markRead(ids, ids.some((id) => mail.book.row(id)?.unread));
+export const hasUnread = (ids: string[]) => ids.some((id) => maySort(id) && mail.book.row(id)?.unread);
+export const toggleUnread = (ids = targets()) => markRead(ids, hasUnread(ids));
 export const snooze = (ids: string[], until: number) => change(ids, { do: 'snooze', until }, `Snoozed until ${whenIn(until)}.`, !stillHere('snooze'));
 /** Says so when nobody has answered by then, or not any more. */
 export const remind = (ids: string[], until: number | null) => change(ids, { do: 'remind', at: until }, until === null ? 'You are not reminded any more.' : `If nobody answers, you are reminded ${whenIn(until)}.`, until === null && get().where === 'waiting' && get().search === null);
