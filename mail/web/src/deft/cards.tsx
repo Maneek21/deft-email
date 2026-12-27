@@ -10,11 +10,11 @@ import { bare, guessEvent, guessTask, lastFrom, quoteOf } from './guess.ts';
 import { now, toField } from '../lib/time.ts';
 import { dateHere, fromField } from '../lib/dates.ts';
 import { Kbd } from '../ui/bits.tsx';
-import { differs, fields, openFromFoot, useLeave, useSaving } from '../setup/unsaved.ts';
+import { differs, fields, useLeave, useSaving } from '../setup/unsaved.ts';
 import { Dialog } from '../ui/Dialog.tsx';
 import { allow, askPlaces, WHY } from './allow.ts';
 import type { Card, EventDraft, PageDraft, Project, TaskDraft } from './drafts.ts';
-import { became, linkTo } from './links.tsx';
+import { became, linkTo, reopen } from './links.tsx';
 import { useLook, usePlaces } from './look.ts';
 
 const close = closeOverlay;
@@ -35,7 +35,7 @@ const give = (ask: Making, id: string, title: string, done: string, open: string
   close();
   // This press takes the place of what stood there of it, and of the one that it is made anew for. When it is refused, one line speaks of both (`refused` in data/out.ts).
   for (const one of mail.unsureFor(id)) if (keysOf(one).some((key) => key === card.kept.key || key === card.kept.instead)) mail.settled(one);
-  void became(mail.make(ask, id, card), id, title, done, open, () => openFromFoot({ ...card, id }));
+  void became(mail.make(ask, id, card), id, title, done, open, () => reopen(card, id));
 };
 
 /** Deft lists a hundred projects at once. The others are found by typing. */

@@ -36,7 +36,7 @@ function Form({ title, box, words: first, rule, boxes, onBox, close }: { title: 
   const labels = useMail((m) => m.me?.labels ?? NONE).filter((one) => one.mailbox === box.id), { when, then } = words, label = labels.find((one) => one.id === then.label) ?? (old && old.then.label === then.label ? namedIn(labels, old, box) : null), gone = then.label !== undefined && !labels.some((one) => one.id === then.label);
   const ready = isWhole(words) && !gone, asked = useTried(box.id, words, ready), tried = asked?.is ?? null, press = useRef({ of: '', key: '', now: '' });
   // What is typed in the menu of a word and not used yet. It stands there again when that menu is opened once more.
-  const [half, setHalf] = useState<Half['all']>({}), halves: Half = { all: half, put: (name, text) => setHalf(({ [name]: _, ...all }) => (text ? { ...all, [name]: text } : all)) }, changed = also || Object.keys(half).length > 0 || JSON.stringify(words) !== JSON.stringify(first), leave = useLeave(changed, close);
+  const [half, setHalf] = useState<Half['all']>({}), halves: Half = { all: half, put: (name, text) => setHalf(({ [name]: _, ...all }) => (text ? { ...all, [name]: text } : all)), used: (name, text) => setHalf(({ [name]: now, ...all }) => (now && now !== text ? { ...all, [name]: now } : all)) }, changed = also || Object.keys(half).length > 0 || JSON.stringify(words) !== JSON.stringify(first), leave = useLeave(changed, close);
   // The word that had the keyboard can be gone with what was chosen.
   useLayoutEffect(() => { if (document.activeElement === document.body) says.current?.querySelector<HTMLElement>('button')?.focus(); });
   // Whoever wanted the same for what lies here meant those mails, and other words are for others.
@@ -135,10 +135,10 @@ function Fits({ tried, words }: { tried: Tried | { wrong: string } | null; words
 }
 
 /** Something to type in place of the choices over it. Enter takes it. */
-type Half = { all: Record<string, string>; put: (name: string, text: string) => void };
+type Half = { all: Record<string, string>; put: (name: string, text: string) => void; /** This went where it belongs. Whatever else was typed since stays. */ used: (name: string, text: string) => void };
 function Typed({ half, name, start, verb, check, run }: { half: Half; name: string; start: string; verb: string; check: (text: string) => string; run: (text: string) => void | Promise<string> }) {
   const [text, setText] = useState(half.all[name] ?? start), [wrong, setWrong] = useState(''), [busy, setBusy] = useState(false);
-  const go = async () => { const no = check(text); if (no || busy) return setWrong(no); setBusy(true); const said = await run(text); if (said) { setWrong(said); setBusy(false); } else keep(start); };
+  const go = async () => { const no = check(text); if (no || busy) return setWrong(no); setBusy(true); const said = await run(text); if (said) { setWrong(said); setBusy(false); } else half.used(name, text); };
   const keep = (now: string) => half.put(name, now.trim() && now !== start ? now : '');
   return <form className="pick-time" onSubmit={(event) => { event.preventDefault(); event.stopPropagation(); void go(); }}><label htmlFor="rule-typed">{name}</label><div><input id="rule-typed" className="input" value={text} maxLength={200} autoComplete="off" autoCapitalize="off" spellCheck={false} readOnly={busy} aria-invalid={wrong ? true : undefined} aria-describedby="rule-typed-wrong" onChange={(event) => { setText(event.target.value); keep(event.target.value); setWrong(''); }} /><button type="submit" className="btn secondary small" disabled={!text.trim() || busy} aria-busy={busy}>{verb}</button></div><p id="rule-typed-wrong" className="small-text" role="alert">{wrong}</p></form>;
 }

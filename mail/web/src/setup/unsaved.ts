@@ -4,9 +4,14 @@ import { nameOf } from '../data/copy.ts';
 import { asks, get, mail, set, type Overlay } from '../lib/store.ts';
 
 const count = (name: 'unsaved' | 'typed', by: number) => { set((s) => ({ [name]: (s[name] ?? 0) + by })); if (name === 'typed') tell(); };
-/** Said to the other tabs, for whoever signs out there. */
-let free = () => {};
-const tell = () => { free(); const { typed } = get(), who = mail.session?.who; free = (typed && who && mail.world.tabs?.hold(`typed ${mail.name} ${typed} ${nameOf(who)}`)) || (() => {}); };
+let free = () => {}, told = '';
+/** Says to the other tabs what goes with this one, for whoever signs out there: forms with something typed, and notes that the browser had no room for. */
+export const tell = (): void => {
+  const who = mail.session?.who && nameOf(mail.session.who), n = who ? (get().typed ?? 0) + Object.values(mail.keeper.notesHere()[who] ?? {}).filter(Boolean).length : 0, now = n ? `typed ${mail.name} ${n} ${who}` : '';
+  if (now === told) return;
+  free(); told = now; free = (now && mail.world.tabs?.hold(now)) || (() => {});
+};
+mail.subscribe(tell);
 /** A form is in the middle of something: a notice that is pressed does not take it away. */
 export const useUnsaved = (on: boolean): void => useEffect(() => { if (!on) return; count('unsaved', 1); return () => count('unsaved', -1); }, [on]);
 /** The person has typed or changed something in it, and it is not saved. Whatever leads away from it asks first. */

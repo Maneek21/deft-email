@@ -232,3 +232,22 @@ test('"Open it again" in a message asks before it takes the place of a card with
   await line(page).getByRole('button', { name: 'Open it again' }).click();
   await expect(event.locator('#event-title')).toHaveValue('Look at the proof');
 });
+
+test('"Open it again" in an old message opens nothing once that has gone to Deft', async ({ page }) => {
+  standInOnly(page, 'Deft refuses with words of our own');
+  await open(page);
+  await openRow(page, 'proof');
+  await newTask(page);
+  const task = card(page, 'New task'), save = task.getByRole('button', { name: /^Create task/ }), old = toasts(page).getByRole('button', { name: 'Open it again' }).first();
+  await task.locator('#task-title').fill('Ask for a cooler grey');
+  await refuse(page, 'makeTask');
+  await save.click();
+  await expect(old).toBeVisible();
+  await again(page).click();
+  await expect(task.locator('#task-title')).toHaveValue('Ask for a cooler grey');
+  await save.click();
+  await expect(page.locator('a.chip')).toHaveCount(1);
+  await old.click();
+  await expect(toasts(page)).toContainText('That went to Deft already.');
+  await expect(task).toHaveCount(0);
+});

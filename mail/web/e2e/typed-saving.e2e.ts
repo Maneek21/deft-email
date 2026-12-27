@@ -111,6 +111,30 @@ test('a new label and another name for one rest while they are saved', async ({ 
   await expect(button(page, 'Keep it')).toBeVisible();
 });
 
+test('a label that is made in the menu of a rule leaves the next name alone that is typed there meanwhile', async ({ page }) => {
+  standInOnly(page, 'an answer that is held back');
+  await open(page);
+  await fromThread(page, 'lena');
+  await tried(page);
+  const name = page.getByRole('textbox', { name: 'New label' }), menu = async () => { await button(page, 'Do more with it').click(); await page.getByRole('menuitem', { name: 'Give it a label' }).click(); };
+  await menu();
+  await name.fill('Travel');
+  const one = await hold(page, /^POST .*labels$/);
+  await page.keyboard.press('Enter');
+  await one.held();
+  await page.keyboard.press('Escape');
+  await expect(name).toHaveCount(0);
+  await menu();
+  await name.fill('Printers');
+  await one.go();
+  await expect(page.getByRole('menuitem', { name: 'Travel' })).toBeVisible();
+  await expect(name).toHaveValue('Printers');
+  await page.keyboard.press('Escape');
+  await expect(name).toHaveCount(0);
+  await menu();
+  await expect(name).toHaveValue('Printers');
+});
+
 test('a label that is made for a mail takes nothing from what was opened since', async ({ page }) => {
   standInOnly(page, 'an answer that is held back');
   await open(page);

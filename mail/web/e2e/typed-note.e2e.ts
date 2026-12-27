@@ -171,6 +171,20 @@ test('whoever signs out is told of a form in another window too', async ({ page 
   await expect(asks.getByRole('alert')).toHaveCount(0);
 });
 
+test('a note that the browser has no room for in another window is named too', async ({ page }) => {
+  standInOnly(page, 'the second window opens on the same made-up server');
+  test.skip(isPhone(page), 'one window at a time there');
+  await open(page);
+  const two = await window2(page), asks = two.getByRole('dialog', { name: 'Sign out of Email?' });
+  await page.evaluate(() => { const real = Object.getOwnPropertyDescriptor(Storage.prototype, 'setItem')!.value as (key: string, value: string) => void; Storage.prototype.setItem = function (key, value) { if (this === localStorage && key === 'deft-email:notes') throw new DOMException('No room.', 'QuotaExceededError'); real.call(this, key, value); }; });
+  await beside(page, 'proof');
+  await field(page).fill('He always pays late.');
+  await signOut(two);
+  await expect(asks.getByRole('alert')).toHaveText('There is 1 form that is not saved. If you sign out now, it is lost.');
+  await field(page).fill('');
+  await expect(asks.getByRole('alert')).toHaveCount(0);
+});
+
 test('a question to Defty goes along when its thread gets another name', async ({ page }) => {
   standInOnly(page, 'two threads become one');
   await open(page, 'defty');

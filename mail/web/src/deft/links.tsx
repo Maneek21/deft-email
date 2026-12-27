@@ -59,7 +59,7 @@ const about = (id: string, one: Waiting) => (one.open?.again && one.what.is === 
 /** What Deft has refused opens again with everything that was typed. Or Deft's answer was lost. The person looks there, or wants the same again: the server looks for it before it asks Deft. Where the server can not find it any more, the person looks, and makes it anew when it is missing. */
 export function Unsure({ id, one }: { id: string; one: Waiting }) {
   const ask = makes(one)!, title = about(id, one), [path, what] = THERE[ask.name], there = new URL(path, mail.me?.workspace.url ?? location.origin).href, card = one.what.is === 'ask' ? one.what.card : undefined;
-  const again = () => void became(mail.tryAgainFor(one), id, title, 'Saved in Deft.', 'Open', card && (() => openFromFoot({ ...card, id })));
+  const again = () => void became(mail.tryAgainFor(one), id, title, 'Saved in Deft.', 'Open', card && (() => reopen(card, id)));
   /** Another press, so another key. The old one is seen to when this one is saved. */
   const anew = () => { if (ask.name !== 'keepFile') set({ overlay: card ? { ...card, id, kept: { ...card.kept, key: crypto.randomUUID(), ...(one.open?.again ? {} : { instead: ask.in.key, first: title }) } } as Overlay : { kind: KIND[ask.name], id } }); };
   if (one.open?.no && card) return <div className="notice unsure" data-tone="review" role="alert"><AlertCircle size={16} strokeWidth={1.5} aria-hidden="true" /><p><strong>“{title}” was not saved in Deft.</strong> {one.open.text} {one.open.fix}</p>
@@ -69,6 +69,8 @@ export function Unsure({ id, one }: { id: string; one: Waiting }) {
     <span className="unsure-do"><button type="button" className="btn ghost small" onClick={() => mail.settled(one)}>Leave it</button><button type="button" className="btn ghost small" onClick={() => openInDeft(there, what)}>Look in Deft</button><button type="button" className="btn secondary small" onClick={run}>{name}</button></span></div>;
 }
 
+/** Opens a card again from a message at the foot. That one can be older than what has happened since: what went to Deft once more is not typed in again, for nobody would look at the words. */
+export const reopen = (card: Card, id: string): unknown => ([...mail.beside_(id).map((one) => one.key), ...mail.waitingFor(id).map((one) => makes(one)?.in.key)].includes(card.kept.key) ? toast('That went to Deft already.') : openFromFoot({ ...card, id }));
 /** Says what became of something for Deft. `again` opens the card with everything that was typed, when it is certain that nothing was saved. */
 export async function became(work: Promise<Became>, thread: string, title: string, done: string, open: string, again?: () => void): Promise<Became> {
   if (!mail.line.up) toast(`${noLine()}. This goes to Deft ${whenBack()}.`);
