@@ -7,7 +7,9 @@ import { compose, openDraft } from '../write/index.tsx';
 import { BarItem } from './App.tsx';
 
 export function ThreadBar() {
-  const current = useApp((s) => s.current), here = useMail((m) => Boolean(current && (m.book.row(current) || m.threads.has(current)))), may = useMail((m) => maySort(current, m)), sends = useMail((m) => maySend(current, m)), draft = useMail((m) => (current ? m.drafts.ofThread(current)?.id : undefined)), word = useMail(() => (current && archiveWord([current]) !== 'Archive' ? 'To inbox' : 'Archive'));
+  const current = useApp((s) => s.current), here = useMail((m) => Boolean(current && (m.book.row(current) || m.threads.has(current)))), may = useMail((m) => maySort(current, m)), draft = useMail((m) => (current ? m.drafts.ofThread(current)?.id : undefined)), word = useMail(() => (current && archiveWord([current]) !== 'Archive' ? 'To inbox' : 'Archive'));
+  // A reply that waits to go out has its own two buttons above, as on a desk.
+  const sends = useMail((m) => maySend(current, m) && !(draft && m.sending(draft)));
   // Nobody has it here, so there is nothing to do with it but to go back.
   if (!here) return null;
   const task = <BarItem icon={SquareCheck} label="Task" run={() => runCommand('task')} />, more = <BarItem icon={EllipsisVertical} label="More" run={() => set({ overlay: { kind: 'more', ids: [current!] } })} />;

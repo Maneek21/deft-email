@@ -193,6 +193,8 @@ test('answered without a line: the list says that the reply waits to go out, and
   await editor(page).fill('On the train, more tonight.');
   await turn(page, 'offline', true);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(button(page, 'Stop and edit')).toBeVisible();
+  await expect(button(page, /^(Go on|Reply)$/)).toHaveCount(0);
   if (isPhone(page)) await button(page, 'Back to the list').click();
   await expect(row(page, 'ravi')).toContainText('Waits to go out');
   await expect(row(page, 'ravi')).not.toContainText('Draft');
