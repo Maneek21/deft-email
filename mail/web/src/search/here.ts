@@ -7,9 +7,9 @@ import type { Label, Message, Place, Thread, ThreadRow } from '../../../shared/t
 type In = Place | 'anywhere';
 export type Term = { not: boolean; /** As it stands in the field. */ typed: string } & (
   | { is: 'words' | 'from' | 'to' | 'cc' | 'subject'; text: string; exact: boolean } | { is: 'file' } | { is: 'unread'; on: boolean } | { is: 'starred' }
-  | { is: 'place'; place: In } | { is: 'label'; name: string } | { is: 'before' | 'after'; at: number });
+  | { is: 'place'; place: In } | { is: 'label' | 'with'; name: string } | { is: 'before' | 'after'; at: number });
 const PLACES: Record<string, In> = { inbox: 'inbox', snoozed: 'snoozed', archive: 'archive', archived: 'archive', sent: 'sent', spam: 'spam', junk: 'spam', bin: 'bin', trash: 'bin', anywhere: 'anywhere', all: 'anywhere' };
-export const FIELDS = /^(from|to|cc|subject|has|is|in|label|before|after|older_than|newer_than|older|newer)$/;
+export const FIELDS = /^(from|to|cc|subject|has|is|in|label|with|before|after|older_than|newer_than|older|newer)$/;
 const DAY = 86_400_000;
 
 /** The beginning of a day, a month or a year, in UTC like at the server. */
@@ -41,6 +41,7 @@ export function readTerms(typed: string, now: number): Term[] {
     else if (name === 'is' && (low === 'unread' || low === 'read')) terms.push({ ...base, is: 'unread', on: low === 'unread' });
     else if (/^(is|in|has)$/.test(name) && /^(starred|stars?)$/.test(low)) terms.push({ ...base, is: 'starred' });
     else if ((name === 'in' || name === 'is') && Object.hasOwn(PLACES, low)) terms.push({ ...base, is: 'place', place: PLACES[low]! });
+    else if (name === 'with') { if (hasWord(text)) terms.push({ ...base, is: 'with', name: text }); }
     else if (name === 'label' || name === 'in') terms.push({ ...base, is: 'label', name: text });
     else if (at !== null) terms.push({ ...base, is: name === 'before' || name.startsWith('older') ? 'before' : 'after', at });
     else words(whole.replace(/^-/, ''));
@@ -53,12 +54,17 @@ const tokens = (text: string): string[] => bare(text).match(/[\p{L}\p{N}\p{M}]+/
 /** The words one after the other. The last one may be the beginning of a longer one, unless it was put in quotes. */
 const holds = (text: string, { text: wanted, exact }: { text: string; exact: boolean }) => ` ${tokens(text).join(' ')} `.includes(` ${tokens(wanted).join(' ')}${exact ? ' ' : ''}`);
 export type Told = { row: ThreadRow; /** The mail that fits, when its text is here. */ message: Message | null };
-export type World = { rows: ThreadRow[]; texts: (id: string) => Thread | undefined; labels: Label[]; /** Our own addresses. */ mine: Set<string> };
+export type World = { rows: ThreadRow[]; texts: (id: string) => Thread | undefined; labels: Label[]; /** Our own addresses. */ mine: Set<string>; /** Who may have a thread of a shared mailbox, by its id, and who asks. */ team: Map<string, { id: string; name: string; email: string }[]>; me: string };
 
 /** What fits, the newest first. `unsure`: what was typed and could not be looked for in all of the mail that is here. */
-export function searchHere(terms: Term[], { rows, texts, labels, mine }: World): { found: Told[]; unsure: string[] } {
+export function searchHere(terms: Term[], { rows, texts, labels, mine, team, me }: World): { found: Told[]; unsure: string[] } {
   const unsure = new Set<string>(), open = terms.some((one) => one.is === 'place' && !one.not), named = (name: string) => labels.filter((one) => one.name.toLowerCase() === name.toLowerCase()).map((one) => one.id);
   const people = (all: { name: string; email: string }[], term: { text: string; exact: boolean }) => (!term.exact && term.text.toLowerCase() === 'me' ? all.some((one) => mine.has(one.email.toLowerCase())) : all.some((one) => holds(one.name, term) || holds(one.email, term) || holds(`${one.name} ${one.email}`, term)));
+  /** In a mailbox that is not shared nobody has anything, and it can not be said that nobody does. */
+  const has = ({ owner, mailbox }: ThreadRow, { name, not }: { name: string; not: boolean }): boolean => {
+    const all = team.get(mailbox), low = name.trim().toLowerCase();
+    return low === 'nobody' ? (all ? owner === null : not) : Boolean(all && owner && (low === 'me' ? owner === me : all.some((one) => one.id === owner && (one.email.toLowerCase() === low || holds(one.name, { text: name, exact: false })))));
+  };
   /** Null: nobody can say it here. */
   const is = (row: ThreadRow, mail: Message | null, term: Term): boolean | null => {
     // A thread that was moved a moment ago is where its row says.
@@ -73,6 +79,7 @@ export function searchHere(terms: Term[], { rows, texts, labels, mine }: World):
       case 'unread': return (row.unread && (!mail || mail.unread)) === term.on;
       case 'starred': return row.starred;
       case 'place': return term.place === 'anywhere' || places.includes(term.place);
+      case 'with': return has(row, term);
       case 'label': return named(term.name).some((id) => row.labels.includes(id));
       case 'before': return (mail ?? row).at < term.at;
       case 'after': return (mail ?? row).at >= term.at;

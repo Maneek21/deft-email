@@ -18,11 +18,12 @@ describe('what is typed', () => {
     ['subject:invoice has:file', ['subject invoice false', 'file']], ['has:attachment is:unread is:starred is:read', ['file', 'unread true', 'starred', 'unread false']], ['in:inbox in:trash in:junk in:anywhere', ['place inbox', 'place bin', 'place spam', 'place anywhere']],
     ['label:Clients in:"Print room"', ['label Clients', 'label Print room']], ['before:2026-02-01 after:2025/12/31', ['before 2026-02-01', 'after 2025-12-31']], ['after:2026 before:2026-03 after:24.12.2025', ['after 2026-01-01', 'before 2026-03-01', 'after 2025-12-24']],
     ['older_than:2w newer_than:1m older_than:1y', ['before 2026-12-10', 'after 2026-11-24', 'before 2025-12-24']], ['-draft -"no thanks"', ['-words draft false', '-words no thanks true']], ['“the plan”', ['words the plan true']], ['"open end', ['words open end true']],
+    ['with:me -with:"Ada Weber" With:Nobody', ['with me', '-with Ada Weber', 'with Nobody']], ['with:', []], ['with:*', []],
     ['from:', []], ['- -- "" ***', []], ['before:nonsense http://x.example', ['words before:nonsense false', 'words http://x.example false']], ['before:2026-02-31', ['words before:2026-02-31 false']], ['über-groß', ['words über-groß false']],
   ])('%s', (query, terms) => expect(read(query)).toEqual(terms));
   test('the provider is asked for no less than what was typed', () => {
     const ask = (query: string) => forProvider(readQuery(query, NOW));
-    expect([ask('plan from:ana -draft is:unread'), ask('"spring plan" to:me after:2026-02-01'), ask('is:unread'), ask('has:file after:2026-01-01'), ask('subject:"the plan"')]).toEqual(['plan from:ana', '"spring plan" after:2026-01-31', '', '', 'subject:"the plan"']);
+    expect([ask('plan from:ana -draft is:unread'), ask('"spring plan" to:me after:2026-02-01'), ask('is:unread'), ask('has:file after:2026-01-01'), ask('subject:"the plan"'), ask('with:me')]).toEqual(['plan from:ana', '"spring plan" after:2026-01-31', '', '', 'subject:"the plan"', '']);
   });
   test('the piece of text has the found words between its marks, whatever letters they have', () => {
     expect(excerpt('Hello. The Crème brûlée is ready, and the creme too.', [{ text: 'creme', exact: false }])).toBe('Hello. The \u0001Crème\u0002 brûlée is ready, and the \u0001creme\u0002 too.');
