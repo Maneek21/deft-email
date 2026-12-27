@@ -181,8 +181,8 @@ async function leaves(m: Mail, n: number, request?: SendRequest) {
   if (is === 'gone' && life === m.life) m.waiting = m.waiting.filter((one) => one.n !== n);
   throw new Trouble(is === 'busy' ? 'busy' : 'stopped', '', null, 409);
 }
-function answered(m: Mail, { n, what }: Waiting, answer: unknown) {
-  const asked = m.asked_.get(n) ?? { beat: m.beat, drafts: m.drafts.asking(), rows: m.book.asking() };
+function answered(m: Mail, one: Waiting, answer: unknown) {
+  const { n, what } = one, asked = m.asked_.get(n) ?? { beat: m.beat, drafts: m.drafts.asking(), rows: m.book.asking() };
   m.asked_.delete(n);
   if (what.is === 'act' || what.is === 'undo' || (what.is === 'ask' && what.ask.name === 'putBack')) {
     const done = answer as Out<'act'>, rows = m.book.still(m.stay(done.rows), asked.rows), not = done.threads.filter((one) => !one.ok);
@@ -201,10 +201,21 @@ function answered(m: Mail, { n, what }: Waiting, answer: unknown) {
     if (name === 'addNote') m.cameIn({ note: answer as Note });
     if (name === 'answerInvite') answer = m.took(answer as Outgoing, asked.beat) ?? ELSEWHERE;
     if (name === 'settle' && 'outgoing' in (answer as object)) { const { outgoing } = answer as { outgoing: Outgoing }; answer = { outgoing: m.took(outgoing, asked.beat) ?? { ...outgoing, closed: true } }; }
-    if (makes({ what }) && what.thread) { const { earlier: _, ...link } = answer as DeftLink; if (!m.links.has(what.thread)) m.links.set(what.thread, []); m.cameIn({ link }); }
+    if (makes({ what }) && what.thread) { const { earlier, ...link } = answer as DeftLink; if (!m.links.has(what.thread)) m.links.set(what.thread, []); m.cameIn({ link }); if (earlier && what.is === 'ask' && what.card) { slower(m, one, answer as DeftLink); return; } }
   }
   m.changed();
   m.tell_(n, answer);
+}
+/**
+ * The same card was open in another window, and that one was quicker: Deft has the thing with the words of that window (`earlier`).
+ * What was typed in this one is not there. It stands above the mail as a press of its own, so it can be saved as well.
+ */
+function slower(m: Mail, one: Waiting, answer: DeftLink) {
+  const { n } = one, what = one.what as Extract<Pressed, { is: 'ask' }>, key = crypto.randomUUID(), { instead: _, first: __, ...kept } = what.card!.kept, hears = m.answers_.has(n), text = 'An earlier one is there already, without what you typed here.';
+  m.tell_(n, answer);
+  lose(m, { ...one, what: { ...what, ask: { ...what.ask, in: { ...what.ask.in, key } }, card: { ...what.card, kept: { ...kept, key } } } as Pressed }, { text, fix: 'Open it again to save this one as well.', no: true });
+  if (!hears) m.onSay({ text: `“${kept.title}” was not saved in Deft. ${text}`, fix: 'It stands above the mail, with what you can do.' });
+  m.changed();
 }
 /** The server said no: what was shown goes back, and the person hears why. */
 function refused(m: Mail, one: Waiting, trouble: Trouble, tried = false) {

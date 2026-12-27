@@ -71,13 +71,19 @@ export function Unsure({ id, one }: { id: string; one: Waiting }) {
 }
 
 /** Opens a card again from a message at the foot. That one can be older than what has happened since: what went to Deft once more is not typed in again, for nobody would look at the words. */
-export const reopen = (card: Card, id: string): unknown => ([...mail.beside_(id), ...mail.waiting.map((one) => makes(one)?.in)].some((one) => one?.key === card.kept.key) ? toast('That went to Deft already.') : openFromFoot({ ...card, id }));
+export function reopen(card: Card, id: string): unknown {
+  const is = (one: { key?: string | null } | undefined) => one?.key === card.kept.key;
+  if (mail.beside_(id).some(is)) return toast('That went to Deft already.');
+  return mail.waiting.some((one) => is(makes(one)?.in)) ? toast('That is on its way to Deft already.') : openFromFoot({ ...card, id });
+}
 /** Says what became of something for Deft. `again` opens the card with everything that was typed, when it is certain that nothing was saved. */
 export async function became(work: Promise<Became>, thread: string, title: string, done: string, open: string, again?: () => void): Promise<Became> {
   if (!mail.line.up) toast(`${noLine()}. This goes to Deft ${whenBack()}.`);
   const it = await work;
   if (mail.phase !== 'in') return it;
-  if (it.is === 'made') toast(it.link.earlier ? `“${it.link.title}” was saved already, as you first wanted it.` : done, { ...(it.link.earlier ? { fix: `Who sees it: ${it.link.seenBy}.` } : {}), action: { label: open, run: () => openInDeft(it.link.url, it.link.kind, it.link.ref) } });
+  // Another window was quicker (`slower` in data/out.ts).
+  if (it.is === 'made' && it.link.earlier && again) toast(`“${it.link.title}” was saved already, without what you typed here.`, { fix: 'That stands above the mail, so you can save it as well.', action: { label: open, run: () => openInDeft(it.link.url, it.link.kind, it.link.ref) } });
+  else if (it.is === 'made') toast(it.link.earlier ? `“${it.link.title}” was saved already, as you first wanted it.` : done, { ...(it.link.earlier ? { fix: `Who sees it: ${it.link.seenBy}.` } : {}), action: { label: open, run: () => openInDeft(it.link.url, it.link.kind, it.link.ref) } });
   const refused = it.is === 'not' && again, stands = 'It stands above the mail, with what you can do.';
   // Why not was said already.
   if (refused) toast('It was not saved in Deft.', { ...(mail.current === thread ? {} : { fix: stands }), action: { label: 'Open it again', run: again } });

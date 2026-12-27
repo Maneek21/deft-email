@@ -436,7 +436,7 @@ export class Mail {
   leave(why: Out_['why'], problem: Out_['problem'] = null) {
     // Signed out by hand in another tab: nothing of this person stays here, and nothing is put here any more.
     if (why === 'ended' && this.keeper.isLeaving()) why = 'by-hand';
-    if (why === 'by-hand' && this.session?.who && this.keeper.isLeaving()) this.keeper.forgetWords(nameOf(this.session.who));
+    if (why === 'by-hand' && this.session?.who) this.keeper.forgetWords(nameOf(this.session.who));
     // `new`: somebody else has signed in, in another page. What was written here is still the one's who wrote it.
     if (why === 'ended' || (why === 'new' && this.session)) this.lastWords();
     const { session, copy } = this, who = session?.who ?? null, theirs = this.foreign();
@@ -501,7 +501,7 @@ export class Mail {
     const mine = this.session ?? (this.was && { session: '', who: this.was }), kept = this.kept(), { locked } = this.out;
     // Locked here, and the same person has signed in again in another tab.
     if (!mine) { if (this.phase === 'signed-out' && kept?.who && locked && nameOf(kept.who) === nameOf(locked.who)) void this.enter(this.may); return; }
-    if (!kept) { this.was = null; if (this.phase !== 'signed-out') this.leave(this.keeper.locked() || this.keeper.has(mine.session) ? 'ended' : 'by-hand'); return; }
+    if (!kept) { this.was = null; if (this.phase !== 'signed-out') this.leave(this.keeper.locked() || (this.session?.until ?? Infinity) <= this.world.now() ? 'ended' : 'by-hand'); return; }
     if (kept.session === mine.session) return;
     const again = this.session === null;
     // The same person has signed in anew, or has given one more permission.
