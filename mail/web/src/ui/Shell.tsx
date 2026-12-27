@@ -4,12 +4,12 @@ import type { Label, Where } from '../../../shared/types.ts';
 import { goTo } from '../lib/actions.ts';
 import { MOD, runCommand } from '../lib/commands.ts';
 import { asksToSend, draftsOf, outgoing, waitingOf, WHERE } from '../lib/lists.ts';
-import { dismiss, holdToasts, mail, set, useApp, useMail } from '../lib/store.ts';
+import { dismiss, holdToasts, LARGE, mail, set, useApp, useMail } from '../lib/store.ts';
 import { Avatar, IconButton, Kbd, LOGO, MenuButton, useMedia, usePhone } from './bits.tsx';
 
 export const ICON: Record<Where, LucideIcon> = { inbox: Inbox, starred: Star, snoozed: Clock, waiting: Bell, drafts: FileText, scheduled: CalendarClock, sent: Send, archive: Archive, all: Mails, spam: ShieldAlert, bin: Trash2 };
-/** The page with names in its menu: by choice, and only when there is room. */
-export function useWideMenu() { const chosen = useApp((s) => s.wide), room = useMedia('(min-width: 62.5625em)'); return { wide: chosen && room, room }; }
+/** The page with names in its menu: by choice, and only when there is room. Before anybody has chosen, a large screen has them. */
+export function useWideMenu() { const chosen = useApp((s) => s.wide), large = useMedia(LARGE), room = useMedia('(min-width: 62.5625em)'); return { wide: (chosen ?? large) && room, room }; }
 
 /** Beside each place stands how much is there, and first how much of it is for the person to do (`NOW`). */
 const NOW: Partial<Record<Where, string>> = { inbox: ' need you', drafts: ' to send' };

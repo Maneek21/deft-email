@@ -12,7 +12,7 @@ import { bringSetup, Setup } from '../setup/index.tsx';
 import { bringMenus, useMedia, usePhone } from './bits.tsx';
 import { ChosenBar, List, Results } from './List.tsx';
 import { Broken, BrokenWindow, Fence, part } from './Part.tsx';
-import { Sidebar, Toasts } from './Shell.tsx';
+import { Sidebar, Toasts, useWideMenu } from './Shell.tsx';
 
 // The list is on the screen first. What a thread needs comes right after it, and then what the settings need.
 const Thread = part(() => import('./Thread.tsx'), (it) => it.Thread, { say: (it) => <Broken {...it} back={isPhone() ? leaveThread : null} /> }), Rail = part(() => import('./Rail.tsx'), (it) => it.Rail, { wait: <span className="skeleton" /> }), SignIn = part(() => import('./SignIn.tsx'), (it) => it.SignIn), Asking = part(() => import('./SignIn.tsx'), (it) => it.Asking), Gate = part(() => import('./SignIn.tsx'), (it) => it.Gate);
@@ -68,7 +68,7 @@ export function App() {
 }
 
 function Home() {
-  const phone = usePhone(), beside = useApp((s) => s.wide && !framed), room = [useMedia(WIDE), useMedia(WIDER)], wide = room[Number(beside)], empty = useMail((m) => m.me !== null && m.me.mailboxes.length === 0);
+  const phone = usePhone(), named = useWideMenu().wide && !framed, room = [useMedia(WIDE), useMedia(WIDER)], wide = room[Number(named)], empty = useMail((m) => m.me !== null && m.me.mailboxes.length === 0);
   const opened = useApp((s) => s.opened), current = useApp((s) => s.current), writing = useApp((s) => s.writing), rail = useApp((s) => s.rail), several = useApp((s) => s.selected.size > 1), known = useMail((m) => Boolean(current && m.book.row(current))), fresh = useApp((s) => s.alone), overlay = useApp((s) => s.overlay !== null), chosen = useApp((s) => s.setup);
   const setup = chosen ?? (empty ? 'connect' : null), over = setup !== null && (phone || empty), canAsk = useMail((m) => Boolean(m.deft?.defty));
   // The panel of Defty has the question and what was typed. While it is open its mail stays under the settings, out of sight.

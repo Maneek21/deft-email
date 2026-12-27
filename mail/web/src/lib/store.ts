@@ -38,7 +38,7 @@ export type State = {
   writing: string | null; alone: boolean;
   selected: ReadonlySet<string>; anchor: string | null; collapsed: Record<Group, boolean>;
   search: string | null; /** The threads a search found and still shows, in their order, each with the message where the words stand. `text` and `box`: what they answer and where it was looked for, which can be an older question than the one in the field. */ found: { text: string; box: string | null; hits: ReadonlyMap<string, string> } | null; overlay: Overlay | null; toasts: Toast[]; asking: string | null;
-  rail: boolean; /** The menu with names, not only pictures. */ wide: boolean; dark: boolean;
+  rail: boolean; /** The menu with names, not only pictures. Null: nobody has chosen. */ wide: boolean | null; dark: boolean;
   /** Settings, or connecting a mailbox. */
   setup: 'settings' | /** The same, at the saved replies, or at the rules. */ 'replies' | 'rules' | 'connect' | { reconnect: string; /** Opened from the settings, and goes back to them. */ from?: 'settings' } | null;
   /** So many things in the settings, signatures and saved replies, were changed and are not saved. */
@@ -53,7 +53,7 @@ export type State = {
 
 const KEY = 'deft-email:look';
 type Look = Pick<State, 'rail' | 'wide' | 'collapsed'> & { theme: 'system' | 'light' | 'dark' };
-const look: Look = { rail: true, wide: false, collapsed: { needs: false, waiting: false, rest: false }, theme: 'system', ...(() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Look>; } catch { return {}; } })() };
+const look: Look = { rail: true, wide: null, collapsed: { needs: false, waiting: false, rest: false }, theme: 'system', ...(() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Look>; } catch { return {}; } })() };
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(look)); } catch { /* this browser keeps nothing */ } };
 const system = matchMedia('(prefers-color-scheme: dark)');
 /** The colours of Deft, in a frame there. */
@@ -120,10 +120,10 @@ export const holdToasts = (on: boolean) => { for (const { id } of state.toasts) 
 /** When the browser has nothing else to do. Safari does not know the word. */
 export const idle = (run: () => void) => { if ('requestIdleCallback' in window) window.requestIdleCallback(run, { timeout: 400 }); else setTimeout(run, 150); };
 /** Room is counted in letters, not in points: whoever has larger letters has less of it, as if the page was enlarged. 720 and 1180 px with letters as they come. The details need more of it beside the menu with names, or the mail between them has none. */
-export const PHONE = '(max-width: 45em)', WIDE = '(min-width: 73.8125em)', WIDER = '(min-width: 85.3125em)';
+export const PHONE = '(max-width: 45em)', WIDE = '(min-width: 73.8125em)', WIDER = '(min-width: 85.3125em)', LARGE = '(min-width: 100em)';
 export const isPhone = () => matchMedia(PHONE).matches;
 /** Whether the details stand beside the mail. Otherwise they come over it. */
-export const railFits = (s: State = state) => matchMedia(s.wide && !framed ? WIDER : WIDE).matches;
+export const railFits = (s: State = state) => matchMedia((s.wide ?? matchMedia(LARGE).matches) && !framed ? WIDER : WIDE).matches;
 /** One window less: the one that was under it is there again. */
 export const closeOverlay = () => set((s) => ({ overlay: s.overlay?.under ?? null }));
 export const framed = window.parent !== window;

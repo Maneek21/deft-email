@@ -21,3 +21,21 @@ test('on a phone nobody is offered the keys of a keyboard', async ({ page }) => 
   await expect(page.getByRole('menuitem', { name: 'Settings' })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: 'Keyboard shortcuts' })).toHaveCount(isPhone(page) ? 0 : 1);
 });
+test('a large screen begins with a menu that has names, and what somebody has chosen stays', async ({ page }) => {
+  test.skip(isPhone(page));
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  await expect(page.locator('.sidebar').getByText('Clients')).toBeVisible();
+  // There is room for the details beside it all the same.
+  await page.locator('.row [data-main]').first().click();
+  await expect(page.locator('aside.rail')).toBeVisible();
+  await button(page, 'Narrow menu').click();
+  await expect(button(page, 'Wide menu')).toBeVisible();
+  await page.reload();
+  await expect(button(page, 'Wide menu')).toBeVisible();
+  // On a smaller one the mail needs the room.
+  await page.evaluate(() => { localStorage.removeItem('deft-email:look'); });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.reload();
+  await expect(button(page, 'Wide menu')).toBeVisible();
+});
