@@ -14,8 +14,7 @@ const manages = () => Boolean(mail.me?.mailboxes.some((one) => one.may === 'mana
 /** They stand in the settings, where most people look for them once. */
 export const seldom = (): Command[] => [
   // Only what stands there for this person.
-  ...(manages() ? [settings('signature', 'Signature', 'boxes'), settings('set-agents', 'Agents', 'agents')] : []), ...(framed ? [] : [settings('set-here', 'This device', 'here')]),
-  settings('set-rules', 'Rules', 'rules'), settings('set-replies', 'Saved replies', 'replies'), settings('set-boxes', 'Mailboxes', 'boxes'), settings('set-ways', 'Preferences', 'ways'),
+  ...(manages() ? [settings('signature', 'Signature', 'boxes')] : []), settings('set-rules', 'Rules', 'rules'), settings('set-replies', 'Saved replies', 'replies'), settings('set-boxes', 'Mailboxes', 'boxes'), settings('set-ways', 'Preferences', 'ways'), ...(manages() ? [settings('set-agents', 'Agents', 'agents')] : []), ...(framed ? [] : [settings('set-here', 'This device', 'here')]),
   { id: 'connect', name: 'Connect a mailbox', keys: [], group: 'Go to', run: () => set({ setup: 'connect' }) },
   ...(mail.me?.mailboxes.some((one) => one.may !== 'read') ? [{ id: 'labels', name: 'Change labels and folders', keys: [], group: 'Go to' as const, run: () => set({ overlay: { kind: 'labels' } }) }] : []),
   { id: 'sign-out', name: 'Sign out', keys: [], group: 'Go to', run: () => set({ overlay: { kind: 'sign-out' } }) },

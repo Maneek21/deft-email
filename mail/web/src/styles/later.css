@@ -342,3 +342,11 @@ textarea.input { display: block; padding-block: 7px; resize: none; }
 }
 /* On the narrowest phones the buttons of a thread have room beside each other when Defty is a picture alone. */
 @media (max-width: 22.5em) { .thread-bar .pill { font-size: 0; gap: 0; padding: 0 8px; } }
+/* The bar over the list while something is chosen. */
+.chosen-bar { gap: 2px; padding-left: 10px; font-size: .8125rem; } .chosen-bar p { padding-left: 4px; }
+.page-title { font-size: 1.8125rem; line-height: 2.25rem; overflow-wrap: anywhere; }
+@media (max-width: 45em) {
+  .chosen-bar .icon-button { flex: 0 1 44px; min-width: 40px; } .chosen-bar p { font-size: .875rem; } .chosen-bar { gap: 0; padding: 0 2px; }
+  .page-title { font-size: 1.5625rem; line-height: 1.9375rem; }
+}
+@media (max-width: 23.75em) { .chosen-bar .long-word { display: none; } }

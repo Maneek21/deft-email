@@ -23,7 +23,7 @@ import { NotNow } from '../agents/asks.tsx';
 import { isAddress, withAddress } from './address.ts';
 import { Attached } from './Attached.tsx';
 import { countPeople, MANY_PEOPLE, stops, tooBig, type Stop } from './check.ts';
-import { sendDraft } from './going.ts';
+import { goes, sendDraft } from './going.ts';
 import { forEditor } from './clean.ts';
 import { closeWriting, discard, isBlank } from './away.ts';
 import { turnInto } from './answer.ts';
@@ -130,7 +130,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
       document.removeEventListener('visibilitychange', away); removeEventListener('pagehide', gone); removeEventListener('beforeunload', gone, true);
       // An answer that was begun and left without a word is not a draft.
       const id = here.current, last = mail.drafts.all.get(id);
-      if (last && isBlank(last) && get().writing !== id && !mail.sending(id)) mail.drafts.drop(id);
+      if (last && isBlank(last) && get().writing !== id && !goes.has(id) && !mail.sending(id)) mail.drafts.drop(id);
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // What is still in the field is taken out of it before the field goes.

@@ -27,7 +27,6 @@ mark { background: var(--status-review-bg); color: var(--status-review-fg); bord
 :where(button, a, input, textarea, select, [tabindex]):focus-visible { outline: 2px solid var(--primary-container); outline-offset: 2px; }
 
 .page-title, .place-title { font-family: var(--font-display); font-weight: 400; font-optical-sizing: auto; text-wrap: balance; }
-.page-title { font-size: 1.8125rem; line-height: 2.25rem; overflow-wrap: anywhere; }
 .place-title { font-size: 1.4375rem; line-height: 1.75rem; }
 
 .btn { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 6px 15px; border: 1px solid transparent; border-radius: 999px; font-size: .8125rem; font-weight: 500; line-height: 1.125rem; white-space: nowrap; transition: color var(--transition-snappy), background-color var(--transition-snappy), border-color var(--transition-snappy); }

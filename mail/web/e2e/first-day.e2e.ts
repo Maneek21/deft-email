@@ -197,6 +197,7 @@ test('a reply that waits for the text does not open over what the person has gon
   }
   await page.keyboard.press('j'); await page.keyboard.press('r');
   await page.locator('.list-top .btn.primary').click();
+  await expect(page.getByLabel('To', { exact: true })).toBeFocused();
   await page.keyboard.type('ada@post.example');
   await rest();
   await expect(page.locator('.composer.fresh')).toBeVisible();

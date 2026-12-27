@@ -22,7 +22,6 @@
 .list-top .btn .long-word { margin-left: -2px; } .list-top .place-title { padding-bottom: 4px; margin-bottom: -4px; } .title-button { position: relative; display: flex; align-items: center; gap: 4px; border-radius: 8px; } .title-button > svg { color: var(--outline); }
 .list-note { display: flex; align-items: center; gap: 5px; min-height: 1.25rem; font-size: .75rem; line-height: 1rem; color: var(--outline); } .list-note .keep { flex: 0 0 auto; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .list-note .tiny { width: 20px; height: 20px; }
 @media (min-width: 45.0625em) and (max-width: 68em) { .list-note [data-all], .list-note [data-all] + span { display: none; } }
-.chosen-bar { gap: 2px; padding-left: 10px; font-size: .8125rem; } .chosen-bar p { padding-left: 4px; }
 .search-wrap { flex: none; padding: 4px 12px 10px; }
 .search { position: relative; display: flex; align-items: center; gap: 9px; min-height: 2.25rem; padding: 0 8px 0 11px; border: 1px solid var(--outline-variant); border-radius: var(--radius-md); background: var(--surface-container); color: var(--on-surface-variant); transition: border-color var(--transition-snappy); }
 .search:hover { border-color: var(--input-border); } .search:focus-within { border-color: var(--primary-container); box-shadow: 0 0 0 1px var(--primary-container); }
@@ -90,10 +89,9 @@
   .search-wrap { padding: 2px 12px 8px; } .search { min-height: 2.875rem; padding-right: 0; }
   .row { padding: 0 4px; } .row-under { inset: 0 4px; } .row-main { gap: 2px; padding: 0 12px 0 24px; font-size: .875rem; line-height: 1.1875rem; } .row-names { font-size: .9375rem; } .row[data-unread="true"]:not([data-choosing]) .row-slide::before { left: 9px; } .row time, .row-box, .row-draft { font-size: .78125rem; } .row-slide { touch-action: pan-y; user-select: none; -webkit-user-select: none; }
   .row-check { display: none; width: 44px; } .row[data-choosing] .row-check { display: flex; } .row[data-choosing] .row-main { padding-left: 46px; } .row-check input { width: 20px; height: 20px; } .group-head { min-height: 44px; margin: 0; padding-left: 7px; font-size: .8125rem; }
-  .chosen-bar .icon-button { flex: 0 1 44px; min-width: 40px; } .chosen-bar p { font-size: .875rem; } .chosen-bar { gap: 0; padding: 0 2px; }
   .bottom { display: flex; flex: none; align-items: stretch; min-height: calc(3.625rem + env(safe-area-inset-bottom)); padding: 0 6px env(safe-area-inset-bottom); border-top: 1px solid var(--ghost-border); background: var(--surface); } .bottom button { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; min-width: 0; gap: 2px; font-size: min(.71875rem, 4.1vw); font-weight: 500; line-height: .875rem; color: var(--on-surface-variant); } .bottom button[aria-current] { color: var(--primary); font-weight: 600; } .bottom button:focus-visible { outline-offset: -3px; border-radius: 12px; } .bottom .bottom-main { margin: 6px; border-radius: 14px; background: var(--accent-fill); color: var(--on-primary-container); font-weight: 600; }
   .scrim { align-items: flex-end; padding: 40px 0 0; } .dialog { width: 100%; max-height: 100%; border-radius: 20px 20px 0 0; border-width: 1px 0 0; padding-bottom: env(safe-area-inset-bottom); animation: up var(--motion-base) var(--ease-enter); } @keyframes up { from { transform: translateY(100%); } }
-  .page-title { font-size: 1.5625rem; line-height: 1.9375rem; } .first-run { padding: 24px 20px; }
+  .first-run { padding: 24px 20px; }
 }
 
 /* ── What the prototype did not have ── */
@@ -115,5 +113,5 @@ a.btn { text-decoration: none; }
 @media (max-width: 45em) {
   .list-top { position: relative; z-index: 3; } .new-above { min-height: 36px; } .new-above[data-under] { top: 52px; } .new-above::after { content: ""; position: absolute; inset: -4px 0; }
 }
-@media (max-width: 23.75em) { .chosen-bar .long-word { display: none; } .bottom { padding-inline: 0; } .bottom button { min-width: 0; font-size: .6875rem; } }
+@media (max-width: 23.75em) { .bottom { padding-inline: 0; } .bottom button { min-width: 0; font-size: .6875rem; } }
 @media print { body { overflow: visible; } .app { height: auto; } }
