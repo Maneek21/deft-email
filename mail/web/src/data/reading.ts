@@ -91,8 +91,8 @@ export async function left(m: Mail) {
   if (!open || m.phase !== 'in') return;
   const all = await m.copy?.in(['waiting'], 'readonly', (store) => answer(store('waiting').getAll()) as Promise<Waiting[]>);
   if (!all || life !== m.life) return;
-  // What is here already is left alone. Only a line that stands here can have been tried again in that page, and has another number there. With the same number it is that very line, before the store had heard what became of it.
-  const theirs = (one: Waiting) => one.by !== undefined && one.by !== m.name && !open.has(one.by) && [...had, ...here()].every((x) => pressOf(x.what) !== pressOf(one.what) || (x.open && !one.open && x.n !== one.n));
+  // What is here already is left alone. Only a line that stands here can have been tried again in that page, and has another number there, a higher one when it has its answer already. With the same number it is that very line, before the store had heard what became of it.
+  const theirs = (one: Waiting) => one.by !== undefined && one.by !== m.name && !open.has(one.by) && [...had, ...here()].every((x) => pressOf(x.what) !== pressOf(one.what) || (x.open && (one.open ? x.n < one.n : x.n !== one.n)));
   if (!all.some(theirs)) return;
   // The words and the files of a mail that goes with it.
   await m.catchUp();

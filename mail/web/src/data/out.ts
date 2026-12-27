@@ -255,10 +255,10 @@ export async function elsewhere(m: Mail, one: Waiting) {
   const left = now && life === m.life && kept ? await m.copy?.withdraw(now.n, pressOf(now.what)) : null;
   storing.delete(one);
   if (!now || life !== m.life || !m.unsure.includes(now)) return;
-  // Another window with the same line can have been quicker, and has the words under the same number. That row is not touched.
-  m.unsure = m.unsure.filter((x) => x !== now);
+  // It stands there until the new one has its number: `wait_` goes above it.
   if (left !== false) void sameAgain(m, now);
-  m.changed();
+  // Another window with the same line was quicker, and has the words under the same number. That row is not touched.
+  else { m.unsure = m.unsure.filter((x) => x !== now); m.changed(); }
 }
 /** The server said no: what was shown goes back, and the person hears why. */
 function refused(m: Mail, one: Waiting, trouble: Trouble, tried = false) {
@@ -294,10 +294,10 @@ export function lose(m: Mail, one: Waiting, how: NonNullable<Waiting['open']>): 
   const { taken: _, tried, ...rest } = one, open: Waiting = { ...rest, ...(tried && !how.no ? { tried } : {}), open: how }, { key } = makes(one)!.in;
   m.waiting = m.waiting.filter((x) => x.n !== one.n);
   const there = isThere(m, one, key);
-  // Then what is there came from another window (`elsewhere`).
-  if (there && how.no && one.what.is === 'ask' && one.what.card) { apart(m, one, FROM_ANOTHER); return false; }
+  // Then what is there came from another window. With which words, only the server can say, and it says so when this one is saved again. So it keeps its key, and nothing is made twice.
+  if (there && how.no && one.what.is === 'ask' && one.what.card) open.open = { ...how, text: FROM_ANOTHER, fix: 'Open it again to save this one as well.' };
   // With a card nobody knows whose words it has: then it stands above the mail.
-  if (there && !(one.what.is === 'ask' && one.what.card)) { void m.copy?.dropWaiting(one.n); m.tell_(one.n, there); return true; }
+  else if (there && !(one.what.is === 'ask' && one.what.card)) { void m.copy?.dropWaiting(one.n); m.tell_(one.n, there); return true; }
   // Two pages can come to this for the same press. Two that were refused with other words are two.
   m.unsure = [...m.unsure.filter((x) => makes(x)!.in.key !== key || (x.open?.no && pressOf(x.what) !== pressOf(one.what))), open];
   m.keepWaiting(open);
