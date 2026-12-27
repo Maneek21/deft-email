@@ -44,8 +44,8 @@ function Of({ box, alone, ids, close }: { box: Mailbox; alone: boolean; ids?: st
     if (!ids) return;
     close();
     // Closed already, and something else was opened since: that stays, and so does the thread.
-    const { overlay, setup } = get();
-    if (made.kind === 'folder') putLabel(ids, made.id, Boolean(overlay || setup)); else { toggleLabel(ids, made.id, true); set({ selected: new Set() }); }
+    const { overlay, setup, writing, asking } = get();
+    if (made.kind === 'folder') putLabel(ids, made.id, Boolean(overlay || setup || writing || asking)); else { toggleLabel(ids, made.id, true); set({ selected: new Set() }); }
     if (overlay) set((s) => (s.overlay ? {} : { overlay }));
   };
   return <section aria-label={box.name}>{!alone && <h3 className="labels-of"><BoxMark id={box.id} name={box.name} />{box.name}</h3>}

@@ -6,6 +6,7 @@ import type { Mail } from './mail.ts';
 import { LOCKED, NOTES, SESSION, type Session } from './session.ts';
 import { Browser, file, inside, settle, texts, until, write, type Tab } from './stand-in/browser.ts';
 import { addFiles } from './upload.ts';
+import { noting } from '../deft/notes.ts';
 
 const DAY = 86_400_000, WORDS = 'deft-email:words';
 let it: Browser;
@@ -251,6 +252,19 @@ test('after 30 days without the server an open page shows nothing of the mail, a
   it.server.offline = false;
   await until(() => one.mail.phase === 'in' && one.mail.me && !one.mail.drafts.unsent());
   expect([texts(one), plans().map((x) => x.html)]).toEqual([['Not sent yet.'], ['<div>Not sent yet.</div>']]);
+});
+test('a sign-in that is over by the clock of this device is nobody who signed out by hand: what they have begun stays, whichever page comes to it first', async () => {
+  for (const other of [false, true]) {
+    it.close(); it = new Browser();
+    const one = await it.open();
+    noting(one.mail, 'proof', 'He pays late.');
+    it.kept.set(SESSION, JSON.stringify({ ...session()!, until: it.clock - 1 }));
+    if (other) await it.page().mail.enter();
+    one.mail.seen(true);
+    expect(one.mail.phase).toBe('signed-out');
+    if (!other) expect([one.mail.out.why, one.mail.out.locked !== null]).toEqual(['ended', true]);
+    expect(it.kept.get(NOTES)).toContain('He pays late.');
+  }
 });
 test('a clock that is wrong by weeks keeps nobody from signing in, or from staying signed in', async () => {
   for (const wrong of [-90, -3, 3, 45, 400]) {

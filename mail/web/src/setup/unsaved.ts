@@ -19,12 +19,14 @@ export const useTyped = (on: boolean): void => { useUnsaved(on); useEffect(() =>
 /** The one way out of a form without saving it: Escape, Cancel, a press beside it and the way back of a phone all come here. It asks when the person has typed or changed something, and only then. */
 export function useLeave(changed: boolean, go: () => void): () => unknown { useTyped(changed); return () => asks(changed, go) || go(); }
 // The page is loaded anew, or the tab is closed: the browser asks in its own words. For drafts, which it keeps, write/index.tsx sees to that. Notes that the browser did not take for good lie in this tab alone.
-let kept = 0, asked = false;
-addEventListener('beforeunload', (event) => { if ((get().typed ?? 0) > kept || Object.keys(mail.keeper.notesHere()).length) { asked = true; event.preventDefault(); } });
-/** Goes to another page for a permission. `goes`: what was typed in the form that it is pressed in is kept for the way back, so nothing is asked about that one. It takes until the page has gone, however slow the line is. Whoever was asked by the browser and is still here has stayed. */
+let kept = 0, asked = false, halt = () => {};
+addEventListener('beforeunload', (event) => { const along = kept; kept = 0; if ((get().typed ?? 0) > along || Object.keys(mail.keeper.notesHere()).length) { asked = true; event.preventDefault(); } });
+/** Goes to another page for a permission. `goes`: what was typed in the form that it is pressed in is kept for the way back, so nothing is asked about that one. It takes until the page has gone, however slow the line is. Whoever was asked by the browser and is still here has stayed.
+ * That counts for this one way out: whoever loads the page anew or closes the tab meanwhile is asked. And whoever closes the form does not go. */
 export const goFor = (url: string, goes: boolean): Promise<void> => new Promise((done) => {
-  const end = () => { kept = 0; done(); };
-  kept = Number(goes); asked = false;
+  let over = false;
+  const end = () => { if (over) return; over = true; kept = 0; halt = () => {}; done(); };
+  kept = Number(goes); asked = false; halt = () => { window.stop(); end(); };
   addEventListener('pageshow', end, { once: true });
   location.assign(url);
   setTimeout(() => { if (asked) end(); }, 1500); setTimeout(end, 20_000);
@@ -38,7 +40,7 @@ export const differs = <T extends object>(now: T, first: T): boolean => (Object.
  */
 export function useSaving(form: RefObject<HTMLElement | null>): { busy: boolean; setBusy: (on: boolean) => void; here: RefObject<boolean> } {
   const [busy, turn] = useState(false), at = useRef<Element | null>(null), here = useRef(true);
-  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
+  useEffect(() => { here.current = true; return () => { here.current = false; halt(); }; }, []);
   useLayoutEffect(() => {
     // Meanwhile it is in the window, and Escape and Tab do there what they always do.
     const box = form.current?.closest<HTMLElement>('.dialog'), was = at.current as HTMLElement | null;
