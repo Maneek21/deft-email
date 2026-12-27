@@ -216,6 +216,8 @@ textarea.input { display: block; padding-block: 7px; resize: none; }
 }
 @media (max-width: 45em) {
   .segments button, .input, .rail-row, .hints button { position: relative; min-height: 44px; }
+  /* The sentence has a line of its own, and what can be done stands below it. */
+  .line-note { flex-wrap: wrap; gap: 0; padding: 9px 2px 0; } .line-note > svg { margin: 0 8px 0 10px; } .line-note > .grow { flex: 1 0 calc(100% - 40px); } .line-note > .btn { max-width: 100%; }
   .fold button::after, .quoted-button::after, .face::after { content: ""; position: absolute; inset: min(0px, calc(50% - 22px)) min(0px, calc(50% - 22px)); }
   .fold button, .quoted-button { position: relative; }
   .input, .palette-field input { font-size: 1rem; }
