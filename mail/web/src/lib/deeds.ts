@@ -6,11 +6,12 @@ import { GROUPS } from './lists.ts';
 import { get, mail, maySort, toast } from './store.ts';
 import { whenIn } from './time.ts';
 
-/** Whether there is a thread after the open one in the list, or before it. */
-export function hasStep(by: number): boolean {
+/** The thread after the open one in the list, or the one before it. */
+export function stepTo(by: number): string | undefined {
   const ids = visible(), { current } = get(), there = new Set(ids), all = current ? placeIn(ids, current) : ids, here = current ? all.indexOf(current) : -1;
-  return here !== -1 && (by > 0 ? all.slice(here + 1) : all.slice(0, here)).some((id) => there.has(id));
+  return here === -1 ? undefined : by > 0 ? all.slice(here + 1).find((id) => there.has(id)) : all.slice(0, here).findLast((id) => there.has(id));
 }
+export const hasStep = (by: number): boolean => stepTo(by) !== undefined;
 export const hasUnread = (ids: string[]) => ids.some((id) => maySort(id) && mail.book.row(id)?.unread);
 export const toggleUnread = (ids = targets()) => markRead(ids, hasUnread(ids));
 export const snooze = (ids: string[], until: number) => change(ids, { do: 'snooze', until }, `Snoozed until ${whenIn(until)}.`, !stillHere('snooze'));

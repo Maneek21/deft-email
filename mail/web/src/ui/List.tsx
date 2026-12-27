@@ -27,7 +27,7 @@ const notices = { here: false, come: Promise.race([Notices.ahead(), new Promise(
 export const Nothing = part(() => import('./Empty.tsx'), (it) => it.Nothing, { say: (it) => <Later {...it} /> });
 /** Whether there is anything of that to say. */
 const isAmiss = (m: typeof mail, box: string | null) => !m.line.up || inView(m.me?.mailboxes, box).some((one) => one.away || one.cannotSend || one.health.state !== 'live');
-const DraftRow = part(() => import('./Seldom.tsx'), (it) => it.DraftRow), OutRow = part(() => import('./Seldom.tsx'), (it) => it.OutRow);
+const DraftRow = part(() => import('./Seldom.tsx'), (it) => it.DraftRow), OutRow = part(() => import('./Seldom.tsx'), (it) => it.OutRow), HeadBox = part(() => import('./Seldom.tsx'), (it) => it.HeadBox);
 export const ChosenBar = part(() => import('./Seldom.tsx'), (it) => it.ChosenBar, { wait: <div className="list-top chosen-bar" /> });
 
 /** How rows follow a finger and close up. It comes right after the first list. */
@@ -264,6 +264,7 @@ export function List() {
   const ready = phase === 'in' && (written ? known : isRead(mail, { where, box, label }));
   return (
     <section className="list" aria-label="Mail list">
+      {!phone && <HeadBox />}
       {choosing ? <ChosenBar /> : (
         <div className="list-top">
           <div className="grow">{drawer && search === null ? <button type="button" className="title-button" aria-haspopup="dialog" aria-label={`${name}, ${phone ? 'change mailbox' : 'places and mailboxes'}`} onClick={() => set({ overlay: { kind: phone ? 'boxes' : 'menu' } })}>{title}<ChevronDown size={16} aria-hidden="true" /></button> : title}<SyncLine /></div>

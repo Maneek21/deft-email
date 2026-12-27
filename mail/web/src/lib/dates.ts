@@ -11,5 +11,7 @@ export const monthName = (t: number) => MONTH.format(t), monthShort = (t: number
 export const dateHere = (t: number) => { const day = new Date(t); return new Date(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate()).getTime(); };
 /** `days` from today, at `hour`. */
 export function at(days: number, hour: number): number { const d = new Date(now()); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, hour).getTime(); }
+/** The same hour of the next day on which people work. On a Saturday and a Sunday that is Monday. */
+export function working(t: number): number { const d = new Date(t), by = [1, 0, 0, 0, 0, 0, 2][d.getDay()]!; return by ? d.setDate(d.getDate() + by) : t; }
 /** From the value of a datetime-local field, see `toField`. */
 export const fromField = (s: string) => new Date(s).getTime();

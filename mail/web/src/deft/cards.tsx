@@ -78,7 +78,7 @@ export function TaskCard({ id, kept }: { id: string; kept?: TaskDraft }) {
       <div className="goes">
         <div className="goes-head"><span id="task-text">Text of the task</span>{mine && <label className="check"><input type="checkbox" checked={it.quote} onChange={(event) => quote(event.target.checked)} />Quote the mail</label>}</div>
         {it.quote && <textarea className="input" rows={7} aria-labelledby="task-text" value={it.text} maxLength={19_000} onChange={(event) => change({ text: event.target.value })} />}
-        <p className="goes-text">{it.quote && <span className="sr-only">At its end stands: </span>}{link}</p>
+        <p className="goes-text">{it.quote ? 'It ends' : 'Only the title,'} with a way back to this mail.</p>
       </div>
       <p className="source"><Mail size={14} strokeWidth={1.5} aria-hidden="true" /><span>{project && <>Who sees it: <strong>{project.seenBy}</strong>. </>}{who && who.id !== me?.id && <><strong>{who.name}</strong> gets it, and sees it too. </>}{it.quote ? 'They read the text above, but not the mail itself.' : 'The mail itself stays yours.'}{guess?.due && it.due === toField(guess.due.day).slice(0, 10) && <> Date from “{guess.due.words}”.</>}</span></p>
       <div className="card-foot"><button type="button" className="btn ghost" onClick={close}>Cancel</button><button type="submit" className="btn primary" disabled={!ready}>Create task<Kbd keys={['Enter']} /></button></div>
@@ -104,7 +104,7 @@ export function SaveCard({ id, picked, kept }: { id: string; picked?: { text: st
     <form className="card-form" onSubmit={(event) => { event.preventDefault(); save(); }}>
       <label className="sr-only" htmlFor="save-title">Title</label><input id="save-title" className="input big-input" value={it.title} maxLength={500} onChange={(event) => change({ title: event.target.value })} onFocus={(event) => event.target.select()} />
       <div className="goes"><label>What to keep<textarea className="input" rows={7} value={it.text} maxLength={190_000} onChange={(event) => change({ text: event.target.value })} onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); save(); } }} /></label>
-        <p className="goes-text"><span className="sr-only">At its end stands: </span>{link}</p></div>
+        <p className="goes-text">It ends with a way back to this mail.</p></div>
       <label>Who reads it<select className="input" value={audience} onChange={(event) => change({ audience: event.target.value as 'me' | 'team' })}>{choices.map((one) => <option key={one.audience} value={one.audience}>{one.seenBy}</option>)}</select></label>
       <p className="source"><Mail size={14} strokeWidth={1.5} aria-hidden="true" /><span>Who sees it: <strong>{seenBy}</strong>. The mail itself stays yours.</span></p>
       <div className="card-foot"><button type="button" className="btn ghost" onClick={close}>Cancel</button><button type="submit" className="btn primary" disabled={!ready}>Save<Kbd keys={['Enter']} /></button></div>
@@ -133,7 +133,7 @@ export function EventCard({ id, invite, kept, told }: { id: string; invite?: Inv
       <label className="sr-only" htmlFor="event-title">Title</label><input id="event-title" className="input big-input" value={it.title} maxLength={500} onChange={(event) => change({ title: event.target.value })} onFocus={(event) => event.target.select()} />
       <div className="two"><label>Begins<input type="datetime-local" className="input" value={it.start} onChange={(event) => change({ start: event.target.value })} /></label><label>Ends<input type="datetime-local" className="input" value={it.end} aria-invalid={wrong || undefined} onChange={(event) => change({ end: event.target.value })} /></label></div>
       <label>Place<input className="input" value={it.place} maxLength={500} onChange={(event) => change({ place: event.target.value })} /></label>
-      <div className="goes"><div className="goes-head"><span>Text of the event</span></div><p className="goes-text">{lastLine(id, it.key)}</p></div>
+      <div className="goes"><div className="goes-head"><span>Text of the event</span></div><p className="goes-text">One line, with a way back to this mail.</p></div>
       {wrong && <div className="notice" data-tone="review" role="alert"><p>It ends before it begins.</p></div>}
       <p className="source"><Mail size={14} strokeWidth={1.5} aria-hidden="true" /><span>Who sees it: <strong>Only you</strong>. Nobody is invited.{invite?.repeats && ' Only the first time is saved, without the later ones.'}</span></p>
       {asks && <div className="notice" data-tone="progress" role={told ? 'alert' : 'note'}><p>{told ?? WHY.events}</p></div>}

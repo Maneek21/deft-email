@@ -33,7 +33,7 @@ export function MainPlaces({ named, rest: more, onGo }: { named?: boolean; rest?
   const where = useApp((s) => s.where), label = useApp((s) => s.label), { now, rest } = useCounts();
   return (more ? WHERE.slice(MAIN) : WHERE.slice(0, MAIN)).map(({ id, name }) => {
     const Icon = ICON[id], first = now[id], count = rest[id], one = first || count;
-    return <button key={id} type="button" className="nav-row" aria-current={where === id && !label ? 'page' : undefined} {...(named ? {} : { 'aria-label': one ? `${name}, ${one}${first ? NOW[id] : ''}` : name, 'data-tip': name })} onClick={() => { goTo(id); onGo?.(); }}><Icon size={16} strokeWidth={1.5} aria-hidden="true" />{named && <span className="grow">{name}</span>}
+    return <button key={id} type="button" className="nav-row" data-to={id} aria-current={where === id && !label ? 'page' : undefined} {...(named ? {} : { 'aria-label': one ? `${name}, ${one}${first ? NOW[id] : ''}` : name, 'data-tip': name })} onClick={() => { goTo(id); onGo?.(); }}><Icon size={16} strokeWidth={1.5} aria-hidden="true" />{named && <span className="grow">{name}</span>}
       {first ? <span className="count strong">{first}{named && <span className="sr-only">{NOW[id]}{count ? ', ' : ''}</span>}</span> : null}{count && (named || !first) ? <span className="count">{count}</span> : null}</button>;
   });
 }

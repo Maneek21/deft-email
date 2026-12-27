@@ -1,5 +1,5 @@
 /** What people miss on their second day: an answered thread that is out of the way, a time that is typed, a thread that is quiet, a row taken to its place, all rows at once, and the next one under the thumb. */
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { asked, command, editor, goTo, later, openSettings, reply, saved, toasts } from './hand.ts';
 import { current, heard, isPhone, isReal, open, openRow, row, settled, test, turn } from './page.ts';
 
@@ -22,7 +22,7 @@ test('send and archive, for one time: the thread is out of the inbox with the pr
   await open(page); await reply(page);
   await page.keyboard.type('Thursday at 10 works.');
   await expect(button(page, 'Send')).toBeVisible();
-  await page.getByRole('button', { name: 'Send later, or send and archive' }).click();
+  await button(page, 'Send later').click();
   await page.getByRole('dialog', { name: 'Send later' }).getByRole('button', { name: 'Send and archive' }).click();
   await expect(toasts(page)).toContainText('Sending and archiving');
   await expect(row(page, 'lead')).toHaveCount(0);
@@ -86,7 +86,7 @@ test('it is there for an answer in the inbox only: not for a new mail, one that 
 test('for later the thread leaves when the mail goes, and not before', async ({ page }) => {
   await open(page); await alwaysArchive(page); await reply(page);
   await page.keyboard.type('Thursday at 10 works.');
-  await page.getByRole('button', { name: /^Send later/ }).click();
+  await button(page, 'Send later').click();
   await page.getByRole('button', { name: /^Tomorrow morning/ }).click();
   await expect(toasts(page)).toContainText('The thread is archived then.');
   await expect(page.locator('.delivery').first()).toContainText('and this thread is archived');
@@ -258,7 +258,7 @@ test('send later and the reminder take a typed time in the same way', async ({ p
   await button(page, 'Remind me if nobody answers').click();
   await intoField(page); await page.keyboard.type('in 2 weeks'); await page.keyboard.press('Enter');
   await expect(page.locator('.remind-line')).toContainText('Reminds you Tue, Dec 22, 8:00 AM, if nobody answers.');
-  await page.getByRole('button', { name: /^Send later/ }).click();
+  await button(page, 'Send later').click();
   await intoField(page); await page.keyboard.type('tom 8:30');
   await expect.poll(async () => (await lines(page))[0]).toBe('Wednesday, December 9, 8:30 AM');
   await page.keyboard.press('Enter');
@@ -275,4 +275,212 @@ test('3/4 is read as the browser writes a date', async ({ browser, baseURL, page
     await context.close();
   }
   expect(seen).toEqual(['Thursday, Mar 4, 2027, 8:00 AM', 'Saturday, Apr 3, 2027, 8:00 AM']);
+});
+
+// ── Drag, and the box over the list ─────────────────────────────
+const nav = (page: Page, name: string | RegExp) => page.getByRole('navigation', { name: /laces/ }).getByRole('button', { name }).first(), card = (page: Page) => page.locator('.drag-card');
+/** Takes a row, and holds it over what is given. */
+const take = async (page: Page, id: string, over?: Locator) => {
+  const from = (await row(page, id).boundingBox())!;
+  await page.mouse.move(from.x + 90, from.y + from.height / 2); await page.mouse.down(); await page.mouse.move(from.x + 104, from.y + from.height / 2 + 4, { steps: 3 });
+  await expect(card(page)).toBeVisible();
+  if (over) await hold(page, over);
+};
+const hold = async (page: Page, over: Locator) => { const to = (await over.boundingBox())!; await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 6 }); };
+const wide = async (page: Page) => { await button(page, 'Wide menu').click(); await expect(nav(page, 'More')).toBeVisible(); };
+test('a row is dragged onto the archive, and comes back with undo', async ({ page }) => {
+  test.skip(isPhone(page), 'It is for the mouse.');
+  await open(page);
+  await take(page, 'proof', nav(page, 'Archive'));
+  await expect(card(page)).toHaveText('1 thread to Archive');
+  // What takes it is easy to see, and the rest is quiet.
+  await expect(nav(page, 'Archive')).toHaveAttribute('data-over', '');
+  await expect(nav(page, /^Snoozed/)).toHaveAttribute('data-takes', '');
+  await expect(nav(page, /^Inbox/)).not.toHaveAttribute('data-takes', '');
+  expect(await nav(page, 'Starred').evaluate((el) => Number(getComputedStyle(el).opacity))).toBeLessThan(0.6);
+  await page.mouse.up();
+  await expect(card(page)).toHaveCount(0);
+  await expect(toasts(page)).toContainText('Thread archived.');
+  await expect(row(page, 'proof')).toHaveCount(0);
+  // One is still in the inbox: a drop is not a press on the place.
+  await expect(page.getByRole('heading', { name: 'Inbox' })).toBeVisible();
+  await page.keyboard.press('z');
+  await expect(row(page, 'proof')).toBeVisible();
+  await settled(page);
+  expect(await moves(page)).toEqual(['move']);
+});
+test('all chosen rows go together, onto a label and into a folder of their mailbox', async ({ page }) => {
+  test.skip(isPhone(page), 'It is for the mouse.');
+  await open(page); await wide(page);
+  await row(page, 'proof').hover(); await row(page, 'proof').getByRole('checkbox').check(); await row(page, 'ravi').getByRole('checkbox').check();
+  await take(page, 'ravi', nav(page, /^Print/));
+  await expect(card(page)).toHaveText('2 threads, label Print');
+  await page.mouse.up();
+  await expect(toasts(page)).toContainText('Label Print added.');
+  await expect(row(page, 'ravi')).toContainText('Print');
+  await expect(page.locator('.chosen-bar')).toHaveCount(0);
+  await settled(page);
+  expect((await acts(page, 'label')).map((one) => (one.threads as unknown[]).length)).toEqual([2]);
+  // A label of another mailbox does not take it.
+  await take(page, 'ravi', nav(page, /^Tax/));
+  await expect(card(page)).toHaveText('1 thread');
+  await page.mouse.up();
+  await settled(page);
+  expect(await acts(page, 'label')).toHaveLength(1);
+});
+test('what is folded opens under the pointer: "More" in the wide menu, and the whole menu in the narrow one', async ({ page }) => {
+  test.skip(isPhone(page), 'It is for the mouse.');
+  await open(page);
+  await take(page, 'proof', nav(page, 'All places, mailboxes and labels'));
+  const places = page.getByRole('dialog', { name: 'Places' });
+  await page.clock.runFor(600);
+  await expect(places).toBeVisible();
+  await hold(page, places.getByRole('button', { name: 'More', exact: true }));
+  await page.clock.runFor(600);
+  await expect(places.getByRole('button', { name: 'Bin' })).toBeVisible();
+  await hold(page, places.getByRole('button', { name: 'Bin' }));
+  await expect(card(page)).toHaveText('1 thread to Bin');
+  await page.mouse.up();
+  await expect(places).toHaveCount(0);
+  await expect(toasts(page)).toContainText('Thread moved to the bin.');
+  await wide(page);
+  await take(page, 'ravi', nav(page, 'More'));
+  await page.clock.runFor(600);
+  await hold(page, nav(page, 'Spam'));
+  await page.mouse.up();
+  await expect(toasts(page)).toContainText('Thread marked as spam.');
+  await page.clock.runFor(100);
+  await expect(nav(page, 'More')).toHaveAttribute('aria-expanded', 'false');
+});
+test('a place below the edge comes into view while one waits at the edge', async ({ page }) => {
+  test.skip(isPhone(page), 'It is for the mouse.');
+  await page.setViewportSize({ width: 1280, height: 480 });
+  await open(page); await wide(page);
+  const pane = (await page.locator('.side-scroll').boundingBox())!;
+  await take(page, 'proof');
+  await page.mouse.move(pane.x + 60, pane.y + pane.height - 10, { steps: 4 });
+  await expect.poll(async () => { await page.clock.runFor(100); return page.locator('.side-scroll').evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop)); }).toBeLessThan(2);
+  await page.keyboard.press('Escape');
+  await expect(card(page)).toHaveCount(0);
+  await page.mouse.up();
+  await expect(row(page, 'proof')).toBeVisible();
+  expect(await moves(page)).toEqual([]);
+});
+test('onto Snoozed it asks for the time', async ({ page }) => {
+  test.skip(isPhone(page), 'It is for the mouse.');
+  await open(page);
+  await take(page, 'proof', nav(page, /^Snoozed/));
+  await page.mouse.up();
+  await expect(field(page)).toBeFocused();
+  await page.keyboard.type('tom'); await page.keyboard.press('Enter');
+  await expect(toasts(page)).toContainText('Snoozed until tomorrow, 8:00 AM.');
+  await expect(row(page, 'proof')).toHaveCount(0);
+});
+test('a press stays a press, and whoever may only read drags nothing', async ({ page }) => {
+  test.skip(isPhone(page), 'It is for the mouse.');
+  await open(page);
+  const from = (await row(page, 'proof').boundingBox())!;
+  await page.mouse.move(from.x + 90, from.y + 20); await page.mouse.down(); await page.mouse.move(from.x + 93, from.y + 22); await page.mouse.up();
+  await expect(page.locator('[data-thread-scroll]')).toBeVisible();
+  await expect(card(page)).toHaveCount(0);
+  await turn(page, 'may', 'ines', 'read');
+  await expect(page.locator('.thread-foot')).toContainText('You can read this mailbox.');
+  await page.mouse.move(from.x + 90, from.y + 20); await page.mouse.down(); await page.mouse.move(from.x + 40, from.y + 60, { steps: 5 });
+  await expect(card(page)).toHaveCount(0);
+  await page.mouse.up();
+});
+test('a finger never drags', async ({ page }) => {
+  test.skip(!isPhone(page), 'It is about fingers.');
+  await open(page);
+  const from = (await row(page, 'proof').boundingBox())!, client = await page.context().newCDPSession(page), y = from.y + from.height / 2;
+  await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 100, y }] });
+  for (let i = 1; i <= 5; i++) await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 100, y: y + i * 12 }] });
+  await expect(card(page)).toHaveCount(0);
+  await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+});
+const box = (page: Page) => page.getByRole('checkbox', { name: 'Choose all' });
+test('the box over the list chooses all that is here, then none, and shows some with a line', async ({ page }) => {
+  test.skip(isPhone(page), 'It is for the mouse.');
+  await open(page);
+  expect(await page.locator('.head-check').evaluate((el) => getComputedStyle(el).opacity)).toBe('0');
+  await page.getByRole('heading', { name: 'Inbox' }).hover();
+  expect(await page.locator('.head-check').evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
+  await box(page).click();
+  const all = Number(await page.locator('.chosen-bar strong').textContent());
+  expect(all).toBeGreaterThan(5);
+  await expect(page.locator('.chosen-bar p')).toHaveText(`${all} chosen`);
+  await expect(box(page)).toBeChecked();
+  await row(page, 'proof').getByRole('checkbox').click();
+  await expect(page.locator('.chosen-bar p')).toHaveText(`${all - 1} chosen`);
+  expect(await box(page).evaluate((el: HTMLInputElement) => [el.checked, el.indeterminate])).toEqual([false, true]);
+  await box(page).click();
+  await expect(page.locator('.chosen-bar strong')).toHaveText(String(all));
+  await box(page).click();
+  await expect(page.locator('.chosen-bar')).toHaveCount(0);
+  // It stays under the mouse and keeps the keyboard.
+  await expect(box(page)).toBeFocused();
+});
+test('when more is in the place than is here, the bar says so', async ({ page }) => {
+  test.skip(isPhone(page), 'It is for the mouse.');
+  await open(page, 'rows=2500');
+  await page.keyboard.press('g'); await page.keyboard.press('a');
+  await expect(page.getByRole('heading', { name: 'All mail' })).toBeVisible();
+  await page.getByRole('heading', { name: 'All mail' }).hover(); await box(page).click();
+  const [, n = '', of = ''] = /^([\d,]+) of ([\d,]+) chosen$/.exec((await page.locator('.chosen-bar p').textContent())!) ?? [], count = (text: string) => Number(text.replace(/,/g, ''));
+  expect(count(n)).toBeGreaterThan(20); expect(count(of)).toBeGreaterThan(2400); expect(count(of)).toBeGreaterThan(count(n));
+});
+
+// ── The next one, and three small ones ──────────────────────────
+test('on a phone the next thread stands below the last mail, and after the last one the way to the list', async ({ page }) => {
+  test.skip(!isPhone(page), 'Beside the list nobody needs it.');
+  await open(page); await openRow(page, 'proof');
+  const next = page.locator('.next-row');
+  await expect(next).toContainText('Next'); await expect(next).toContainText('Gita Rao, Tomás'); await expect(next).toContainText('Invoice 2041 has no PO number');
+  // It is under the last mail, and as high as a thumb needs.
+  expect(await next.evaluate((el) => { const last = document.querySelector('.messages')!.getBoundingClientRect(), { top, height } = el.getBoundingClientRect(); return top >= last.bottom && height >= 44; })).toBe(true);
+  await next.click();
+  await expect(page.getByRole('heading', { name: 'Invoice 2041 has no PO number', level: 1 })).toBeVisible();
+  await expect(page.locator('[data-thread-scroll]')).toBeFocused();
+  await page.getByRole('button', { name: 'Back to the list' }).click();
+  // The last of a short list.
+  await goTo(page, 'Snoozed');
+  const last = page.locator('.row[data-row]').last(); await last.locator('[data-main]').click();
+  await expect(next).toContainText('That was the last one'); await expect(next).toContainText('To the list');
+  await next.click();
+  await expect(page.locator('.list')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Snoozed' })).toBeVisible();
+});
+test('on a desk no row stands below a thread', async ({ page }) => {
+  test.skip(isPhone(page), 'It is about a desk.');
+  await open(page); await openRow(page, 'proof');
+  await expect(page.locator('.message').last()).toBeVisible();
+  await expect(page.locator('.next-row')).toHaveCount(0);
+});
+test('out of office ends on a working day, and its words name the first day back', async ({ page }) => {
+  test.skip(isReal(page), 'It is the page that chooses it.');
+  const openOn = async (day: string) => { await page.clock.setFixedTime(new Date(day)); await command(page, 'out of office'); await page.keyboard.press('Enter'); const at = await page.getByLabel('Until').inputValue(), words = await page.getByRole('textbox', { name: 'Your words' }).getAttribute('placeholder'); await page.keyboard.press('Escape'); return [at, words]; };
+  await open(page); if (!isPhone(page)) await page.keyboard.press('j');
+  await expect.poll(() => page.evaluate(() => document.querySelector('.thread, .list') !== null)).toBe(true);
+  const back = (day: string) => `I am away until ${day}, and answer then.`;
+  expect(await openOn('2026-12-08T10:24:00+01:00')).toEqual(['2026-12-15T09:00', back('Tuesday, December 15')]);
+  expect(await openOn('2026-12-12T10:24:00+01:00')).toEqual(['2026-12-21T09:00', back('Monday, December 21')]);
+  expect(await openOn('2026-12-13T10:24:00+01:00')).toEqual(['2026-12-21T09:00', back('Monday, December 21')]);
+  // Whoever is away until the evening of a Friday is back on Monday.
+  await command(page, 'out of office'); await page.keyboard.press('Enter');
+  await page.getByLabel('Until').fill('2026-12-18T18:00');
+  await expect(page.getByRole('textbox', { name: 'Your words' })).toHaveAttribute('placeholder', back('Monday, December 21'));
+});
+test('"Save to Knowledge" is its name everywhere, and the card of a task says in words that there is a way back', async ({ page }) => {
+  await open(page); await openRow(page, 'proof');
+  if (!isPhone(page)) { await button(page, 'Save to Knowledge').hover(); await expect(page.locator('.tooltip')).toContainText('Save to Knowledge'); }
+  await button(page, 'More').click();
+  await expect(page.getByRole('menuitem', { name: 'Save to Knowledge' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  if (isPhone(page)) await button(page, 'Task').click(); else await page.keyboard.press('t');
+  const task = page.getByRole('dialog', { name: 'New task' });
+  await expect(task).toContainText('with a way back to this mail');
+  expect(await task.textContent()).not.toMatch(/https?:|press=/);
+  // The address still goes along.
+  await task.getByRole('button', { name: 'Create task' }).click();
+  await expect.poll(async () => (await asked(page, /\/task$/)).map((one) => String(one.body?.text))).toEqual([expect.stringMatching(/^Mail: http\S+\?press=/)]);
 });

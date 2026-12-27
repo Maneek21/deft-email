@@ -1,4 +1,4 @@
-/* What goes to Deft: the text itself, as it goes. */
+/* What goes to Deft: the text itself, and in words the address that stands at its end. */
 .goes { display: grid; gap: 8px; }
 .goes-text { font-size: .75rem; line-height: 1.0625rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .card-form .goes-text { color: var(--on-surface-variant); }

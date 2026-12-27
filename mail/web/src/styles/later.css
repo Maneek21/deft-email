@@ -346,11 +346,20 @@ textarea.input { display: block; padding-block: 7px; resize: none; }
 }
 /* On the narrowest phones the buttons of a thread have room beside each other when Defty is a picture alone. */
 @media (max-width: 22.5em) { .thread-bar .pill { font-size: 0; gap: 0; padding: 0 8px; } }
+/* The next thread, for the thumb. */
+.next-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; margin-top: 20px; padding: 10px 14px; border: 1px solid var(--outline-variant); border-radius: var(--radius-xl); background: var(--surface-container); color: var(--on-surface-variant); font-size: .875rem; line-height: 1.1875rem; text-align: left; } .next-row > svg { flex: none; } .next-row strong { font-weight: 600; color: var(--on-surface); } .next-row .ellipsis { display: block; } .next-word { flex: none; font-size: .8125rem; font-weight: 600; color: var(--primary); }
+/* Rows on their way to a place in the menu: what takes them is easy to see, and the rest is quiet. */
+.drag-card { position: fixed; z-index: 70; left: 0; top: 0; max-width: 18rem; padding: 7px 12px; border-radius: var(--radius-md); background: var(--defty-square-bg); color: var(--defty-square-fg); font-size: .8125rem; font-weight: 600; line-height: 1.125rem; box-shadow: var(--shadow-pop); pointer-events: none; } .drag-card span { font-weight: 400; }
+[data-dragging], [data-dragging] * { cursor: grabbing !important; user-select: none !important; } [data-dragging] iframe { pointer-events: none; }
+[data-dragging] :is(.nav-row, .nav-label, .side-search, .brand, .person-row, .me-button) { opacity: .4; } [data-dragging] .row[data-taken] .row-slide { opacity: .45; }
+[data-dragging] .nav-row:is([data-takes], [data-opens]) { opacity: 1; } [data-dragging] .nav-row[data-takes] { background: var(--raised-bg); color: var(--on-surface); box-shadow: inset 0 0 0 1px var(--input-border); }
+[data-dragging] :is(.nav-row, .title-button)[data-over] { background: var(--accent-fill) !important; color: var(--on-primary-container) !important; } [data-dragging] [data-over] :is(svg, .place-title, .count, span) { color: inherit !important; }
 /* The bar over the list while something is chosen. */
-.chosen-bar { gap: 2px; padding-left: 10px; font-size: .8125rem; } .chosen-bar p { padding-left: 4px; }
+.chosen-bar { gap: 2px; font-size: .8125rem; line-height: 1.125rem; }
+.head-check { z-index: 1; left: 6px; bottom: auto; height: 4.25rem; } .head-check:is(:hover, [data-on]), .head-check:has(+ .list-top:hover) { opacity: 1; } @media (hover: none) { .head-check:not([data-on]) { display: none; } }
 .page-title { font-size: 1.8125rem; line-height: 2.25rem; overflow-wrap: anywhere; }
 @media (max-width: 45em) {
-  .chosen-bar .icon-button { flex: 0 1 44px; min-width: 40px; } .chosen-bar p { font-size: .875rem; } .chosen-bar { gap: 0; padding: 0 2px; }
+  .chosen-bar .icon-button { flex: 0 1 44px; min-width: 40px; } .chosen-bar p { padding-left: 4px; font-size: .875rem; } .chosen-bar { gap: 0; padding: 0 2px; }
   .page-title { font-size: 1.5625rem; line-height: 1.9375rem; }
 }
 @media (max-width: 23.75em) { .chosen-bar .long-word { display: none; } }

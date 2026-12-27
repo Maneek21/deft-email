@@ -56,13 +56,13 @@ test('a task in two keys, with the words of the card, and back to the mail from 
   await expect(card.locator('#task-title')).toHaveValue('Ask the mill for a cooler <grey>');
   await expect(card).toContainText('Who sees it: Everyone in Studio, and guests of the project');
   await expect(card).toContainText('Date from “by Friday”');
-  const shown = await card.locator('.goes-text').innerText(), due = await card.getByLabel('Due').inputValue();
+  await expect(card.locator('.goes-text')).toHaveText('Only the title, with a way back to this mail.');
+  const due = await card.getByLabel('Due').inputValue();
   await noFindings(page);
   await page.keyboard.press('Enter');
   await expect(toasts(page)).toContainText('The task is in Deft.');
   // The way back carries the mark of this one press.
   const pressed = () => `${back}?press=${markOf(String(one.deft.calls.findLast((call) => call.what === 'task_create')!.args!.idempotency_key))}`;
-  expect(shown).toBe(`Mail: ${pressed()}`);
   expect(one.deft.tasks).toMatchObject([{ title: 'Ask the mill for a cooler <grey>', assignee_id: 'u_maya', project_id: 'pr_site', due_date: `${due}T00:00:00.000Z`, description: `<p>Mail: <a href="${pressed()}">${pressed()}</a></p>` }]);
   await expect(page.locator('.links a.chip')).toHaveAttribute('href', `${one.deft.url}/tasks?task=${one.deft.tasks[0]!.id}`);
 
