@@ -6,7 +6,7 @@ import type { Numbered } from '../../../shared/events.ts';
 import type { Address, DeftLink, DeftPerson, Label, Mailbox, Message, Note, Outgoing, PersonPanel, Reply, Thread, ThreadRow } from '../../../shared/types.ts';
 import { Book, type Press } from './book.ts';
 import { call, load, request, Trouble, type Ask, type Wire } from './client.ts';
-import { Copy, nameOf, whoIs, wipeCopy, type Me, type Who } from './copy.ts';
+import { bringWritten, Copy, nameOf, whoIs, wipeCopy, type Me, type Who } from './copy.ts';
 import { Drafts, type DraftHost } from './drafts.ts';
 import type { Names } from './names.ts';
 import type { Name, Out } from './routes.ts';
@@ -361,7 +361,7 @@ export class Mail {
     this.drafts.saveAll(); this.uploads.run();
     this.countAgain();
     // While the lists are on their way: a thread can be opened as soon as they are there.
-    void import('./reading.ts').catch(() => {});
+    void import('./reading.ts').catch(() => {}); void bringWritten();
     await Promise.all([...[...this.wanted.values()].map((q) => this.load(q)), this.others()]);
     void this.fill();
     // Here before it is needed, so that a press goes out at once.

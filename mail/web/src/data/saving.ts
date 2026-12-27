@@ -5,7 +5,8 @@
 import type { Draft } from '../../../shared/types.ts';
 import { Trouble } from './client.ts';
 import { HAS_GONE, MAY_HAVE_GONE, type Drafts } from './drafts.ts';
-import { bodyOf, filesNow, hear, plain, same, type Writing } from './versions.ts';
+import { bodyOf, filesNow, hear, same, type Writing } from './versions.ts';
+import { plain } from './written.ts';
 
 /** Always the same key out of the same text, so that two tabs that begin the same draft anew begin one. */
 function keyFrom(text: string): string {
