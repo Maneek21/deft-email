@@ -76,7 +76,9 @@ PICTURES=1 npx playwright test -c web/playwright.config.ts pictures   # every st
 - `asking` in the store is the thread whose panel is open. It stands above whatever is written there, and on a phone in the same screen as the editor. Opening it closes nothing, and opening a reply does not close it.
 - **The answer lives in the panel and goes with it.** So does the question: when the panel goes, by whatever way, its request ends (`AbortController`), and what comes later is not looked at. It is no `Waiting`, so nothing of it is kept over a reload.
 - Each press makes a new key. A line that breaks counts as a lost answer, because nobody can say here how far the question got.
-- `editor.put` in `lib/back.ts` puts plain words where the cursor stood last, as when they are pasted.
+- `editor.put` in `lib/back.ts` puts plain words where the cursor stood last, as when they are pasted. It may be called in the same moment in which the editor opens. Squire says nothing of a change then, so `put` itself says that something was written.
+- As long as nothing is offered, `lookForDefty` in `deft/allow.ts` asks again: when the person comes back to the page, when Deft shows the frame again, and at most once a minute while they go from mail to mail. From then on only the panel asks.
+- The panel takes its room from the end of the mail, and what stood there moves up with it. Whoever has scrolled up stays where they are.
 
 ## Keys, and the way back
 
