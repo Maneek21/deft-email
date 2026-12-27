@@ -8,7 +8,7 @@ export function follow(down: PointerEvent, el: HTMLElement, moved: { current: bo
   let live = false;
   const place = (x: number, ease = false) => { el.style.transition = ease ? 'transform var(--motion-base) var(--ease-enter)' : 'none'; el.style.transform = x ? `translateX(${x}px)` : ''; row.dataset.swipe = x > 0 ? 'right' : x < 0 ? 'left' : ''; row.dataset.far = String(Math.abs(x) > wide * 0.3); };
   const leave = () => { clearTimeout(timer); over.abort(); };
-  const timer = setTimeout(() => { if (live) return; moved.current = true; long(); }, 480);
+  const timer = setTimeout(() => { if (live) return; moved.current = true; long(); }, 480 - (performance.now() - down.timeStamp));
   const move = (event: PointerEvent) => {
     if (event.pointerId !== down.pointerId || (moved.current && !live)) return;
     const x = event.clientX - down.clientX, y = event.clientY - down.clientY;
