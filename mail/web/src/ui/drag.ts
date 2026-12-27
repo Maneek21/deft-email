@@ -5,13 +5,15 @@
 import { moveTo, targets } from '../lib/actions.ts';
 import { putLabel, toggleLabel } from '../lib/deeds.ts';
 import { placeOf } from '../lib/lists.ts';
-import { get, mail, maySort, set } from '../lib/store.ts';
+import { get, isPhone, mail, maySort, set } from '../lib/store.ts';
 import { many } from '../lib/text.ts';
 import { givable, give, take, takers } from '../team/give.ts';
 
 /** So far the mouse goes before it is more than a press, and so long it rests on something that is folded before that opens. */
-const FAR = 6, REST = 450, EDGE = 40;
-type Place = { /** What the card says of it behind the number. */ name: string; drop: (ids: string[], at: HTMLElement) => void };
+const FAR = 6, REST = 450, EDGE = 32;
+/** The nearer to the edge the faster it scrolls, and slowly at first: the last line one sees can still be met. */
+const pace = (deep: number) => Math.ceil((Math.min(1, deep / EDGE) ** 2) * 12);
+type Place = { /** What the card says of it behind the number. */ name: string; /** `at`: where the line stands. */ drop: (at: DOMRect) => void };
 
 /** What a line of the menu does with these threads. Null: it does not take them, or all of them are there already. */
 function placeOfRow(to: string, ids: string[]): Place | null {
@@ -21,7 +23,7 @@ function placeOfRow(to: string, ids: string[]): Place | null {
     if (!one || rows.some((row) => row.mailbox !== one.mailbox) || rows.every((row) => row.labels.includes(id))) return null;
     return one.kind === 'folder' ? { name: ` to ${one.name}`, drop: () => putLabel(ids, id) } : { name: `, label ${one.name}`, drop: () => { toggleLabel(ids, id, true); set({ selected: new Set() }); } };
   }
-  if (to === 'snoozed') return { name: ' to Snoozed', drop: (_, at) => set({ overlay: { kind: 'snooze', ids, at: at.getBoundingClientRect() } }) };
+  if (to === 'snoozed') return { name: ' to Snoozed', drop: (at) => set({ overlay: { kind: 'snooze', ids, at } }) };
   if (to === 'mine' || to === 'nobody') {
     const me = mail.me?.person.id, some = givable(ids).filter((id) => to === 'nobody' || takers([id]).some((one) => one.id === me));
     if (some.every((id) => mail.book.row(id)?.owner === (to === 'mine' ? me : null))) return null;
@@ -52,10 +54,10 @@ function begin(ids: string[], start: PointerEvent) {
     // Whoever rests on what is folded opens it. What it opened goes again at the end.
     if (over && opens(over) && performance.now() - since > REST) { if (over.hasAttribute('aria-expanded')) unfolded = over; else drawer = true; over.click(); since = Infinity; }
     const pane = under?.closest<HTMLElement>('.side-scroll, .dialog-body, .drawer');
-    for (let el = pane; el; el = el.parentElement) if (el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)) { const { top, bottom } = el.getBoundingClientRect(); el.scrollTop += y < top + EDGE ? -8 : y > bottom - EDGE ? 8 : 0; break; }
+    for (let el = pane; el; el = el.parentElement) if (el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)) { const { top, bottom } = el.getBoundingClientRect(), up = EDGE - (y - top), down = EDGE - (bottom - y); if (up > 0 || down > 0) el.scrollTop += up > 0 ? -pace(up) : pace(down); break; }
   };
   const end = (event?: PointerEvent) => {
-    const at = event ? document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('.nav-row') ?? null : null, place = placeAt(at);
+    const at = event ? document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('.nav-row') ?? null : null, place = placeAt(at), where = at?.getBoundingClientRect();
     on.abort(); cancelAnimationFrame(frame); card.remove(); delete root.dataset.dragging;
     if (root.hasPointerCapture(start.pointerId)) root.releasePointerCapture(start.pointerId);
     for (const name of ['takes', 'opens', 'over', 'taken']) for (const el of document.querySelectorAll(`[data-${name}]`)) el.removeAttribute(`data-${name}`);
@@ -65,7 +67,7 @@ function begin(ids: string[], start: PointerEvent) {
     addEventListener('click', still, true); setTimeout(() => removeEventListener('click', still, true), 0);
     if (unfolded?.isConnected && unfolded.getAttribute('aria-expanded') === 'true') setTimeout((el: HTMLElement) => el.click(), 0, unfolded);
     if (drawer && get().overlay?.kind === 'menu') set({ overlay: null });
-    if (place) place.drop(ids, at!);
+    if (place) place.drop(where!);
   };
   addEventListener('pointermove', (event) => { ({ clientX: x, clientY: y } = event); }, heard);
   addEventListener('pointerup', end, heard);
@@ -80,7 +82,8 @@ const opens = (el: HTMLElement) => el.getAttribute('aria-expanded') === 'false' 
 
 document.addEventListener('pointerdown', (event) => {
   const main = (event.target as Element).closest?.<HTMLElement>('[data-main]'), id = main?.closest<HTMLElement>('.row[data-row]')?.dataset.row;
-  if (event.pointerType !== 'mouse' || event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey || !id || !mail.book.row(id) || !maySort(id)) return;
+  // In a window as narrow as a phone the rows follow the mouse as they follow a finger, and there is no menu beside them.
+  if (event.pointerType !== 'mouse' || isPhone() || event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey || !id || !mail.book.row(id) || !maySort(id)) return;
   const on = new AbortController(), off = () => on.abort();
   addEventListener('pointermove', (move) => {
     if (Math.hypot(move.clientX - event.clientX, move.clientY - event.clientY) < FAR) return;
