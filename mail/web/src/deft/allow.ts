@@ -5,6 +5,7 @@ import { goTo, show } from '../lib/actions.ts';
 import { ask } from '../lib/deeds.ts';
 import { framed, get, mail, set, toast } from '../lib/store.ts';
 import { toField } from '../lib/time.ts';
+import { goFor } from '../setup/unsaved.ts';
 import { remember, type Over, type Place } from './place.ts';
 
 /** One sentence, at the moment it is needed. */
@@ -20,7 +21,7 @@ export async function allow(need: More, over: Over | null, thread: string, stays
   const url = await ask(mail.signIn(need));
   if (!url) return;
   remember(url, over, thread);
-  if (framed || stays) window.open(url, '_blank', 'noopener'); else location.assign(url);
+  if (framed || stays) window.open(url, '_blank', 'noopener'); else goFor(url);
 }
 /** Deft took the permission back, or never gave it, and said so after the press: the wish goes along as it was. */
 export function allowFor(need: More, { name, in: wish }: Making, thread: string): void {

@@ -10,7 +10,7 @@ import { toField, whenIn } from '../lib/time.ts';
 import { at, fromField } from '../lib/dates.ts';
 import { Choice } from '../setup/Choice.tsx';
 import { goThere } from '../setup/going.ts';
-import { closeWindow, differs, fields, useSaving, useTyped } from '../setup/unsaved.ts';
+import { closeWindow, differs, fields, goFor, useSaving, useTyped } from '../setup/unsaved.ts';
 import { Dialog } from '../ui/Dialog.tsx';
 import { isOn, off, say, unsaid, until, useClock, write } from './AwayLine.tsx';
 import { back, why } from './do.ts';
@@ -60,7 +60,7 @@ function Form({ box, answers, kept, typed: says, leave, close }: { box: Mailbox;
   };
   const allow = () => void run(async () => {
     const url = await goThere(box.kind === 'graph' ? 'microsoft' : 'google', answers.provider, box.id, '', AbortSignal.timeout(30_000), { box: box.id, kept: own });
-    if (framed) window.open(url, '_blank', 'noopener'); else { location.assign(url); await new Promise((go) => setTimeout(go, 1500)); }
+    if (framed) window.open(url, '_blank', 'noopener'); else { goFor(url); await new Promise((go) => setTimeout(go, 1500)); }
   });
   const name = answers.provider;
   const changed = differs(own, first);

@@ -61,6 +61,26 @@ test('a new task', async ({ page }) => {
   await expect(question(page)).toHaveCount(0);
   await expect(toasts(page)).toContainText('The task is in Deft.');
 });
+test('the browser asks before the page goes with something typed in a form, and only then', async ({ page }) => {
+  const asks = () => page.evaluate(() => { const gone = new Event('beforeunload', { cancelable: true }); dispatchEvent(gone); return gone.defaultPrevented; });
+  await open(page); await openRow(page, 'proof');
+  const window_ = page.getByRole('dialog', { name: 'New task' });
+  await newTask(page);
+  await expect(window_).toBeVisible();
+  expect(await asks()).toBe(false);
+  await window_.locator('#task-title').fill('Ask for a cooler grey');
+  await expect.poll(asks).toBe(true);
+  await page.keyboard.press('Escape');
+  await away(page).click();
+  await expect(window_).toHaveCount(0);
+  await expect.poll(asks).toBe(false);
+  await openSettings(page);
+  const box = page.locator('.set-box').first();
+  await box.getByRole('button').first().click();
+  expect(await asks()).toBe(false);
+  await box.getByRole('textbox', { name: 'Name in the menu' }).fill('Studio');
+  await expect.poll(asks).toBe(true);
+});
 test('a page', async ({ page }) => {
   await open(page); await openRow(page, 'proof');
   const window_ = page.getByRole('dialog', { name: 'Save to Knowledge' });
@@ -73,7 +93,9 @@ test('an event', async ({ page }) => {
 });
 test('an event that comes back from Deft with what was typed in it still asks', async ({ page }) => {
   await open(page, 'asks'); await openRow(page, 'proof');
-  const window_ = page.getByRole('dialog', { name: 'New event' });
+  // What was typed goes along to Deft, so the browser has nothing to ask on the way there.
+  const window_ = page.getByRole('dialog', { name: 'New event' }), told: string[] = [];
+  page.on('dialog', (one) => { told.push(one.type()); void one.accept(); });
   for (const typed of [false, true]) {
     await more(page, 'Make an event');
     if (typed) await window_.getByLabel('Place').fill('Studio 2');
@@ -85,6 +107,7 @@ test('an event that comes back from Deft with what was typed in it still asks', 
     if (typed) { await expect(question(page)).toBeVisible(); await away(page).click(); }
     await expect(window_).toHaveCount(0);
   }
+  expect(told).toEqual([]);
 });
 test('out of office', async ({ page }) => {
   await open(page);

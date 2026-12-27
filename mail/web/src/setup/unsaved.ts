@@ -1,6 +1,6 @@
 /** What was typed in a form and is not saved: that it is there, that it goes only after a question, that nothing is added while it is on its way, and that a late answer closes no other window. */
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { asks, set, type Overlay } from '../lib/store.ts';
+import { asks, get, set, type Overlay } from '../lib/store.ts';
 
 const count = (name: 'unsaved' | 'typed', by: number) => set((s) => ({ [name]: (s[name] ?? 0) + by }));
 /** A form is in the middle of something: a notice that is pressed does not take it away. */
@@ -9,6 +9,11 @@ export const useUnsaved = (on: boolean): void => useEffect(() => { if (!on) retu
 export const useTyped = (on: boolean): void => { useUnsaved(on); useEffect(() => { if (!on) return; count('typed', 1); return () => count('typed', -1); }, [on]); };
 /** The one way out of a form without saving it: Escape, Cancel, a press beside it and the way back of a phone all come here. It asks when the person has typed or changed something, and only then. */
 export function useLeave(changed: boolean, go: () => void): () => unknown { useTyped(changed); return () => asks(changed, go) || go(); }
+// The page is loaded anew, or the tab is closed: the browser asks in its own words. For drafts and notes, which it keeps, write/index.tsx sees to that.
+let going = false;
+addEventListener('beforeunload', (event) => { if (!going && (get().typed || get().wish)) event.preventDefault(); });
+/** Goes to another page for a permission. What was typed was kept for the way back, so nothing is asked. */
+export const goFor = (url: string): void => { going = true; setTimeout(() => { going = false; }, 1500); location.assign(url); };
 /** Whether the person has made something else of what stood there first. */
 export const differs = <T extends object>(now: T, first: T): boolean => (Object.keys(now) as (keyof T)[]).some((one) => now[one] !== first[one]);
 
