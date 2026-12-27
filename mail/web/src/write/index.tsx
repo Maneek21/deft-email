@@ -17,6 +17,8 @@ const away = () => { toast('Email could not be reached.', { fix: 'Try again in a
 
 // What this browser did not take is lost with the page. Toasts.tsx says how much that is.
 addEventListener('beforeunload', (event) => { if (mail.atRisk()) event.preventDefault(); });
+// Another tab has written in the same draft. What stands in this editor, or is typed for it, goes on as the other version of it.
+mail.onParted = (from, to) => { const { writing } = get(), { ahead } = begins; if (writing && mail.drafts.all.now(writing) === from) { if (ahead) ahead.key = mail.drafts.all.get(to)!.key; set({ writing: to }); } };
 
 // ── Starting ────────────────────────────────────────────────────
 /** The words of a link as words, never as looks. */
@@ -37,11 +39,11 @@ export function compose(mode: Mode, more: Partial<Body> = {}): void {
   // The editor is here as soon as a thread is, and the answer begins at once: the next key is not one for the thread any more.
   if (begins.answer) return begins.answer(id, mode);
   const go = soon(id, mode, () => begins.answer!(named(id), mode));
-  void fetched(() => import('../ui/Thread.tsx')).then(go.begin, () => { if (begins.soon === go) go.end(); away(); });
+  void fetched(() => import('../ui/Thread.tsx')).then(go.begin, () => { go.end(); away(); });
 }
 type Answer = Exclude<Mode, 'new'>;
-/** `answer` comes from answer.ts, when the editor is loaded. `soon`: an answer was asked for and has not begun yet, so what is typed belongs to it. `ahead`: a draft that was begun by typing, and what was typed, until its editor is there. `now` is what stands in the draft by that. `to`: it is for the line To, where a new message begins. */
-export const begins: { answer?: (thread: string, mode: Answer) => void; soon: { id: string; mode: Answer; end: () => void } | null; ahead: { key: string; before: string; text: string; now: string; to?: boolean } | null } = { soon: null, ahead: null };
+/** `answer` comes from answer.ts, when the editor is loaded. `soon`: an answer was asked for and has not begun yet, so what is typed belongs to it. `ahead`: a draft that was begun by typing, and what was typed, until its editor is there. `now` is what stands in the draft by that. `to`: it is for the line To, where a new message begins, and ", " stands behind each one that is finished. `over`: whoever went on to another button means that one, and what was typed stays. */
+export const begins: { answer?: (thread: string, mode: Answer) => void; soon: { id: string; mode: Answer; end: () => void } | null; ahead: { key: string; before: string; text: string; now: string; to?: boolean; over?: boolean } | null } = { soon: null, ahead: null };
 const unsaved = () => get().unsaved && (toast('Save what you changed here first.'), true);
 const first = (id: string) => calledBefore.get(id) ?? id;
 /** The name a thread has now: the server can have joined the open one with another. */
@@ -75,15 +77,16 @@ export function typeAhead(sign: string): boolean {
     begins.ahead = { key: on?.key ?? draft, before: now, text: '', now };
     openDraft(draft);
   }
-  // Whoever goes on to another button means that one.
-  if (sign === 'Tab') begins.ahead = null;
   const { ahead } = begins, one = mail.drafts.all.get(get().writing ?? '');
-  if (!ahead || one?.key !== ahead.key || !(letter || sign === 'Enter' || sign === 'Backspace')) return false;
+  if (!ahead || ahead.over || one?.key !== ahead.key) return false;
+  // As in the line itself: Tab finishes an address, and goes on when there is none.
+  const ends = ahead.to && /[^ ]$/.test(ahead.text);
+  if (sign === 'Tab' && !ends) ahead.over = true;
+  if (!letter && sign !== 'Enter' && sign !== 'Backspace' && !(sign === 'Tab' && ends)) return false;
   // Another tab has written in it: that stays, and this goes on below it.
   if (one.body.html !== ahead.now && !ahead.to) { ahead.before = one.body.html ?? ''; ahead.text = ''; }
-  ahead.text = letter ? ahead.text + sign : sign === 'Enter' ? `${ahead.text}\n` : ahead.text.slice(0, -1);
-  if (ahead.to) return true;
-  mail.drafts.write(one.id, { html: ahead.now = ahead.before + asHtml(ahead.text) });
+  ahead.text = letter ? ahead.text + sign : sign === 'Backspace' ? ahead.text.slice(0, -1) : ahead.text + (!ahead.to ? '\n' : ends ? ', ' : '');
+  mail.drafts.write(one.id, ahead.to ? { to: ahead.text.split(', ').filter(Boolean).map((email) => ({ name: '', email })) } : { html: ahead.now = ahead.before + asHtml(ahead.text) });
   // The store of this browser can need a moment longer than the next reload.
   mail.leaveWords();
   return true;

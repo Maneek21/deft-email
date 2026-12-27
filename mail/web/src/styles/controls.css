@@ -17,7 +17,7 @@ strong { font-weight: 600; }
 .quiet { color: var(--outline); }
 .small-text { font-size: .75rem; line-height: 1rem; }
 .num, time, .count, .due, kbd { font-variant-numeric: tabular-nums; }
-.tone-progress { color: var(--status-progress-fg); } .tone-blocked { color: var(--status-blocked-fg); } .tone-review { color: var(--status-review-fg); }
+.tone-progress { color: var(--status-progress-fg); } .tone-blocked { color: var(--status-blocked-fg); }
 mark { background: var(--status-review-bg); color: var(--status-review-fg); border-radius: 3px; }
 ::selection { background: color-mix(in srgb, var(--primary-container) 28%, transparent); }
 :root { --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23867F73' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.7 6 7.7 9 4.7'/%3E%3C/svg%3E"); }
@@ -71,7 +71,6 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px 32px 80px; text-align: center; }
 .empty :is(h1, h2) { font-size: 1rem; line-height: 1.375rem; } .empty p { max-width: 17.5rem; margin-top: 4px; font-size: .8125rem; line-height: 1.125rem; color: var(--outline); }
 .broken-do { display: flex; gap: 6px; } .dialog > .empty { padding: 26px 24px 22px; }
-.empty-icon { display: inline-flex; flex: none; width: 40px; height: 40px; align-items: center; justify-content: center; border-radius: var(--radius-md); background: var(--surface-container-high); color: var(--on-surface-variant); }
 .skeletons { flex: 1; min-height: 0; padding-top: 38px; overflow: hidden; } .skeletons > div { display: grid; align-content: center; gap: 7px; height: 4.5rem; padding: 0 20px 0 32px; }
 .skeletons[data-flat] { padding-top: 0; } .skeletons[data-flat] > div { height: 3.375rem; }
 /* What is here at once shows no sign of waiting. */
