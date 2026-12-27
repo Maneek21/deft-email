@@ -356,7 +356,7 @@ for (const speed of SPEEDS.filter((one) => one === 'quick' || ['all', 'measure']
     const name = `${place.id} ${exit} ${speed}`;
     test(`${name}: ${place.name}, and ${LEAVES[exit]}`, async ({ way, isMobile }, info) => {
       test.skip(isMobile && (!place.phone || !onPhone(exit)), 'What a finger does is asked of a new mail and of an answer.');
-      const id = isMobile ? `phone ${name}` : name;
+      const id = `${isMobile ? 'phone ' : ''}${place.id} ${exit}`;
       test.fail(id in KNOWN, KNOWN[id]);
       test.setTimeout(speed === 'quick' ? 90_000 : 200_000);
       // What fails without a word is what this test looks for by itself.
