@@ -29,14 +29,19 @@ function NoDeft() {
     {none && !guest && deft && <a className="btn secondary small" {...linkTo(new URL('/tasks', deft).href, 'task')}>Open Deft</a>}
     <button type="button" className="btn secondary small" onClick={() => void askPlaces()}>Ask again</button></div>;
 }
-/** Gives it to Deft and says what became of it. The card opens again with all that was typed when nothing was saved. */
+/** Gives it to Deft and says what became of it. When nothing was saved it stays above the mail, and the card opens again with all that was typed. */
 const give = (ask: Making, id: string, title: string, done: string, open: string, card: Card) => {
   close();
-  const old = mail.unsureFor(id).filter((one) => makes(one)?.in.key === card.kept.instead);
-  old.forEach((one) => mail.settled(one));
+  const stands = (key?: string) => mail.unsureFor(id).filter((one) => makes(one)?.in.key === key), old = stands(card.kept.instead);
+  for (const one of [...old, ...stands(card.kept.key)]) mail.settled(one);
   void became(mail.make(ask, id, card), id, title, done, open, () => set({ overlay: { ...card, id } })).then(({ is }) => {
-    // Deft did not take the new one. What nobody knows of the old one is as open as before, and the card keeps what was typed.
-    if (is === 'not') for (const one of old) if (one.what.is === 'ask') { const back = { ...one, what: { ...one.what, card } }; mail.unsure = [...mail.unsure, back]; mail.keepWaiting(back); mail.changed(); }
+    if (is !== 'not') return;
+    // Deft did not take the new one. What nobody knows of the old one is as open as before, and the card keeps what was typed. One line speaks of both.
+    for (const one of old) if (one.what.is === 'ask') {
+      const [no] = stands(card.kept.key), back = { ...one, what: { ...one.what, card }, open: { ...one.open!, ...(no ? { again: [no.open!.text, no.open!.fix].filter(Boolean).join(' ') } : {}) } };
+      if (no) mail.settled(no);
+      mail.unsure = [...mail.unsure, back]; mail.keepWaiting(back); mail.changed();
+    }
   });
 };
 
