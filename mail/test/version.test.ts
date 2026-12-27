@@ -36,6 +36,8 @@ test('the lines that keep a backup before an update wait for a new one, and say 
   const run = (between = '') => execFileSync('sh', ['-c', lines.replace('cd /backups', `cd '${folder}'`).replace('seq 150', 'seq 3').replace('sleep 2', `${between || ':'}; sleep 0.1`)], { encoding: 'utf8', env: { ...process.env, NOW: `email-${new Date().toISOString().slice(0, 19).replaceAll(':', '-')}` } }).trim(), old = name(Date.now() - 60_000), fresh = name(Date.now() + 5000);
   try {
     mkdirSync(join(folder, 'files')); writeFileSync(join(folder, 'files', 'a'), 'A file'); writeFileSync(join(folder, old), 'old');
+    // Put there by hand under a name of its own. It says nothing about when it was made.
+    writeFileSync(join(folder, 'email-saved.backup'), 'by hand');
     expect([run(), readdirSync(folder).filter((one) => one.startsWith('before-'))]).toEqual(['No new backup was made. Do not update yet.', []]);
     const said = run(`echo new > ${fresh}`);
     expect(said.endsWith(`/${fresh}`)).toBe(true);
