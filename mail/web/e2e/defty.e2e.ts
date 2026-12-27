@@ -57,6 +57,14 @@ test('turned on in Deft while the mail is open: whoever comes back finds the but
   expect(await places()).toBe(then);
 });
 
+test('turned on in Deft while no mail is open: whoever comes back finds the button at the next one', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => { (window.standIn as unknown as { options: { defty: boolean } }).options.defty = true; });
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await openRow(page, 'home');
+  await expect(page.getByRole('button', { name: 'Ask Defty' })).toBeVisible();
+});
+
 test('turned off and on again while the panel is open: what it said is gone when it is offered again', async ({ page }) => {
   const turn = (on: boolean) => page.evaluate((on) => { (window.standIn as unknown as { options: { defty: boolean } }).options.defty = on; }, on), look = () => page.evaluate(() => dispatchEvent(new Event('focus')));
   await open(page, 'defty');

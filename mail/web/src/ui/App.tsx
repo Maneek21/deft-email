@@ -70,13 +70,20 @@ export function App() {
 function Home() {
   const phone = usePhone(), wide = useMedia(WIDE), empty = useMail((m) => m.me !== null && m.me.mailboxes.length === 0);
   const opened = useApp((s) => s.opened), current = useApp((s) => s.current), writing = useApp((s) => s.writing), rail = useApp((s) => s.rail), several = useApp((s) => s.selected.size > 1), known = useMail((m) => Boolean(current && m.book.row(current))), fresh = useApp((s) => s.alone), overlay = useApp((s) => s.overlay !== null), chosen = useApp((s) => s.setup);
-  const setup = chosen ?? (empty ? 'connect' : null);
+  const setup = chosen ?? (empty ? 'connect' : null), canAsk = useMail((m) => Boolean(m.deft?.defty));
   useLayoutEffect(() => { addEventListener('keydown', onKey); return () => removeEventListener('keydown', onKey); }, []);
   const [calm, setCalm] = useState(false);
   useEffect(() => { idle(() => { for (const one of [Thread, ChosenBar, SignIn, Overlays, Rail, Results]) one.ahead(); bringMenus(); setCalm(true); }); }, []);
   // Once there is something to read, so that nothing of it makes the first list wait.
   const stands = useMail((m) => m.me !== null && (m.book.base.size > 0 || empty || isRead(m, get())));
   useEffect(() => { if (stands) idle(bringSetup); }, [stands]);
+  // As long as Defty is not offered, whoever comes back to this page can have turned it on in Deft, whatever is open here.
+  useEffect(() => {
+    if (canAsk) return;
+    const back = () => void fetched(() => import('../deft/allow.ts')).then(({ lookForDefty }) => lookForDefty(true), () => {});
+    addEventListener('focus', back);
+    return () => removeEventListener('focus', back);
+  }, [canAsk]);
   useEffect(() => {
     mail.onSay = ({ text, fix, not, needs, draft }) => { if (not) unsay(not); 
       // In the editor it is said beside Send, with the way to both.
