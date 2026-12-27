@@ -27,6 +27,17 @@ export function versionOf(root: string, places: Pick<Places, 'versions'>): Versi
   const stamp = mark.digest('hex').slice(0, 16);
   return { stamp, folder: join(places.versions, stamp) };
 }
+const NUMBER = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/;
+export const isNumber = (text: unknown): text is string => typeof text === 'string' && NUMBER.test(text);
+/** The number people know a version by, as `0.1.0`. It stands in its package.json and nowhere else in the program. Null: it has none. */
+export function numberOf(root: string): string | null {
+  try { const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version?: unknown }; return isNumber(version) ? version : null; } catch { return null; }
+}
+/** Below zero: the first is the lower one. Part by part, so 0.10.0 is higher than 0.9.0. */
+export function compare(one: string, other: string): number {
+  const [a, b] = [one, other].map((number) => number.split('.').map(Number)) as [number[], number[]];
+  return a.map((part, i) => part - b[i]!).find((difference) => difference !== 0) ?? 0;
+}
 /** Three empty files say how far a version has come. The last one holds the list of all that lies there. */
 type Mark = 'packages' | 'built' | 'ready';
 const at = ({ folder }: Version, mark: Mark) => join(folder, mark);
