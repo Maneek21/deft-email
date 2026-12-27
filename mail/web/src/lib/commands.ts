@@ -13,7 +13,7 @@ export type Command = { id: string; name: string; /** What it will do right now,
 
 const any = () => targets().length > 0, sorts = () => sortable().length > 0, open = () => seen() !== null, answers = () => open() && maySend(get().current);
 /** Help and the commands come over whatever is there, and what was there comes back as it was. */
-const openOver = (kind: 'palette' | 'help') => set(({ overlay }) => (overlay?.kind === kind ? {} : { overlay: { kind, ...(overlay ? { under: overlay } : {}) } }));
+const openOver = (kind: 'palette' | 'help') => set(({ overlay }) => (overlay?.kind === kind || overlay?.kind === 'throw' ? {} : { overlay: { kind, ...(overlay ? { under: overlay } : {}) } }));
 export const openCommands = () => openOver('palette');
 const waiting = () => (get().writing ? [] : targets().filter(waitsFor));
 const over = (kind: 'snooze' | 'move' | 'label' | 'more' | 'remind') => () => { const ids = kind === 'more' ? targets() : kind === 'remind' ? waiting() : sortable(); if (ids.length) set({ overlay: { kind, ids } }); };

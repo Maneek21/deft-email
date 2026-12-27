@@ -59,6 +59,8 @@ export class Uploads {
   constructor(host: UploadHost) { this.host = host; }
 
   of(draft: string): Upload[] { const id = this.host.now(draft); return [...this.all.values()].filter((one) => one.draft === id && !this.resting.has(id)); }
+  /** Files, and what was typed for Deft, on their way into the store. Whoever leaves in this moment would lose them. */
+  readonly storing = new Set<unknown>();
   /** What is kept nowhere but in this page. One that is too big never leaves it. */
   atRisk(): string[] { return [...this.loose].filter((id) => (this.all.get(id)?.size ?? Infinity) <= FILE_MOST); }
   /** Those that are in the store now, before it is looked at. */
@@ -74,7 +76,9 @@ export class Uploads {
   recall(kept: Upload[]) { for (const old of kept) { const one = { ...old, draft: this.host.now(old.draft) }; if (this.all.has(one.id) || this.over.has(one.id) || this.names.has(one.id)) continue; if (one.by === this.host.tab) this.safe.add(one.id); this.all.set(one.id, one.state === 'failed' ? one : { ...one, state: 'waiting', sent: 0 }); if (one.inline) this.show(one.draft, one.id, one.bytes); } }
   put(one: Upload, keep = true) { this.all.set(one.id, one); if (keep) this.keep(one); this.changed(); }
   private keep(one: Upload) {
+    if (!this.safe.has(one.id)) this.storing.add(one.id);
     void this.host.keep(one).then((kept) => {
+      this.storing.delete(one.id);
       if (kept) { this.safe.add(one.id); if (this.loose.delete(one.id)) this.host.changed(); if (!this.all.has(one.id)) this.host.forget([one.id]); return; }
       if (!this.all.has(one.id)) return;
       if (!this.loose.has(one.id)) { this.loose.add(one.id); this.host.changed(); }

@@ -1,10 +1,11 @@
 /** Going to Deft for one more permission, and coming back to the same place. It is loaded when somebody goes or comes back. */
 import type { More } from '../data/session.ts';
-import type { Making } from '../data/waiting.ts';
+import { makes, type Making } from '../data/waiting.ts';
 import { goTo, show } from '../lib/actions.ts';
 import { ask } from '../lib/deeds.ts';
 import { framed, get, mail, set, toast } from '../lib/store.ts';
 import { toField } from '../lib/time.ts';
+import { goFor } from '../setup/unsaved.ts';
 import { remember, type Over, type Place } from './place.ts';
 
 /** One sentence, at the moment it is needed. */
@@ -15,17 +16,20 @@ export const WHY: Record<More, string> = {
 };
 /** What the panel of Defty begins with when somebody comes back from there. It is taken once. */
 export const brought: { defty: { thread: string; told: string | null } | null } = { defty: null };
-/** Asks Deft for the permission. Deft shows its own page and sends the person back. `thread`: where it is needed, whatever is open by now. `stays`: something was typed on this page that is kept nowhere else, so Deft gets a tab of its own. */
-export async function allow(need: More, over: Over | null, thread: string, stays = false): Promise<void> {
+/** Asks Deft for the permission. Deft shows its own page and sends the person back. `thread`: where it is needed, whatever is open by now. `wanted`: false when they have closed meanwhile what they pressed it in. */
+export async function allow(need: More, over: Over | null, thread: string, wanted = () => true): Promise<void> {
   const url = await ask(mail.signIn(need));
-  if (!url) return;
+  if (!url || !wanted()) return;
   remember(url, over, thread);
-  if (framed || stays) window.open(url, '_blank', 'noopener'); else location.assign(url);
+  // Only a card is typed in, and it goes along.
+  if (framed) window.open(url, '_blank', 'noopener'); else await goFor(url, over?.is === 'event' && over.kept.typed === true);
 }
-/** Deft took the permission back, or never gave it, and said so after the press: the wish goes along as it was. */
+/** Deft took the permission back, or never gave it, and said so after the press: the wish goes along as it was. Where nobody knows whether it was saved, it stands above the mail all the while, and goes on from there. */
 export function allowFor(need: More, { name, in: wish }: Making, thread: string): void {
-  void allow(need, name === 'keepFile' ? { is: 'file', message: wish.message, file: wish.file }
-    : name === 'makeEvent' ? { is: 'event', kept: { key: wish.key, title: wish.title, start: toField(wish.start), end: toField(wish.end), place: wish.place } } : null, thread);
+  const all = mail.unsureFor(thread).filter((one) => makes(one)!.in.key === wish.key);
+  void allow(need, all.some((one) => !one.open?.no) ? null : name === 'keepFile' ? { is: 'file', message: wish.message, file: wish.file }
+    // With its own line above the mail, which is seen to when it is saved. Another window can have one of the same card, with other words.
+    : name === 'makeEvent' ? { is: 'event', kept: { key: wish.key, title: wish.title, start: toField(wish.start), end: toField(wish.end), place: wish.place, from: all.find((one) => JSON.stringify(makes(one)!.in) === JSON.stringify(wish))?.n } } : null, thread);
 }
 
 /** The first thing after coming in. `state` is the one Deft sent back: only the place that was left with it is opened. */

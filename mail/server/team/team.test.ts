@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { rig, until, type Page, type Rig } from '../../test/help/server.ts';
 import type { FakeOptions } from '../providers/fake/index.ts';
-import { WRITING } from './index.ts';
+import { isWriting, start, WRITING } from './index.ts';
 
 let one: Rig;
 afterEach(async () => { WRITING.ms = 12_000; await one.stop(); });
@@ -310,6 +310,15 @@ describe('who is writing', () => {
     // Somebody who may only read does not answer.
     expect((await writing(it, it.hanne, true)).status).toBe(404);
     await stream.stop();
+  });
+
+  test('nobody begins to write in a server that is ending: its clock would ring when the store is closed', async () => {
+    const it = await begin();
+    await it.set(it.maya, [{ id: 'u_jonas', may: 'reply' }]);
+    const end = start(one.deps), before = one.deps.events.newest();
+    end();
+    expect((await writing(it, it.jonas, true)).body).toEqual({ ok: true });
+    expect([isWriting(one.deps, it.thread), one.deps.events.newest()]).toEqual([false, before]);
   });
 
   test('nobody writes for ever, also when the server stops in the middle', async () => {
