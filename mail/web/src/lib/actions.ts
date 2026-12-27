@@ -85,8 +85,9 @@ export function toNew(thread: string | null, where: 'inbox' | 'drafts' = 'inbox'
 export function toggleSelect(id: string, range = false) {
   set((s) => {
     const selected = new Set(s.selected);
-    const ids = range ? visible() : [];
-    if (s.anchor && ids.includes(s.anchor)) { const [a = 0, b = 0] = [ids.indexOf(s.anchor), ids.indexOf(id)].sort((x, y) => x - y); ids.slice(Math.max(0, a), b + 1).forEach((one) => selected.add(one)); }
+    // From the last one that was chosen, or from the open one when none is.
+    const ids = range ? visible() : [], from = s.selected.size && s.anchor && ids.includes(s.anchor) ? s.anchor : s.current;
+    if (from && ids.includes(from)) { const [a = 0, b = 0] = [ids.indexOf(from), ids.indexOf(id)].sort((x, y) => x - y); ids.slice(Math.max(0, a), b + 1).forEach((one) => selected.add(one)); }
     else if (selected.has(id)) selected.delete(id); else selected.add(id);
     return { selected, anchor: id };
   });

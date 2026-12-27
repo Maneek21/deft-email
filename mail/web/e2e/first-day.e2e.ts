@@ -120,3 +120,16 @@ test('the key Delete deletes, and can be taken back', async ({ page }) => {
   await expect(editor(page)).toHaveText('es');
   await expect(row(page, 'proof')).toBeVisible();
 });
+test('with Shift the mouse chooses from the open thread on', async ({ page }) => {
+  test.skip(isPhone(page));
+  await open(page);
+  const rows = page.locator('.row [data-main]'), chosen = page.locator('.row[data-chosen="true"]');
+  await rows.nth(1).click();
+  await rows.nth(4).click({ modifiers: ['Shift'] });
+  await expect(chosen).toHaveCount(4);
+  // What was chosen before and let go is no beginning any more.
+  await page.keyboard.press('Escape');
+  await rows.nth(6).click();
+  await rows.nth(5).click({ modifiers: ['Shift'] });
+  await expect(chosen).toHaveCount(2);
+});
