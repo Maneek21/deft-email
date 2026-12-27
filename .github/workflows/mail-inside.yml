@@ -4,8 +4,6 @@ name: Email inside of Deft
 # inside: from the window that sets Email up to the day it is taken out again. defty: from the owner who turns it on, over a mail that Defty drafts, to every no there is. The AI provider is made up and runs beside them; the names of the real ones lead nowhere from the container of Deft.
 # The pictures, the films and what was looked at are kept.
 on:
-  push:
-    branches: [claude/email-together, claude/email-defty-walk]
   workflow_dispatch:
 
 permissions:
@@ -13,7 +11,7 @@ permissions:
 
 env:
   # The one place where the commit of Deft stands (branch claude/apps-keyboard-and-focus).
-  DEFT_COMMIT: 5442c16f765082cc8f33138351e884d486cc30cc
+  DEFT_COMMIT: 96d5f68513d4ddb79c350eb8f7b65240f3199da3
 
 concurrency:
   group: mail-inside-${{ github.ref }}
