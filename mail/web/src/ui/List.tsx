@@ -107,6 +107,8 @@ function Head({ group, count, unread, top, height, float }: { group: Group; coun
 
 /** Someone reads or points at the list right now, so nothing in it may move by itself. */
 let touchedAt = 0;
+/** Which list went last, and how far it was scrolled. On a phone a thread takes its place, and back from there it stands as before. */
+let stood = ['', 0] as [string, number];
 const touch = () => { touchedAt = Date.now(); };
 
 /** The first of the rows in view that did not move by itself. One that did, such as an answered thread that leaves its group, stands on the other side of most of the others now, and the list must not go along with it. */
@@ -143,6 +145,8 @@ export function Rows({ items, flat, marks }: { items: Item[]; flat: boolean; mar
     if (!y && get().above) set({ above: 0 });
     setRange((old) => (old.from === from && old.to === to && old.first === first && old.y === y ? old : { from, to, first, y }));
   }, [find, items, tops, size]);
+  const name = useApp((s) => [s.where, s.box, s.label, s.search].join());
+  useLayoutEffect(() => { const el = scroll.current!; if (stood[0] === name) el.scrollTop = stood[1]; return () => { stood = [name, el.scrollTop]; }; }, [name]);
   // New mail, or a row that moves, must not pull the list away from under the reader. When nobody is there and the list stands at its top, it simply comes in.
   useLayoutEffect(() => {
     const el = scroll.current!;

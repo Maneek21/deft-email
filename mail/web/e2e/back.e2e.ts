@@ -43,3 +43,24 @@ test('what is closed on the page leaves the history as it was, however fast it g
   await page.goBack();
   await expect(row(page, 'ravi')).toBeVisible();
 });
+
+test('back from a thread the list stands where it stood', async ({ page }) => {
+  test.skip(!isPhone(page));
+  await open(page);
+  const list = page.locator('.rows'), at = () => list.evaluate((el) => Math.round(el.scrollTop)), opens = async () => {
+    // One in the middle, so that it is in sight and nothing has to be scrolled for it.
+    await list.evaluate((el) => { const { top } = el.getBoundingClientRect(), row = [...el.querySelectorAll<HTMLElement>('.row[data-row]')].sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).find((one) => one.getBoundingClientRect().top > top + 150)!; row.querySelector<HTMLElement>('[data-main]')!.click(); });
+    await expect(page.locator('.thread')).toBeVisible();
+    await expect(list).toHaveCount(0);
+  };
+  await list.evaluate((el) => { el.scrollTop = 500; });
+  await expect.poll(at).toBe(500);
+  await opens();
+  await page.goBack();
+  await expect.poll(at).toBe(500);
+  // The one that is filed from its thread goes, and the others stay under the eyes.
+  await opens();
+  await page.getByRole('navigation', { name: 'This thread' }).getByRole('button', { name: 'Archive' }).click();
+  await expect(list).toBeVisible();
+  expect(Math.abs((await at()) - 500)).toBeLessThan(120);
+});
