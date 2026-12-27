@@ -121,7 +121,7 @@ textarea.input { display: block; padding-block: 7px; resize: none; }
 .hints { margin: 16px -10px 0; }
 .hints button { display: flex; width: 100%; min-height: 36px; align-items: center; gap: 11px; padding: 0 10px; border-radius: var(--radius-md); font-size: .8125rem; color: var(--on-surface-variant); }
 .hints button:hover { background: var(--bg-hover); color: var(--on-surface); }
-.defty { --outline: var(--on-surface-variant); display: flex; flex-direction: column; max-height: min(420px, 46vh); margin-bottom: 10px; border: 1px solid var(--agent-edit-line); border-radius: var(--radius-2xl); background: var(--agent-edit-bg); font-size: .8125rem; line-height: 1.1875rem; animation: rise var(--motion-base) var(--ease-enter); }
+.defty { --outline: var(--on-surface-variant); display: flex; flex-direction: column; max-height: min(480px, 54vh); margin-bottom: 10px; border: 1px solid var(--agent-edit-line); border-radius: var(--radius-2xl); background: var(--agent-edit-bg); font-size: .8125rem; line-height: 1.1875rem; animation: rise var(--motion-base) var(--ease-enter); }
 .defty:focus, .defty p:focus { outline: none; }
 .defty-head { display: flex; flex: none; align-items: center; gap: 9px; padding: 8px 8px 2px 12px; }
 .defty-head h3 { font-size: .8125rem; font-weight: 600; }
@@ -138,7 +138,7 @@ textarea.input { display: block; padding-block: 7px; resize: none; }
 .defty-notes { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; font-weight: 500; }
 .defty-asked { font-weight: 600; overflow-wrap: anywhere; }
 /* The reply that is being written stands below it, and both have room. */
-.thread-foot:has(> .defty) > .composer { max-height: min(420px, 40vh); }
+.thread-foot:has(> .defty) > .composer { max-height: min(420px, 40vh); } .thread-foot:has(> .composer) > .defty { max-height: min(420px, 46vh); }
 .rail-inside { padding: 16px 16px 24px; font-size: .8125rem; line-height: 1.125rem; }
 .rail-rest > section { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--ghost-border); }
 .rail-inside[data-waits] .rail-rest:not(:focus-within) { opacity: 0; }

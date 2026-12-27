@@ -151,6 +151,16 @@ test('the end of the mail stays in sight above the panel, also when an answer ma
   expect(await mails.evaluate((el) => el.scrollTop)).toBe(top);
 });
 
+test('under an answer that says what was not read, all of the buttons stay in sight', async ({ page }) => {
+  await open(page, 'defty');
+  await say(page, { says: 'She wrote that the paint costs 400, and that she needs it by Friday.', notes: ['Read 12 of 40 messages.', "Some words in Ana's mail may be hidden from you. Defty read them too."] });
+  await ask(page);
+  await field(page).fill('What does it cost?');
+  await button(page, 'Ask').click();
+  await expect(panel(page)).toContainText('Read 12 of 40 messages.');
+  for (const name of ['Put it into my reply', 'Copy', 'Draft a reply', 'What was agreed?', 'Ask']) await expect(button(page, name)).toBeInViewport({ ratio: 1 });
+});
+
 test('a draft stands in the editor and says who wrote it, and nothing is sent', async ({ page }) => {
   await open(page, 'defty');
   await ask(page);
