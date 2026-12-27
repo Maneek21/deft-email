@@ -1,7 +1,7 @@
 name: Email inside of Deft
 
 # Both as they are: a whole Deft, built from one commit of its branch for apps at their own address, and Email from this one, walked in a browser. Two walks, each on a machine of its own, with the same image:
-# inside: from the window that sets Email up to the day it is taken out again. defty: from the owner who turns it on, over a mail that Defty drafts, to every no there is. The AI provider is made up and runs beside them.
+# inside: from the window that sets Email up to the day it is taken out again. defty: from the owner who turns it on, over a mail that Defty drafts, to every no there is. The AI provider is made up and runs beside them; the names of the real ones lead nowhere from the container of Deft.
 # The pictures, the films and what was looked at are kept.
 on:
   push:
