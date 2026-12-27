@@ -11,7 +11,7 @@ import { agree, startFakeDeft } from '../../test/fake-deft/index.ts';
 import { Page, until } from '../../test/help/server.ts';
 import { homeFolder, placesIn, type Places } from '../own/places.ts';
 import { readSettings, saveSettings } from '../own/settings.ts';
-import { filesOf, setReady, versionOf } from '../own/versions.ts';
+import { filesOf, numberOf, setReady, versionOf } from '../own/versions.ts';
 
 export const windows = process.platform === 'win32';
 /** What the made-up mail server can do: no labels, folders only. */
@@ -81,6 +81,10 @@ export class Computer {
 
 /** The folder of this code. */
 export const root = join(import.meta.dirname, '..', '..');
+/** The number of this version, and that of one that comes `by` versions later. */
+export const NOW = numberOf(root)!, later = (by: number) => { const [first, second, third] = NOW.split('.').map(Number) as [number, number, number]; return `${first}.${second}.${third + by}`; };
+/** Gives a version another number. */
+export const numbered = (number: string) => (put: (file: string, from: string | RegExp, to: string) => void) => put('package.json', `"version": "${NOW}"`, `"version": "${number}"`);
 /**
  * A version of this code as `prepare` makes it, with the packages that lie here already. So a test needs neither the internet nor a minute.
  * `change` makes another version of it. Its folder can be started too. `built`: what `npm run build` made here is taken as it is.
