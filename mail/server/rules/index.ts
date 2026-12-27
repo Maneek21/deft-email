@@ -7,8 +7,11 @@ import type { Label, RuleThen, RuleWhen } from '../../shared/types.ts';
 import type { Api } from '../../shared/api.ts';
 import type { Who } from '../auth/access.ts';
 import { notFound, Refusal, stillMay, type Answer, type Deps, type Routes } from '../http.ts';
+import { given } from '../push/index.ts';
 import type { StoredMessage } from '../store/mailbox.ts';
+import { shownTo } from '../store/lists.ts';
 import { mailboxOf } from '../store/names.ts';
+import { ownerOf, takerOf } from '../store/owners.ts';
 import { tellNumbers, tellPages } from '../sync/changes.ts';
 import { whole } from '../sync/file.ts';
 import { answer, byRules, putBack, UNDO_MS } from '../threads/actions.ts';
@@ -27,7 +30,7 @@ const PIECE = 100;
 export const routes = (deps: Deps): Routes<'rules'> => {
   const { store, events } = deps, { db } = store;
   const labels = (mailbox: string): Label[] => store.mail(mailbox).labels(), tell = (mailbox: string) => events.say({ is: 'rules', mailbox }, { mailbox });
-  const shown = (mailbox: string, rule: Kept) => forPage(mailbox, rule, labels(mailbox), filedSince(deps, mailbox, 0).get(rule.id) ?? 0);
+  const shown = (who: Who, mailbox: string, rule: Kept) => forPage(deps, mailbox, rule, labels(mailbox), filedSince(deps, mailbox, 0).get(rule.id) ?? 0, shownTo(deps, who.person));
   /** The words of a rule, as they are kept: with something to go by and something to do, and nothing that says two things at once. */
   const read = (mailbox: string, when: RuleWhen, then: RuleThen, called: string | null = null): Pick<Kept, 'when' | 'then' | 'labelName'> => {
     const label = then.label === undefined ? null : labelFor(labels(mailbox), { then, labelName: called }), own = ownOf(deps, mailbox), no = (text: string, fix: string) => new Refusal(400, 'half-a-rule', text, fix);
@@ -41,6 +44,7 @@ export const routes = (deps: Deps): Routes<'rules'> => {
     const clean: RuleWhen = { ...(named ? { from: named } : {}), ...(to === undefined ? {} : { to: low(to) }), ...(words === undefined ? {} : { subject: words }), ...(file ? { file } : {}), ...(list ? { list } : {}) };
     if (!Object.keys(clean).length) throw no('This rule would take every mail.', 'Say which mail it is for.');
     if (label?.kind === 'folder' && then.place !== undefined && then.place !== 'out') throw no('Mail in a folder does not stand in the inbox.', 'Choose one of the two.');
+    if (then.give !== undefined && !(store.mailbox(mailbox)!.shared && takerOf(store.db, mailbox, then.give).person)) throw new Refusal(409, 'not-allowed', 'This person may not answer in this mailbox.', 'Choose somebody else, or leave that out.');
     const what: RuleThen = { ...then, ...(label ? { label: label.id } : {}), ...(label?.kind === 'folder' ? { place: 'out' as const } : {}) };
     if (!Object.keys(what).length) throw no('This rule does nothing.', 'Say what happens with the mail.');
     return { when: clean, then: what, labelName: label?.name ?? null };
@@ -69,7 +73,12 @@ export const routes = (deps: Deps): Routes<'rules'> => {
       const deeds = some.splice(0).flatMap(({ id: name }) => { const mail = file.message(name); return mail?.place === 'inbox' && had.get(name, id, since) === undefined ? byHand(deps, file, mail, { rule, label: labelFor(all, rule) }, id) ?? [] : []; });
       if (!deeds.length) return true;
       for (const { message } of deeds) threads.add(message.thread);
-      whole(deps, [mailbox], () => { tellPages(deps, mailbox, byRules(deps, mailbox, who.person.id, deeds, undoUntil)); tellNumbers(deps, mailbox); });
+      whole(deps, [mailbox], () => {
+        const nobodys = new Set(deeds.filter((one) => one.presses.some((press) => press.do === 'own')).map((one) => one.message.thread));
+        tellPages(deps, mailbox, byRules(deps, mailbox, who.person.id, deeds, undoUntil)); tellNumbers(deps, mailbox);
+        // Whoever has them now hears it from the one who has pressed.
+        for (const [to, some] of Map.groupBy(nobodys, (one) => ownerOf(db, one)?.person)) if (to) given(deps, mailbox, to, who.person, some);
+      });
       return true;
     };
     if (rule && !done?.ended) {
@@ -87,7 +96,7 @@ export const routes = (deps: Deps): Routes<'rules'> => {
   };
 
   return {
-    rules({ params: { id }, in: { since } }) { const all = labels(id), filed = filedSince(deps, id, since); return { rules: rulesOf(deps, id).map((one) => forPage(id, one, all, filed.get(one.id) ?? 0)) }; },
+    rules({ who, params: { id }, in: { since } }) { const all = labels(id), filed = filedSince(deps, id, since), known = shownTo(deps, who.person); return { rules: rulesOf(deps, id).map((one) => forPage(deps, id, one, all, filed.get(one.id) ?? 0, known)) }; },
     async tryRule({ who, params: { id }, in: { when, then } }) {
       const rule = read(id, when, then), { newest, ...rest } = await tried(deps, id, rule, labelFor(labels(id), rule));
       // Others had their turn meanwhile.
@@ -108,7 +117,7 @@ export const routes = (deps: Deps): Routes<'rules'> => {
       }).immediate();
       // Somebody has given it other words since this press was sent: nobody has pressed for those.
       const same = JSON.stringify([rule.when, rule.then]) === JSON.stringify([words.when, words.then]);
-      return { rule: shown(mailbox, rule), did: action === undefined ? null : await now(who, mailbox, same ? rule : null, action) };
+      return { rule: shown(who, mailbox, rule), did: action === undefined ? null : await now(who, mailbox, same ? rule : null, action) };
     },
     async changeRule({ who, params: { id }, in: { on, before, seen, now: action, ...given } }) {
       const mailbox = mailboxOf(id), rule = db.transaction(() => {
@@ -124,7 +133,7 @@ export const routes = (deps: Deps): Routes<'rules'> => {
         tell(mailbox);
         return next;
       }).immediate();
-      return { rule: shown(mailbox, rule), did: action === undefined ? null : await now(who, mailbox, rule, action) };
+      return { rule: shown(who, mailbox, rule), did: action === undefined ? null : await now(who, mailbox, rule, action) };
       function wordsFor(old: Kept, { when, then }: Given) { return when === undefined && then === undefined ? {} : read(mailbox, when ?? old.when, then ?? old.then, then === undefined ? old.labelName : null); }
     },
     dropRule({ params: { id }, in: { seen } }) {

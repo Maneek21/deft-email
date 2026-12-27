@@ -7,6 +7,7 @@ import type { Deps } from '../http.ts';
 import { total, type MailFile, type StoredMessage } from '../store/mailbox.ts';
 import { turns } from '../store/turns.ts';
 import { fileOf, sql } from '../sync/file.ts';
+import type { Has } from './who.ts';
 import { ownOf } from '../threads/sort.ts';
 import type { Term } from './query.ts';
 import { excerpt, fold, tokens, type Wanted } from './words.ts';
@@ -31,17 +32,19 @@ const SOME = 2000, STEP = 1000, HIDDEN = new Set(['spam', 'bin']);
 export const PATIENCE = { ms: 2000 };
 export type Found = { hits: Hit[]; /** Set when it stopped before the end for want of time: everything newer than this was looked at. */ until: Point | null };
 
-/** At most `limit` mails, one for each thread: the newest one that fits. `after`: go on behind this point. `turn`: shared by all mailboxes that are searched at once. */
-export async function find(deps: Pick<Deps, 'store'>, mailbox: string, terms: Term[], limit: number, after: Point | null, turn = turns()): Promise<Found> {
+/** At most `limit` mails, one for each thread: the newest one that fits. `has`: the threads that whoever is called like that has. `after`: go on behind this point. `turn`: shared by all mailboxes that are searched at once. */
+export async function find(deps: Pick<Deps, 'store'>, mailbox: string, terms: Term[], limit: number, has: Has, after: Point | null, turn = turns()): Promise<Found> {
   if (turn.over()) await turn.others();
   const file = fileOf(deps, mailbox), own = ownOf(deps, mailbox), words = terms.filter(isWords).filter((one) => !isMe(one) && tokens(one.text).length);
   const labels = new Map(terms.flatMap((one) => (one.is === 'label' ? [[one.name, labelIds(file, one.name)] as const] : [])));
   if (terms.some((one) => one.is === 'label' && !one.not && !labels.get(one.name)!.length)) return NOTHING;
+  const its = new Map(terms.flatMap((one) => (one.is === 'with' ? [[one.name, has(one.name)] as const] : [])));
+  if ([...its.values()].includes(null)) return NOTHING;
   // What must be there, and what must not. A field of an address is looked at once more below: the index has all people of a mail in one place.
   const wanted = words.filter((one) => !one.not).map(match), text = wanted.length ? inIndex(file, wanted.join(' AND ')) : null;
   const open = terms.some((one) => one.is === 'place' && !one.not);
   // A place or a label with few threads in it says quicker where to look than the time does.
-  const here = [text?.few ?? null, ...terms.filter((one) => !one.not).map((one) => (one.is === 'place' && one.place !== 'anywhere' ? inList(file, [one.place]) : one.is === 'label' && !open ? inList(file, labels.get(one.name)!.map((id) => `label:${id}`)) : null))]
+  const here = [text?.few ?? null, ...terms.filter((one) => !one.not).map((one) => (one.is === 'place' && one.place !== 'anywhere' ? inList(file, [one.place]) : one.is === 'label' && !open ? inList(file, labels.get(one.name)!.map((id) => `label:${id}`)) : one.is === 'with' ? inThreads(file, its.get(one.name)!) : null))]
     .filter((one) => one !== null).reduce<Set<number> | null>((all, one) => (all ? new Set([...all].filter((id) => one.has(id))) : one), null);
   if (here && !here.size) return NOTHING;
   const not = words.filter((one) => one.not && (one.is === 'words' || one.is === 'subject')).map((one) => inIndex(file, match(one)));
@@ -64,6 +67,7 @@ export async function find(deps: Pick<Deps, 'store'>, mailbox: string, terms: Te
         case 'place': return (term.place === 'anywhere' || message.place === term.place) !== term.not;
         case 'file': return message.files.some((one) => !one.inline) !== term.not;
         case 'label': return labels.get(term.name)!.some((id) => message.labels.includes(id)) !== term.not;
+        case 'with': return its.get(term.name)!.has(message.thread) !== term.not;
         case 'from': case 'to': case 'cc': return people(message, term) !== term.not;
         case 'unread': return message.unread === (term.on !== term.not);
         case 'starred': return message.starred !== term.not;
@@ -130,6 +134,9 @@ function inList(file: MailFile, lists: string[]): Set<number> | null {
   const few = lists.reduce((sum, list) => sum + total(file.counts(list)).count, 0) <= 5000;
   return few ? new Set(lists.flatMap((list) => (sql(file, 'SELECT m.id FROM lists l JOIN messages m ON m.thread = l.thread WHERE l.list = ?').all(list) as { id: number }[]).map((one) => one.id))) : null;
 }
+
+/** The mails of these threads. Null means: of all but some. */
+const inThreads = (file: MailFile, threads: ReturnType<Has>): Set<number> | null => (threads instanceof Set ? new Set(sql(file, 'SELECT id FROM messages WHERE thread IN (SELECT value FROM json_each(?))').pluck().all(JSON.stringify([...threads])) as number[]) : null);
 
 /** The words around what was found. When that is only in the subject, a name or a file, the beginning of the mail, or the name of the file. */
 function shown(file: MailFile, message: StoredMessage, terms: Wanted[]): string {

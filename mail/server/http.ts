@@ -38,6 +38,8 @@ export type Inside = {
   wishes: [mailbox: string]; outgoing: [mailbox: string];
   /** Deft lets this person in (again), or stopped doing so. Work for their mailboxes begins or ends. */
   allowed: [person: string]; stopped: [person: string, why: 'signed-out' | 'refused'];
+  /** Deft has said who is in the workspace. */
+  listed: [];
   /** A mailbox was connected or removed. */
   mailbox: [mailbox: string]; 'mailbox-gone': [mailbox: string];
   /** Somebody signed out. */

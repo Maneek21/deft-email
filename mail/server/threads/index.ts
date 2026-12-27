@@ -4,7 +4,7 @@ import { messageFor, wholeMessage, whyMissing } from '../content/index.ts';
 import { notFound, Refusal, type Deps, type Routes } from '../http.ts';
 import { ruledIn } from '../rules/said.ts';
 import { onTheirWay } from '../send/index.ts';
-import { labelList, listName, listPage, overInbox, rowFor, teamOf } from '../store/lists.ts';
+import { butHad, calledTo, isWhose, labelList, listName, listPage, overInbox, rowFor, teamOf } from '../store/lists.ts';
 import type { MailFile, StoredMessage } from '../store/mailbox.ts';
 import { mailboxOf, plainName } from '../store/names.ts';
 import { turns } from '../store/turns.ts';
@@ -29,8 +29,8 @@ export const routes = (deps: Deps): Routes<'threads'> => {
   const blockedIn = (mailbox: string) => store.db.prepare('SELECT email FROM blocked WHERE mailbox = ? ORDER BY at DESC, email').pluck().all(mailbox) as string[];
   return {
     threads({ who, in: { where, mailbox, label, group, cursor, limit } }) {
-      const list = label ? labelList(label) : listName(where, who.person.id), team = teamOf(store, who.person), mailboxes = label ? [mailboxOf(label)] : mailbox ? [mailbox] : access.mailboxes(who);
-      const found = mailboxes.length ? page({ mailboxes, list, ...(where === 'inbox' && !label ? { over: overInbox(who.person.id) } : {}), group, cursor, limit }) : NO_LIST;
+      const list = label ? labelList(label) : listName(where, who.person.id), team = teamOf(store, who.person), mailboxes = label ? [mailboxOf(label)] : (mailbox ? [mailbox] : access.mailboxes(who)).filter((one) => !isWhose(where) || store.mailbox(one)?.shared);
+      const found = mailboxes.length ? page({ mailboxes, list, ...((where === 'inbox' || where === 'nobody') && !label ? { over: overInbox(who.person.id), ...butHad(where) } : {}), group, cursor, limit }) : NO_LIST;
       return { threads: found.rows.map((row) => rowFor(row, who.person.id, team)), cursor: found.cursor, total: found.total, groups: where === 'inbox' && !label ? found.groups : null };
     },
     async thread({ who, params }) {
@@ -99,5 +99,6 @@ export async function wholeThread(deps: Deps, person: Person, id: string, comple
   if (!still && tries < TRIES) return wholeThread(deps, person, id, complete, tries + 1);
   // Read after the messages: fetching one whole changes the row. What changes while our own are read has a higher number, and the page asks again.
   const version = file.row(id)?.version, stands = new Map(once(file, id, file.messages(id)).map(({ id, unread, place }) => [id, { unread, place }])), own = await onTheirWay(deps, id, person.id), row = file.row(id), ruled = row && ruledIn(deps, mailbox, id);
-  return row && { ...(ruled ? { ruled } : {}), ...rowFor(row, person.id, teamOf(store, person)), version: Math.min(row.version, version ?? row.version) - Number(missing > 0 || !still), messages: [...messages.map((one) => ({ ...one, ...stands.get(one.id) })), ...own].sort((a, b) => a.at - b.at) };
+  const team = teamOf(store, person), give = ruled?.did.give && calledTo(team.shown, ruled.did.give);
+  return row && { ...(ruled ? { ruled: { ...ruled, did: { ...ruled.did, ...(give ? { give } : {}) } } } : {}), ...rowFor(row, person.id, team), version: Math.min(row.version, version ?? row.version) - Number(missing > 0 || !still), messages: [...messages.map((one) => ({ ...one, ...stands.get(one.id) })), ...own].sort((a, b) => a.at - b.at) };
 }

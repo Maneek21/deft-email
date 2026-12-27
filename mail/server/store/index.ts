@@ -9,6 +9,7 @@ import { migrate, openFile, TooNew, Unreadable, type Db, type Migration } from '
 import { COPY } from './copy.ts';
 import { lock } from './lock.ts';
 import { MailFile, mailboxSteps, total } from './mailbox.ts';
+import { usersOf } from './owners.ts';
 import { workspaceSteps } from './workspace.ts';
 
 export type MailboxRow = {
@@ -33,8 +34,8 @@ export type Store = {
   signIn(mailbox: string): unknown; keepSignIn(mailbox: string, signIn: unknown): void;
   /** As the page knows it. `mine` and `may` depend on who asks. */
   mailboxFor(person: string, id: string): Mailbox | null;
-  /** The two fields that are different for each person. */
-  standsTo(person: string, id: string): Pick<Mailbox, 'mine' | 'may'>;
+  /** The fields that are different for each person. */
+  standsTo(person: string, id: string): Pick<Mailbox, 'mine' | 'may' | 'people'>;
   labels(mailbox: string): Label[];
   /** Throws the fetched mail away. Everything a person did stays, and the next sync fills the file again. */
   emptyMailbox(id: string): void;
@@ -194,7 +195,7 @@ function storeOver(db: Db, keys: Vault, data: string, now: () => number, say: (l
       const away = mail(id).state<NonNullable<Mailbox['away']>>('away');
       return { ...shown, ...store.standsTo(person, id), unread: total(mail(id).counts('inbox')).unread, ...(away ? { away } : {}) };
     },
-    standsTo(person, id) { const mine = store.mailbox(id)?.person === person; return { mine, may: mine ? 'manage' : mayGet.get(id, person)?.may ?? 'read' }; },
+    standsTo(person, id) { const mine = store.mailbox(id)?.person === person; return { mine, may: mine ? 'manage' : mayGet.get(id, person)?.may ?? 'read', people: usersOf(db, id, person) }; },
     labels: (mailbox) => mail(mailbox).labels(),
     emptyMailbox(id) { close(id); removeFile(pathOf(id)); },
     removeMailbox(id) { db.prepare('DELETE FROM mailboxes WHERE id = ?').run(id); close(id); removeFile(pathOf(id)); behind.delete(id); },

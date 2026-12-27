@@ -1,6 +1,7 @@
 /** What a person can choose from when something goes to Deft: the projects, the people, who reads a page, and what must be allowed first. */
 import type { Who } from '../auth/access.ts';
 import type { Answer, Asked, Deps } from '../http.ts';
+import { shownTo } from '../store/lists.ts';
 import { firstFile } from './make.ts';
 import { offerFor } from './offer.ts';
 import { linksWhere, workspaceName, type Asked as Wish } from './rows.ts';
@@ -14,12 +15,6 @@ const LISTED = 100;
 /** When Deft is slow, what it said before is good enough. */
 export const SOON = { ms: 2000 };
 
-/** Deft shows a guest only some people. Null for everybody else: they see the whole workspace. */
-export function shownTo({ store }: Pick<Deps, 'store'>, person: Pick<Person, 'id' | 'role'> & { deftPerson?: string }): Set<string> | null {
-  if (person.role !== 'guest') return null;
-  const kept = store.db.prepare('SELECT people FROM deft_shown WHERE person = ?').pluck().get(person.id) as string | undefined, me = store.db.prepare('SELECT person FROM people WHERE id = ?').pluck().get(person.id) as string;
-  return new Set([me, ...(kept ? JSON.parse(kept) as string[] : [])]);
-}
 
 export async function places(deps: Deps, who: Who, { project: words, person: name }: Asked<'places'>['in']): Promise<Answer<'places'>> {
   const { store, auth } = deps, { db, now } = store, { person } = who, workspace = workspaceName(deps, person);

@@ -2,20 +2,20 @@
 import { namesFor } from '../../shared/outside.ts';
 import type { May, Note } from '../../shared/types.ts';
 import type { Who } from '../auth/access.ts';
-import { shownTo } from '../deft/places.ts';
 import { notAllowed, Refusal, type Deps, type Routes } from '../http.ts';
+import { rulesOf } from '../rules/kept.ts';
 import { digest, newId } from '../store/cipher.ts';
+import { calledTo, shownTo } from '../store/lists.ts';
 import { mailboxOf } from '../store/names.ts';
+import { letGo } from '../store/owners.ts';
 import { tellPages } from '../sync/changes.ts';
 
 type NoteRow = { id: string; thread: string; who: string; at: number; text: string; mentions: string; own: number; key: string; /** Our own id of its writer. */ writer: string };
 const NOTES = 'SELECT n.id, n.thread, p.person AS who, n.at, n.text, n.mentions, n.own, n.key, n.person AS writer FROM notes n JOIN people p ON p.id = n.person';
-/** Stands in place of a colleague whom Deft does not show to this person. */
-const SOMEBODY = 'somebody';
 /** A note as one person gets it: with the names of those they know of, and no others. */
 const noteFor = (deps: Pick<Deps, 'store'>, person: Parameters<typeof shownTo>[1]) => {
   const shown = shownTo(deps, person);
-  return ({ writer, ...row }: NoteRow): Note => ({ ...row, own: row.own === 1, key: writer === person.id ? row.key : null, who: !shown || shown.has(row.who) ? row.who : SOMEBODY, mentions: (JSON.parse(row.mentions) as string[]).filter((one) => !shown || shown.has(one)) });
+  return ({ writer, ...row }: NoteRow): Note => ({ ...row, own: row.own === 1, key: writer === person.id ? row.key : null, who: calledTo(shown, row.who), mentions: (JSON.parse(row.mentions) as string[]).filter((one) => !shown || shown.has(one)) });
 };
 
 /** Somebody who says nothing for this long is not writing any more. The page says it again every few seconds. */
@@ -82,12 +82,15 @@ export const routes = (deps: Deps): Routes<'team'> => {
         const counted = db.prepare('SELECT DISTINCT l.thread FROM link_seen s JOIN links l ON l.id = s.link WHERE l.mailbox = ? AND s.may = 1 AND s.person IN (SELECT value FROM json_each(?))').pluck().all(id, ids) as string[];
         db.prepare('DELETE FROM link_seen WHERE person IN (SELECT value FROM json_each(?)) AND link IN (SELECT id FROM links WHERE mailbox = ?)').run(ids, id);
         // Whoever may not read here any more waits for nothing here.
+        counted.push(...letGo(db, id).map((one) => one.thread));
         counted.push(...db.prepare('DELETE FROM reminders WHERE mailbox = ? AND person IN (SELECT value FROM json_each(?)) RETURNING thread').pluck().all(id, ids).filter((thread) => thread !== null) as string[]);
         return { gone, counted };
       }).immediate();
       if (counted.length) tellPages(deps, id, store.mail(id).refresh([...new Set(counted)]));
       for (const person of gone) { for (const [key, one] of writersIn(deps)) if (one.person === person && mailboxOf(one.thread) === id) quiet(deps, key); events.say({ is: 'mailbox-gone', id }, { person }); }
       events.say({ is: 'mailbox', mailbox: store.mailboxFor(owner, id)! }, { mailbox: id });
+      // One that gives threads to somebody can do so again now, or not any more.
+      if (rulesOf(deps, id).some((one) => one.then.give !== undefined)) events.say({ is: 'rules', mailbox: id }, { mailbox: id });
       return { ok: true };
     },
     writing({ who, params, in: { on } }) {
@@ -113,9 +116,13 @@ const here = ({ store }: Pick<Deps, 'store'>, mailbox: string, deftPerson: strin
   (store.db.prepare('SELECT p.id FROM people p JOIN access a ON a.person = p.id WHERE a.mailbox = ? AND p.person = ?').get(mailbox, deftPerson) as { id: string } | undefined) ?? null;
 
 export function start(deps: Deps): () => void {
+  // Whoever leaves the workspace has no thread any more. After a restore that is known as soon as Deft has said who is in it, before the first page is shown.
+  const left = () => { for (const [mailbox, some] of Map.groupBy(letGo(deps.store.db), (one) => one.mailbox)) tellPages(deps, mailbox, deps.store.mail(mailbox).refresh(some.map((one) => one.thread))); };
+  left();
+  deps.inside.on('listed', left).on('stopped', left);
   // The server ended in the middle of somebody's writing: pages that come back must not see them write for ever.
   const last = new Map<string, { mailbox: string; event: { is: 'writing'; thread: string; who: string; on: boolean } }>();
   for (const { mailbox, event } of deps.store.db.prepare(`SELECT mailbox, event FROM events WHERE event LIKE '{"is":"writing"%' ORDER BY n`).all() as { mailbox: string; event: string }[]) { const one = JSON.parse(event) as { is: 'writing'; thread: string; who: string; on: boolean }; last.set(`${one.who} ${one.thread}`, { mailbox, event: one }); }
   for (const { mailbox, event } of last.values()) if (event.on) deps.events.say({ ...event, on: false }, { mailbox });
-  return () => { for (const key of [...writersIn(deps).keys()]) quiet(deps, key); };
+  return () => { deps.inside.off('listed', left).off('stopped', left); for (const key of [...writersIn(deps).keys()]) quiet(deps, key); };
 }

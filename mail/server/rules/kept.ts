@@ -4,6 +4,7 @@ import type { Deps } from '../http.ts';
 import { newId } from '../store/cipher.ts';
 import type { Migration } from '../store/file.ts';
 import { mailboxOf } from '../store/names.ts';
+import { SOMEBODY, takerOf } from '../store/owners.ts';
 
 export const migrations: Migration[] = [`
 -- The rules of the mailbox, the upper one first, as JSON (rules/kept.ts). And the senders whose mail somebody was offered a rule for: they are asked about once.
@@ -45,9 +46,17 @@ export const labelFor = (labels: Label[], { then, labelName }: Pick<Kept, 'then'
 /** Without its label it would do half of what was wanted, so it does nothing. */
 export const isGone = (labels: Label[], rule: Pick<Kept, 'then' | 'labelName'>): boolean => rule.then.label !== undefined && labelFor(labels, rule) === null;
 
-export function forPage(mailbox: string, rule: Kept, labels: Label[], filed: number): Rule {
-  const { id, key, on, when, then, version } = rule, label = labelFor(labels, rule);
-  return { id, key, mailbox, on, when, then: label ? { ...then, label: label.id } : then, labelName: label?.name ?? rule.labelName, gone: isGone(labels, rule), filed, version };
+/** What a rule can do now: whoever may not answer here any more is given nothing, and the rest is done. */
+export function doable({ store }: Has, mailbox: string, then: RuleThen): RuleThen {
+  if (then.give === undefined || takerOf(store.db, mailbox, then.give).person) return then;
+  const { give: _, ...rest } = then;
+  return rest;
+}
+
+/** `shown`: the colleagues that this reader may know of, or null for all. */
+export function forPage({ store }: Has, mailbox: string, rule: Kept, labels: Label[], filed: number, shown: Set<string> | null): Rule {
+  const { id, key, on, when, then, version } = rule, label = labelFor(labels, rule), to = then.give === undefined ? null : takerOf(store.db, mailbox, then.give), known = then.give === undefined || !shown || shown.has(then.give);
+  return { id, key, mailbox, on, when, then: { ...then, ...(label ? { label: label.id } : {}), ...(known ? {} : { give: SOMEBODY }) }, labelName: label?.name ?? rule.labelName, gone: isGone(labels, rule), gives: to && { name: known ? to.name : 'a colleague', gone: to.person === null }, filed, version };
 }
 /** SQL. `a`: an action of a rule, `n`: what is noted of one mail in it. Nobody has put this mail back since. It is asked of each mail: one action can have taken many of them, and the others stay as they are. Where a rule has done nothing but put the thread under a heading, the thread is what was put back. */
 export const STANDS = "NOT EXISTS (SELECT 1 FROM action_messages p JOIN actions b ON b.id = p.action WHERE p.message IN (n.message, CASE WHEN n.before = '{}' THEN n.thread END) AND b.what ->> 'do' = 'put-back' AND b.undone_at IS NULL AND EXISTS (SELECT 1 FROM json_each(b.what, '$.of') o WHERE o.value = a.id))";

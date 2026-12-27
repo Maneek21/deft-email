@@ -185,6 +185,7 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
       save(workspace, { ...context.user!, role }, at);
       db.prepare('UPDATE people SET profile_at = ? WHERE id = ?').run(at, person.id);
     })();
+    inside.emit('listed');
     /** Of whom nobody could say anything is asked with the next list. */
     const left = async () => { for (const one of full ? signedOut.all(person.deft, person.workspace) : []) if (!members.some((member) => member.id === one.deftPerson) && await lookUp(byId.get(person.id)!, one).catch(() => null) === 'out' && byId.get(one.id)?.standing === 'signed-out') refuse(one.id); };
     // A guest is not shown everybody. Whoever signs in has the pictures with their first page, unless Deft takes its time. Then this goes on without them.

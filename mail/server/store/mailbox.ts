@@ -140,12 +140,14 @@ export type Waiting = { since: number; until: number; back: number | null; autom
 export const isBack = (one: Waiting | undefined, places: Place[]): one is Waiting & { back: number } => one !== undefined && one.back !== null && isHere(places);
 /** Whether a thread lies anywhere but where things are thrown away. */
 export const isHere = (places: Place[]): boolean => places.some((place) => place !== 'spam' && place !== 'bin');
+/** The list of what lies in an inbox and somebody has. */
+export const HAD = 'had';
 /** A number for each person, by our own id. Under '' stands what everybody who may read the mailbox can see. */
 export type ForEach = Record<string, number>;
 export type Guess = { group: Group; why: string | null; due: number | null };
 export type RemoteState = { place: Place; labels: string[]; unread: boolean; starred: boolean };
 export type Changed = { threads: string[]; gone: string[]; arrived: string[] };
-export type ListQuery = { list: string; group?: Group; after?: { at: number; id: string } | null; limit: number; /** Without the threads that stand in this list. */ not?: string };
+export type ListQuery = { list: string; group?: Group; after?: { at: number; id: string } | null; limit: number; /** Without the threads that stand in one of these lists. */ not?: string[] };
 
 type Row = {
   id: number; name: string; plain: string; thread: string; ref: string; message_id: string | null; at: number; remote_place: Place; place: Place; unread: number; starred: number;
@@ -173,7 +175,7 @@ const PLACES: Place[] = ['inbox', 'snoozed', 'archive', 'sent', 'spam', 'bin'];
 
 /** What people did with a thread, as the workspace file has it. */
 type Ours = {
-  snoozes: Map<string, { until: number; back_at: number | null }>; chosen: Guess | undefined; owner: string | null; drafts: { id: string; person: string }[];
+  snoozes: Map<string, { until: number; back_at: number | null }>; chosen: Guess | undefined; /** `mine`: our own id of whoever has it. */ owner: { id: string; mine: string } | null; drafts: { id: string; person: string }[];
   sending: SendState | null; /** One of its mails waits for its hour. */ scheduled: boolean; links: ForEach; notes: ForEach; waits: Record<string, Waiting>; asks: Record<string, Asked>;
 };
 /** What a name rests on in the workspace file: the thread it belongs to, a mark of the text, and whether the provider has this copy in Sent. */
@@ -381,17 +383,17 @@ export class MailFile {
   setPart(message: string, part: string, value: unknown): void {
     this.#here('INSERT INTO bodies (message, part, data) SELECT id, ?, ? FROM messages WHERE name = ? ON CONFLICT DO UPDATE SET data = excluded.data').run(part, pack(value), message);
   }
-  list({ list, group, after, limit, not }: ListQuery): StoredRow[] {
-    const at = after?.at ?? Number.MAX_SAFE_INTEGER, id = after?.id ?? '', but = not === undefined ? '' : ' AND NOT EXISTS (SELECT 1 FROM lists o WHERE o.thread = l.thread AND o.list = ?)', more = not === undefined ? [] : [not];
+  list({ list, group, after, limit, not: more = [] }: ListQuery): StoredRow[] {
+    const at = after?.at ?? Number.MAX_SAFE_INTEGER, id = after?.id ?? '', but = ' AND NOT EXISTS (SELECT 1 FROM lists o WHERE o.thread = l.thread AND o.list = ?)'.repeat(more.length);
     const rows = group
       ? this.#here(`SELECT t.row FROM lists l JOIN threads t ON t.id = l.thread WHERE l.list = ? AND l.grp = ? AND l.at <= ? AND NOT (l.at = ? AND l.thread <= ?)${but} ORDER BY l.at DESC, l.thread LIMIT ?`).all(list, group, at, at, id, ...more, limit)
       : this.#here(`SELECT t.row FROM lists l JOIN threads t ON t.id = l.thread WHERE l.list = ? AND l.at <= ? AND NOT (l.at = ? AND l.thread <= ?)${but} ORDER BY l.at DESC, l.thread LIMIT ?`).all(list, at, at, id, ...more, limit);
     return (rows as { row: string }[]).map((one) => JSON.parse(one.row));
   }
-  /** `inside`: only of the threads that stand in this list too. */
-  counts(list: string, inside?: string): Record<Group, { count: number; unread: number }> {
+  /** `inside`: only of the threads that stand in this list too, and in all of `more`. */
+  counts(list: string, inside?: string, ...more: string[]): Record<Group, { count: number; unread: number }> {
     const found = { needs: { count: 0, unread: 0 }, waiting: { count: 0, unread: 0 }, rest: { count: 0, unread: 0 } };
-    for (const row of (inside === undefined ? this.#here('SELECT grp, count, unread FROM counts WHERE list = ?').all(list) : this.#here('SELECT l.grp, count(*) AS count, sum(l.unread) AS unread FROM lists o JOIN lists l ON l.thread = o.thread AND l.list = ? WHERE o.list = ? GROUP BY l.grp').all(list, inside)) as { grp: Group; count: number; unread: number }[]) found[row.grp] = { count: row.count, unread: row.unread };
+    for (const row of (inside === undefined ? this.#here('SELECT grp, count, unread FROM counts WHERE list = ?').all(list) : this.#here(`SELECT l.grp, count(*) AS count, sum(l.unread) AS unread FROM lists o JOIN lists l ON l.thread = o.thread AND l.list = ? WHERE o.list = ?${' AND EXISTS (SELECT 1 FROM lists x WHERE x.thread = o.thread AND x.list = ?)'.repeat(more.length)} GROUP BY l.grp`).all(list, inside, ...more)) as { grp: Group; count: number; unread: number }[]) found[row.grp] = { count: row.count, unread: row.unread };
     return found;
   }
   /** Messages that fit an FTS5 query over subject, people, files and text, the newest first. */
@@ -804,6 +806,13 @@ export class MailFile {
     if (isHere(places)) for (const [person, one] of Object.entries(asks)) back.set(`back:${person}`, Math.max(back.get(`back:${person}`) ?? at, one.at));
     for (const list of back.keys()) stand(list, Number(sums.get('.mails')!.unread > 0));
     for (const [person, one] of Object.entries(waits)) if (one.back === null) stand(`waits:${person}`, 0);
+    if (owner && isHere(places)) {
+      // What somebody has stands with them where it stands in their inbox, and in another list when it lies elsewhere. And wherever it lies in the inbox of anybody it is not nobody's.
+      const unread = Number(sums.get('.mails')!.unread > 0), over = back.get(`back:${owner.mine}`), inbox = places.includes('inbox'), list = `${inbox || over !== undefined ? 'with' : 'kept'}:${owner.mine}`;
+      stand(list, unread);
+      if (over !== undefined) back.set(list, over);
+      if (inbox || back.size) stand(HAD, unread);
+    }
     const guess = JSON.parse((this.#here('SELECT guess FROM threads WHERE id = ?').get(thread) as { guess: string | null }).guess ?? 'null') as Guess | null;
     const { group, why, due } = chosen ?? guess ?? { group: 'rest' as const, why: null, due: null };
 
@@ -820,7 +829,7 @@ export class MailFile {
     return {
       id: thread, mailbox: this.mailbox, subject: (JSON.parse(first.head) as Head).subject, snippet: (JSON.parse(last.head) as Head).snippet, at, people, count: mails.n,
       unread: mails.unread > 0, starred: sums.has('starred'), files: sums.get('.files')?.n ?? 0, places, labels,
-      group, why, due, snoozedUntil, owner, drafts, sending, links, notes, ...(Object.keys(waits).length ? { waits } : {}), ...(Object.keys(asks).length ? { asks } : {}), version: this.#nextVersion(thread),
+      group, why, due, snoozedUntil, owner: owner?.id ?? null, drafts, sending, links, notes, ...(Object.keys(waits).length ? { waits } : {}), ...(Object.keys(asks).length ? { asks } : {}), version: this.#nextVersion(thread),
     };
   }
   /** Who is in a thread, the latest writer last. Only we have written: then it says who that went to, from the newest mails. */
@@ -840,7 +849,7 @@ export class MailFile {
     return {
       snoozes: new Map((this.#there('SELECT message, until, back_at FROM snoozes WHERE thread = ?').all(thread) as { message: string; until: number; back_at: number | null }[]).map((one) => [one.message, one])),
       chosen: this.#there('SELECT grp AS "group", why, due FROM groups WHERE thread = ? AND ended_at IS NULL').get(thread) as Guess | undefined,
-      owner: (this.#there('SELECT p.person FROM owners o JOIN people p ON p.id = o.person WHERE o.thread = ?').get(thread) as { person: string } | undefined)?.person ?? null,
+      owner: (this.#there('SELECT p.person AS id, p.id AS mine FROM owners o JOIN people p ON p.id = o.person WHERE o.thread = ?').get(thread) as Ours['owner'] | undefined) ?? null,
       drafts: this.#there('SELECT id, person FROM drafts WHERE thread = ? AND sent_at IS NULL ORDER BY saved_at DESC').all(thread) as { id: string; person: string }[],
       sending: (this.#there("SELECT state FROM outgoing WHERE thread = ? AND closed_at IS NULL AND state <> 'accepted' ORDER BY made_at DESC LIMIT 1").get(thread) as { state: SendState } | undefined)?.state ?? null,
       scheduled: this.#there("SELECT 1 FROM outgoing WHERE thread = ? AND closed_at IS NULL AND state = 'scheduled' LIMIT 1").get(thread) !== undefined,
@@ -880,9 +889,10 @@ export function moveThread(workspace: Db, from: string, to: string): void {
     // Of two that one person has now, the later mail counts.
     workspace.prepare('DELETE FROM reminders WHERE since IS NOT NULL AND thread IN (@from, @to) AND EXISTS (SELECT 1 FROM reminders r WHERE r.since IS NOT NULL AND r.thread IN (@from, @to) AND r.person = reminders.person AND (r.since, r.id) > (reminders.since, reminders.id))').run({ from, to });
     workspace.prepare('UPDATE reminders SET thread = ? WHERE thread = ?').run(to, from);
-    for (const table of ['groups', 'owners']) {
-      workspace.prepare(`UPDATE OR IGNORE ${table} SET thread = ? WHERE thread = ?`).run(to, from);
-      workspace.prepare(`DELETE FROM ${table} WHERE thread = ?`).run(from);
-    }
+    // Of two people who have them it is the one who got theirs later.
+    workspace.prepare('DELETE FROM owners WHERE thread IN (@from, @to) AND EXISTS (SELECT 1 FROM owners o WHERE o.thread IN (@from, @to) AND (o.at, o.thread) > (owners.at, owners.thread))').run({ from, to });
+    workspace.prepare('UPDATE owners SET thread = ? WHERE thread = ?').run(to, from);
+    workspace.prepare('UPDATE OR IGNORE groups SET thread = ? WHERE thread = ?').run(to, from);
+    workspace.prepare('DELETE FROM groups WHERE thread = ?').run(from);
   })();
 }

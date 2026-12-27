@@ -345,4 +345,10 @@ CREATE TABLE grants_now (
 INSERT INTO grants_now SELECT person, kind, id, sealed, state FROM grants;
 DROP TABLE grants;
 ALTER TABLE grants_now RENAME TO grants;
+`, `
+-- Whom somebody gave a thread to last stands first where they choose the next time.
+CREATE INDEX actions_own ON actions (person, at) WHERE what ->> 'do' = 'own';
+-- What somebody has stands in lists of its own. The rows of threads are brought up to date, and pages read their lists again.
+DELETE FROM events;
+DELETE FROM meta WHERE key = 'closed well';
 `];
