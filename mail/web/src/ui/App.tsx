@@ -70,7 +70,9 @@ export function App() {
 function Home() {
   const phone = usePhone(), wide = useMedia(WIDE), empty = useMail((m) => m.me !== null && m.me.mailboxes.length === 0);
   const opened = useApp((s) => s.opened), current = useApp((s) => s.current), writing = useApp((s) => s.writing), rail = useApp((s) => s.rail), several = useApp((s) => s.selected.size > 1), known = useMail((m) => Boolean(current && m.book.row(current))), fresh = useApp((s) => s.alone), overlay = useApp((s) => s.overlay !== null), chosen = useApp((s) => s.setup);
-  const setup = chosen ?? (empty ? 'connect' : null), canAsk = useMail((m) => Boolean(m.deft?.defty));
+  const setup = chosen ?? (empty ? 'connect' : null), over = setup !== null && (phone || empty), canAsk = useMail((m) => Boolean(m.deft?.defty));
+  // The panel of Defty has the question and what was typed. While it is open its mail stays under the settings, out of sight.
+  const under = useApp((s) => s.asking !== null) && setup !== null;
   useLayoutEffect(() => { addEventListener('keydown', onKey); return () => removeEventListener('keydown', onKey); }, []);
   const [calm, setCalm] = useState(false);
   useEffect(() => { idle(() => { for (const one of [Thread, ChosenBar, SignIn, Overlays, Rail, Results]) one.ahead(); bringMenus(); setCalm(true); }); }, []);
@@ -99,11 +101,11 @@ function Home() {
     <div className="app" data-phone={phone || undefined} data-frame={framed || undefined}>
       {!phone && !framed && <Fence><Sidebar /></Fence>}
       <main className="panel" aria-label={mainName}>
-        {setup && (phone || empty) ? <Setup what={setup} /> : <>
-          {(!phone || !opened) && <Fence><List /></Fence>}
-          {(!phone || opened) && <div className="reader">{setup ? <Setup what={setup} /> : <Thread on={`${current} ${writing}`} />}</div>}
-          {wide && rail && known && !several && !fresh && !setup && <aside className="rail" aria-label="Details"><Rail on={current} /></aside>}
-        </>}
+        {over && <Setup what={setup} />}
+        {!over && (!phone || !opened) && <Fence><List /></Fence>}
+        {!over && setup && <div className="reader"><Setup what={setup} /></div>}
+        {(!phone || opened) && (!setup || under) && <div className="reader" data-under={under || undefined}><Thread on={`${current} ${writing}`} /></div>}
+        {wide && rail && known && !several && !fresh && !setup && <aside className="rail" aria-label="Details"><Rail on={current} /></aside>}
         {phone && !writing && !setup && <BottomBar inThread={opened && Boolean(current)} />}
       </main>
       <Toasts />{overlay && <Overlays />}{calm && <Tooltips />}<Announcer />

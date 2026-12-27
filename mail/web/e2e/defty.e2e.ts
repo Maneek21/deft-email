@@ -292,6 +292,37 @@ test('an answer that comes while the person has a card open closes nothing', asy
   await expect(editor(page)).toHaveText('Yes, that works for us. Shall we say Thursday at 10?');
 });
 
+test('an answer that comes while the settings are open closes nothing, and the panel says where the draft is', async ({ page }) => {
+  await open(page, 'defty');
+  // A line in the mail that leads to the settings, on a phone too.
+  await turn(page, 'rulesHere');
+  await page.evaluate(() => {
+    const here = window.standIn as unknown as { threads: Map<string, { version: number; ruled: object }>; changed(all: unknown[]): void }, held = here.threads.get('home')!;
+    held.ruled = { rules: ['rule-1', 'rule-2'], did: { place: 'out' }, was: {} }; held.version++; here.changed([held]);
+  });
+  await ask(page);
+  await field(page).fill('say yes');
+  await say(page, { hold: true });
+  await button(page, 'Draft a reply').click();
+  await expect(button(page, 'Stop')).toBeVisible();
+  await page.getByRole('button', { name: 'Change the rules' }).click();
+  const settings = page.getByRole('region', { name: 'Settings' });
+  await expect(settings).toBeVisible();
+  await expect(panel(page)).toHaveCount(0);
+  await say(page, { hold: false });
+  await expect.poll(() => of(page)).toHaveLength(1);
+  await expect(settings).toBeVisible();
+  await expect(composer(page)).toHaveCount(0);
+  await page.getByRole('button', { name: isPhone(page) ? 'Back to your mail' : 'Close the settings' }).click();
+  await expect(panel(page)).toContainText('Your draft is below. Nothing was sent.');
+  await expect(field(page)).toHaveValue('say yes');
+  await expect(isPhone(page) ? panel(page) : field(page)).toBeFocused();
+  await expect(composer(page)).toHaveCount(0);
+  expect([await asked(page), await page.evaluate(() => window.standIn.defty.cut)]).toEqual([1, 0]);
+  await page.getByRole('button', { name: isPhone(page) ? 'Go on' : 'Go on with your reply' }).click();
+  await expect(editor(page)).toHaveText('Yes, that works for us. Shall we say Thursday at 10?');
+});
+
 test('an answer that comes while the person writes a note leaves the note its keyboard', async ({ page }) => {
   test.skip(isPhone(page), 'the note is on a page of its own there');
   await open(page, 'defty');

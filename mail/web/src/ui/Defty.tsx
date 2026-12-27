@@ -14,7 +14,7 @@ import { allow, askPlaces, brought, WHY } from '../deft/allow.ts';
 import { usePlaces } from '../deft/look.ts';
 import { editor, windowOpen } from '../lib/back.ts';
 import { isTyping } from '../lib/commands.ts';
-import { get, isPhone, mail, maySend, set, toast, useMail } from '../lib/store.ts';
+import { get, isPhone, mail, maySend, set, toast, useApp, useMail } from '../lib/store.ts';
 import { firstName, many } from '../lib/text.ts';
 import { whenIn } from '../lib/time.ts';
 import { answeredOf, filed } from '../write/answer.ts';
@@ -47,7 +47,7 @@ function noOf({ code, text, fix, at }: Trouble): { text: string; again: string |
 }
 
 export function Defty({ id }: { id: string }) {
-  const offer = useMail((m) => (m.deft ? m.deft.defty : undefined)), messages = useMail((m) => m.threads.get(id)?.messages), up = useMail((m) => m.line.up), away = useMail((m) => m.line.why === 'server'), sends = useMail((m) => maySend(id, m)), gmail = useMail((m) => m.mailbox(m.book.row(id)?.mailbox ?? '')?.kind === 'gmail'), theirs = useMail((m) => m.drafts.ofThread(id) !== undefined);
+  const offer = useMail((m) => (m.deft ? m.deft.defty : undefined)), messages = useMail((m) => m.threads.get(id)?.messages), up = useMail((m) => m.line.up), away = useMail((m) => m.line.why === 'server'), sends = useMail((m) => maySend(id, m)), gmail = useMail((m) => m.mailbox(m.book.row(id)?.mailbox ?? '')?.kind === 'gmail'), theirs = useMail((m) => m.drafts.ofThread(id) !== undefined), under = useApp((s) => s.setup !== null);
   const [back] = useState(() => (brought.defty?.thread === id ? brought.defty : null)), [text, setText] = useState(''), [now, setNow] = useState<Now>(back?.told ? { is: 'no', want: 'reply', words: '', text: back.told, again: null } : null), [copied, setCopied] = useState(false);
   const box = useRef<HTMLElement>(null), field = useRef<HTMLTextAreaElement>(null), says = useRef<HTMLParagraphElement>(null), running = useRef<AbortController>(null), name = useId();
   usePlaces();
@@ -58,8 +58,8 @@ export function Defty({ id }: { id: string }) {
   // What was said when nothing was offered is not true any more as soon as something is.
   const none = offer === null;
   useEffect(() => { if (!none) setNow((old) => (old?.is === 'no' && NONE.has(old.why ?? '') ? null : old)); }, [none]);
-  // On a phone the keyboard would cover what stands here. The field has it as soon as it is pressed.
-  useEffect(aim, []);
+  // On a phone the keyboard would cover what stands here. The field has it as soon as it is pressed. The same when the settings go that lay over it.
+  useEffect(() => { if (!under) aim(); }, [under]);
   // The panel takes its room from the end of the mail, when it opens and again when an answer makes it higher. What stood there moves up with it. Whoever has scrolled up to read stays where they are.
   useEffect(() => {
     const mails = box.current!.closest('.thread')!.querySelector<HTMLElement>('[data-thread-scroll]')!;
