@@ -3,7 +3,7 @@
  * Until then a picture in the text is named by its place here (`mail-file:up-…`), afterwards by the file it became.
  */
 import type { Attachment } from '../../../shared/types.ts';
-import { load, Trouble } from './client.ts';
+import { load } from './client.ts';
 import { named } from './versions.ts';
 
 export type Upload = {
@@ -28,7 +28,7 @@ export type UploadHost = {
   still: (one: Upload) => Promise<'here' | 'gone' | 'busy'>;
   tab: string; up: () => boolean; changed: () => void; wait: (n: number) => number;
 };
-/** The server says the same (`LIMITS.file`). Said here first, nobody waits for a no. */
+/** The server says the same (`LIMITS.file`). Said here first (`addFiles` in upload.ts), nobody waits for a no. */
 export const FILE_MOST = 25 * 1024 * 1024;
 const AT_ONCE = 2;
 
@@ -53,9 +53,9 @@ export class Uploads {
   /** What this device did not keep, and what it did. */
   readonly loose = new Set<string>(); private readonly safe = new Set<string>();
   /** Taken out here. An older look at the store does not bring it back. */
-  private readonly over = new Set<string>();
+  readonly over = new Set<string>();
   private again_: ReturnType<typeof setTimeout> | undefined;
-  private waiting: (() => void)[] = [];
+  waiting: (() => void)[] = [];
   constructor(host: UploadHost) { this.host = host; }
 
   of(draft: string): Upload[] { const id = this.host.now(draft); return [...this.all.values()].filter((one) => one.draft === id && !this.resting.has(id)); }
@@ -86,21 +86,7 @@ export class Uploads {
   /** A picture of a draft that is shown from here. Its address is given back when the draft is gone. */
   show(draft: string, id: string, bytes: Blob, name = id): string { const url = URL.createObjectURL(bytes); this.bytes.set(url, bytes); this.urls.set(id, url); this.urls.set(name, url); this.of_.set(url, this.host.now(draft)); return url; }
 
-  /** Gives back a name for each, in order. */
-  add(draft: string, files: readonly File[], inline = false): string[] {
-    const ids = files.map((file) => {
-      const id = `up-${crypto.randomUUID()}`, big = file.size > FILE_MOST;
-      if (inline && !big) this.show(draft, id, file);
-      // A name can be empty for a picture out of the clipboard.
-      this.put({ id, draft: this.host.now(draft), name: file.name || 'picture.png', type: file.type, size: file.size, inline, bytes: file, state: big ? 'failed' : 'waiting', sent: 0, problem: big ? `${file.name} is ${Math.round(file.size / 1024 / 1024)} MB. One file can have ${FILE_MOST / 1024 / 1024} MB. Put it online and send a link.` : null, by: this.host.tab }, !big);
-      return id;
-    });
-    this.run();
-    return ids;
-  }
   take(id: string) { this.going.get(id)?.abort(); this.going.delete(id); this.all.delete(id); this.tries.delete(id); this.cuts.delete(id); this.loose.delete(id); this.safe.delete(id); clearTimeout(this.pauses.get(id)); this.pauses.delete(id); }
-  cancel(id: string) { this.take(id); this.over.add(id); this.host.forget([id]); this.changed(); this.run(); }
-  again(id: string) { const one = this.all.get(id); if (!one || one.size > FILE_MOST) return; this.tries.delete(id); clearTimeout(this.pauses.get(id)); this.pauses.delete(id); this.put({ ...one, state: 'waiting', sent: 0, problem: null }); this.run(); }
   /** The draft was sent, or is gone for good. */
   forget(draft: string) {
     const ids = [...this.all.values()].filter((one) => one.draft === draft).map((one) => one.id);
@@ -144,17 +130,6 @@ export class Uploads {
     this.going.delete(id);
     this.pauses.set(id, setTimeout(() => { this.pauses.delete(id); this.run(); }, this.host.wait(3)));
     this.put({ ...this.all.get(id)!, state: 'waiting' }, false);
-  }
-  /** Before a draft goes out: waits until all of its files are up. */
-  async ready(draft: string): Promise<void> {
-    for (;;) {
-      const mine = this.of(draft), bad = mine.find((one) => one.state === 'failed');
-      if (!mine.length) return;
-      if (bad) throw new Trouble('file-failed', `Not sent. ${bad.name} is not up.`, 'Try it again, or take it out.', 409);
-      if (!this.host.up()) throw new Trouble('offline', 'Email could not be reached.', 'Check your connection. It tries again by itself.');
-      this.run();
-      await new Promise<void>((go) => this.waiting.push(go));
-    }
   }
   /** The server is another one now: what was on its way to the old one begins again. */
   restart() { this.going.forEach((one) => one.abort()); this.going.clear(); for (const one of [...this.all.values()]) if (one.state === 'going') this.all.set(one.id, { ...one, state: 'waiting', sent: 0 }); this.changed(); }
