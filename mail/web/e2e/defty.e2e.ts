@@ -28,12 +28,12 @@ test('nothing is asked before a press, and the press names what is read and wher
   const [one] = await questions(page);
   expect(one).toMatchObject({ want: 'ask', text: 'What does it cost?', to: 'place-1', answers: null, begun: false });
   expect(one!.messages).toHaveLength(12);
-  // The answer goes with the panel.
+  // Closing it asks nothing again: the answer is there, and the field is free for the next question.
   await button(page, 'Close Defty').click();
   await expect(box).toHaveCount(0);
   await page.getByRole('button', { name: 'Ask Defty' }).click();
   await expect(box).toContainText('text goes to');
-  await expect(box).not.toContainText('Thursday at 10');
+  await expect(box).toContainText('Thursday at 10');
   await expect(field(page)).toHaveValue('');
   expect([await asked(page), await drafts(page)]).toEqual([1, before]);
 });
@@ -686,7 +686,7 @@ test('an answer is there again after the panel was closed, also by mistake, and 
   // Another message has come: what was said before may not be true any more.
   await page.keyboard.press('Escape');
   await turn(page, 'arriveOn', 'home', 'Make it five samples.');
-  await expect(page.locator('.thread').getByText('Make it five samples.').first()).toBeVisible();
+  await expect(page.locator('.mail-frame').last().contentFrame().getByText('Make it five samples.')).toBeVisible();
   await again();
   await expect(field(page)).toBeVisible();
   await expect(panel(page).locator('.defty-says')).toHaveCount(0);
