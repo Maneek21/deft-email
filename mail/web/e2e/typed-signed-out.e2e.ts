@@ -489,6 +489,22 @@ test('its mailbox may not be changed any more', async ({ page }) => {
   await copied(page, 'Front desk');
 });
 
+test('its mailbox may not be changed any more while the form stands there again: every word is kept, also over a reload', async ({ page }) => {
+  await open(page); await openSettings(page);
+  const box = page.locator('.set-box').filter({ hasText: 'Hello' }), words = page.getByRole('textbox', { name: 'Signature' });
+  await box.getByRole('button').first().click(); await words.click(); await page.keyboard.press('ControlOrMeta+a'); await page.keyboard.type('On Fridays');
+  await runsOut(page); await back(page);
+  await expect(words).toBeFocused();
+  await page.keyboard.type(' and Mondays');
+  await mayOnly(page, 'hello', 'reply');
+  await expect(words).toHaveCount(0);
+  if (isPhone(page)) await button(page, 'Back to your mail').click();
+  await expect(news(page)).toContainText('you may not change its mailbox any more');
+  await settled(page); await page.reload();
+  await expect(news(page)).toContainText('you may not change its mailbox any more');
+  await copied(page, 'On Fridays and Mondays');
+});
+
 test('two threads are one now, and the card opens for that one', async ({ page }) => {
   standInOnly(page, 'two threads become one');
   await open(page); await typeTask(page, 'ravi');
