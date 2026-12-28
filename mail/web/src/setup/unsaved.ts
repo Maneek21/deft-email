@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { nameOf } from '../data/copy.ts';
 import { asks, get, mail, set, type Overlay } from '../lib/store.ts';
+import { seenTo, useKept } from './forms.ts';
 
 const count = (name: 'unsaved' | 'typed', by: number) => { set((s) => ({ [name]: (s[name] ?? 0) + by })); if (name === 'typed') { tell(); /* Another page is slow to come, and meanwhile something is typed in a form that does not go along. */ if (by > 0) halt(); } };
 let free = () => {}, told = '';
@@ -14,22 +15,24 @@ export const tell = (): void => {
 mail.subscribe(tell);
 /** A form is in the middle of something: a notice that is pressed does not take it away. */
 export const useUnsaved = (on: boolean): void => useEffect(() => { if (!on) return; count('unsaved', 1); return () => count('unsaved', -1); }, [on]);
-/** The person has typed or changed something in it, and it is not saved. Whatever leads away from it asks first. */
-export const useTyped = (on: boolean): void => { useUnsaved(on); useEffect(() => { if (!on) return; count('typed', 1); return () => count('typed', -1); }, [on]); };
+/** The person has typed or changed something in it, and it is not saved. Whatever leads away from it asks first, and when the sign-in runs out it is kept under its name (forms.ts). */
+export const useTyped = (on: boolean, ...kept: Kept): void => { useUnsaved(on); useKept(on, ...kept); useEffect(() => { if (!on) return; count('typed', 1); return () => count('typed', -1); }, [on]); };
 /** The one way out of a form without saving it: Escape, Cancel, a press beside it and the way back of a phone all come here. It asks when the person has typed or changed something, and only then. */
-export function useLeave(changed: boolean, go: () => void): () => unknown { useTyped(changed); return () => asks(changed, go) || go(); }
+export function useLeave(changed: boolean, go: () => void, ...kept: Kept): () => unknown { useTyped(changed, ...kept); return () => asks(changed, go) || go(); }
+type Kept = [name: string, now: () => unknown, box?: string | null];
 // The page is loaded anew, or the tab is closed: the browser asks in its own words. For drafts, which it keeps, write/index.tsx sees to that. Notes that the browser did not take for good lie in this tab alone.
 let kept = 0, asked = false, halt = () => {}, before = () => {};
 addEventListener('beforeunload', (event) => { const along = kept; kept = 0; if ((get().typed ?? 0) > along || Object.values(mail.keeper.notesHere()).some((one) => Object.values(one).some(Boolean))) { asked = true; event.preventDefault(); } });
-/** Goes to another page for a permission. `goes`: what was typed in the form that it is pressed in is kept for the way back, so nothing is asked about that one. It takes until the page has gone, however slow the line is. Whoever was asked by the browser and is still here has stayed.
+/** Goes to another page for a permission. `goes`: the form that it is pressed in, when what was typed there is kept for the way back. So nothing is asked about that one, and it comes back in no other way. It takes until the page has gone, however slow the line is. Whoever was asked by the browser and is still here has stayed.
  * That counts for this one way out: whoever loads the page anew or closes the tab meanwhile is asked. And whoever closes the form does not go.
  * Where nothing goes along, the page can still be used, as the one where a mailbox is connected: whoever types there meanwhile stays.
  * After 20 seconds the form wakes, for whoever has pressed Stop. The page can still come then, but not any more once somebody types on. */
-export const goFor = (url: string, goes: boolean): Promise<void> => new Promise((done) => {
+export const goFor = (url: string, goes: string | null): Promise<void> => new Promise((done) => {
   let over = false;
   const end = () => { if (over) return; over = true; kept = 0; halt = before = () => {}; removeEventListener('input', stay); done(); }, stay = () => { window.stop(); end(); }, wake = () => { if (over) return; addEventListener('input', stay); done(); };
   before(); before = end;
-  kept = Number(goes); asked = false; halt = stay;
+  kept = Number(goes !== null); asked = false; halt = stay;
+  if (goes) seenTo([goes]);
   if (!goes) addEventListener('input', stay);
   addEventListener('pageshow', end, { once: true });
   location.assign(url);

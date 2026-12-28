@@ -518,6 +518,7 @@ export class Mail {
   /** The mail may not be shown when the server was silent for 30 days. What the person wrote is kept, and locked with it. */
   checkAge() {
     if (this.phase !== 'in' || !this.copy?.tooOld(this.world.now())) return;
+    this.lastWords();
     void this.copy.forgetMail();
     const life = ++this.life;
     this.visit++;

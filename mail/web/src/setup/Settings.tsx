@@ -26,6 +26,7 @@ import { LinkForm, RichText, Tools, type Rich } from '../write/RichText.tsx';
 import '../write/write.css';
 import { Choice } from './Choice.tsx';
 import { ThisDevice } from './ThisDevice.tsx';
+import { cameLike, useCame } from './forms.ts';
 import { fields, useLeave, useSaving, useTyped } from './unsaved.ts';
 import { FAR } from './words.ts';
 import './setup.css';
@@ -70,7 +71,7 @@ function Notifications({ value, onChange }: { value: Choices['notify']; onChange
 
 const HEALTH = (box: Mailbox): { text: string; tone?: 'review' } => (box.health.state === 'signed-out' ? { text: 'Signed out', tone: 'review' } : box.health.state === 'trouble' ? { text: box.health.text, tone: 'review' } : box.health.state === 'filling' ? { text: 'Your mail is coming in' } : { text: `Checked ${whenIn(box.health.checkedAt)}` });
 function Box({ box, open: first }: { box: Mailbox; open: boolean }) {
-  const [open, setOpen] = useState(first), [asking, setAsking] = useState(false), [lost, setLost] = useState<string | null>(null), { text, tone } = HEALTH(box), id = useId(), /** Something was typed when it was folded. It stays under it. */ holds = useRef(false);
+  const [open, setOpen] = useState(() => first || ['name', 'signature', 'address'].some((one) => cameLike(`${one} ${box.id}`).length > 0)), [asking, setAsking] = useState(false), [lost, setLost] = useState<string | null>(null), { text, tone } = HEALTH(box), id = useId(), /** Something was typed when it was folded. It stays under it. */ holds = useRef(false);
   const remove = async () => {
     byHand.add(box.id);
     // What was written here goes with it, so the server says first how much that is.
@@ -91,9 +92,9 @@ function Box({ box, open: first }: { box: Mailbox; open: boolean }) {
 }
 function Name({ box }: { box: Mailbox }) {
   // As long as nobody has typed here it is the name of the mailbox, also when somebody gives it another one.
-  const [typed, setName] = useState<string | null>(null), name = typed ?? box.name, changed = name.trim() !== box.name;
-  useTyped(changed);
-  return <form className="card-form set-line" onSubmit={(event) => { event.preventDefault(); if (name.trim() && changed) void ask(mail.call('changeMailbox', { at: { id: box.id }, in: { name: name.trim() } })).then((now) => { if (now) { mail.connected(now); setName((then) => (then === name ? null : then)); toast('Saved.', { ms: 2500 }); } }); }}><label className="grow">{box.shared && box.names === 'mailbox' ? 'Name in the menu, and on its mail' : 'Name in the menu'}<input className="input" value={name} maxLength={200} onChange={(event) => setName(event.target.value)} /></label><button type="submit" className="btn secondary" disabled={!changed || !name.trim()}>Save</button></form>;
+  const as = `name ${box.id}`, [typed, setName] = useState(useCame<string>(as) ?? null), name = typed ?? box.name, changed = name.trim() !== box.name;
+  useTyped(changed, as, () => name, box.id);
+  return <form data-form={as} className="card-form set-line" onSubmit={(event) => { event.preventDefault(); if (name.trim() && changed) void ask(mail.call('changeMailbox', { at: { id: box.id }, in: { name: name.trim() } })).then((now) => { if (now) { mail.connected(now); setName((then) => (then === name ? null : then)); toast('Saved.', { ms: 2500 }); } }); }}><label className="grow">{box.shared && box.names === 'mailbox' ? 'Name in the menu, and on its mail' : 'Name in the menu'}<input className="input" value={name} maxLength={200} onChange={(event) => setName(event.target.value)} /></label><button type="submit" className="btn secondary" disabled={!changed || !name.trim()}>Save</button></form>;
 }
 /** Whose name stands on mail out of a shared mailbox. As long as nobody has chosen, it is the one beside the address. */
 function NameOutside({ box }: { box: Mailbox }) {
@@ -104,19 +105,19 @@ function NameOutside({ box }: { box: Mailbox }) {
 }
 /** Written with the same tools as a mail. */
 function Signature({ box }: { box: Mailbox }) {
-  const rich = useRef<Rich>(null), phone = usePhone(), start = useRef(/<[a-z][^>]*>/i.test(box.signature) ? box.signature : box.signature.split('\n').map((line) => { const one = document.createElement('div'); one.textContent = line; return one.outerHTML; }).join('')), [marks, setMarks] = useState(''), [changed, setChanged] = useState(false), id = useId();
+  const as = `signature ${box.id}`, was = useCame<{ html: string }>(as), rich = useRef<Rich>(null), phone = usePhone(), start = useRef(was?.html ?? (/<[a-z][^>]*>/i.test(box.signature) ? box.signature : box.signature.split('\n').map((line) => { const one = document.createElement('div'); one.textContent = line; return one.outerHTML; }).join(''))), [marks, setMarks] = useState(''), [changed, setChanged] = useState(was !== undefined), id = useId();
   const save = async () => { const signature = rich.current!.html(), now = await ask(mail.call('changeMailbox', { at: { id: box.id }, in: { signature } })); if (now) { mail.connected(now); if (rich.current?.html() === signature) setChanged(false); toast('Saved.', { ms: 2500 }); } };
-  useTyped(changed);
+  useTyped(changed, as, () => ({ html: rich.current!.html() }), box.id);
   const [link, setLink] = useState<string | null>(null);
-  return <div className="set-signature" role="group" aria-labelledby={id}><p id={id} className="set-label">Signature</p>
+  return <div data-form={as} className="set-signature" role="group" aria-labelledby={id}><p id={id} className="set-label">Signature</p>
     <div className="signature-field"><RichText start={start.current} label="Signature" placeholder="Your name, and how to reach you" api={rich} onType={() => setChanged(true)} onMarks={setMarks} />
       {link !== null && <LinkForm start={link} onDone={(address) => { setLink(null); if (address === null) rich.current!.focus(); else rich.current!.setLink(address); }} />}
       <div className="composer-foot"><Tools marks={marks} run={(tool) => { if (tool === 'link') setLink(link === null ? rich.current!.link() ?? '' : null); else rich.current!.run(tool); }} phone={phone} /><span className="grow" /><button type="button" className="btn secondary small" disabled={!changed} onClick={() => void save()}>Save</button></div></div></div>;
 }
 function Addresses({ box }: { box: Mailbox }) {
-  const first = box.sendAs[0]?.name ?? '', [adding, setAdding] = useState(false), [name, setName] = useState(first), [email, setEmail] = useState(''), [wrong, setWrong] = useState(''), field = useRef<HTMLInputElement>(null), more = useRef<HTMLButtonElement>(null), form = useRef<HTMLFormElement>(null), { busy, setBusy } = useSaving(form), /** This form, and not one that was opened since. */ turn = useRef(0);
+  const as = `address ${box.id}`, was = useCame<{ name: string; email: string }>(as), first = box.sendAs[0]?.name ?? '', [adding, setAdding] = useState(was !== undefined), [name, setName] = useState(was?.name ?? first), [email, setEmail] = useState(was?.email ?? ''), [wrong, setWrong] = useState(''), field = useRef<HTMLInputElement>(null), more = useRef<HTMLButtonElement>(null), form = useRef<HTMLFormElement>(null), { busy, setBusy } = useSaving(form), /** This form, and not one that was opened since. */ turn = useRef(0);
   const close = () => { turn.current++; setBusy(false); setAdding(false); setName(first); setEmail(''); setWrong(''); };
-  const leave = useLeave(adding && (email !== '' || name !== first), close);
+  const leave = useLeave(adding && (email !== '' || name !== first), close, as, () => ({ name, email }), box.id);
   const add = async (event: React.FormEvent) => {
     event.preventDefault();
     if (busy) return;
@@ -129,7 +130,7 @@ function Addresses({ box }: { box: Mailbox }) {
   const drop = async (address: string) => { const now = await ask(mail.call('dropSendAs', { at: { id: box.id, email: address } })); if (now) { mail.connected(now); more.current?.focus(); } };
   return <div role="group" aria-label="Addresses you send from"><p className="set-label">Addresses you send from</p>
     <ul className="set-addresses">{box.sendAs.map((one, i) => <li key={one.email}><span className="grow"><span className="address">{one.email}</span>{one.name && <span className="quiet"> {one.name}</span>}</span>{i === 0 && <span className="quiet small-text">Main address</span>}{one.from === 'person' && <IconButton icon={X} size={13} className="tiny" label={`Remove ${one.email}`} onClick={() => void drop(one.email)} />}</li>)}</ul>
-    {adding ? <form ref={form} className="card-form" onSubmit={(event) => void add(event)} noValidate><div {...fields(busy)}><div className="set-two"><label>Name<input className="input" value={name} maxLength={300} onChange={(event) => setName(event.target.value)} /></label><label>Email address<input ref={field} className="input" type="email" autoFocus autoCapitalize="off" value={email} aria-invalid={wrong ? true : undefined} aria-describedby={wrong ? 'send-as-wrong' : undefined} onChange={(event) => { setEmail(event.target.value); setWrong(''); }} /></label></div></div>
+    {adding ? <form ref={form} data-form={as} className="card-form" onSubmit={(event) => void add(event)} noValidate><div {...fields(busy)}><div className="set-two"><label>Name<input className="input" value={name} maxLength={300} onChange={(event) => setName(event.target.value)} /></label><label>Email address<input ref={field} className="input" type="email" autoFocus autoCapitalize="off" value={email} aria-invalid={wrong ? true : undefined} aria-describedby={wrong ? 'send-as-wrong' : undefined} onChange={(event) => { setEmail(event.target.value); setWrong(''); }} /></label></div></div>
       <p className="quiet small-text">Your mail server decides whether it lets you send from it.</p><p id="send-as-wrong" className="wrong" role="alert">{wrong}</p><div className="card-foot"><button type="button" className="btn ghost small" onClick={leave}>Cancel</button><button type="submit" className="btn secondary small" disabled={busy} aria-busy={busy}>Add</button></div></form>
       : <button ref={more} type="button" className="btn ghost small set-more" onClick={() => setAdding(true)}><Plus size={13} aria-hidden="true" />Add an address</button>}</div>;
 }
