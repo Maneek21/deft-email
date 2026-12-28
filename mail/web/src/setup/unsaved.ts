@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { nameOf } from '../data/copy.ts';
 import { asks, get, mail, set, type Overlay } from '../lib/store.ts';
-import { seenTo, useKept } from './forms.ts';
+import { seenTo, useKept, written } from './forms.ts';
 
 const count = (name: 'unsaved' | 'typed', by: number) => { set((s) => ({ [name]: (s[name] ?? 0) + by })); if (name === 'typed') { tell(); /* Another page is slow to come, and meanwhile something is typed in a form that does not go along. */ if (by > 0) halt(); } };
 let free = () => {}, told = '';
@@ -35,7 +35,7 @@ export const goFor = (url: string, goes: string | null): Promise<void> => new Pr
   if (goes) seenTo([goes]);
   if (!goes) addEventListener('input', stay);
   addEventListener('pageshow', end, { once: true });
-  location.assign(url);
+  void written().then(() => { if (!over) location.assign(url); });
   setTimeout(() => { if (asked) wake(); }, 1500); setTimeout(wake, 20_000);
 });
 /** Whether the person has made something else of what stood there first. */

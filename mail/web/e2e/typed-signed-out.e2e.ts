@@ -31,6 +31,17 @@ const standing = (page: Page) => page.evaluate(() => new Promise<string[]>((go) 
 /** The sign-in is over from the next press of this kind on, and nobody has told the page. */
 const overAt = (page: Page, what: string) => page.evaluate((what) => { const { standIn } = window, real = standIn.fetch, sessions = (standIn as unknown as { sessions: Map<string, { over: string | null }> }).sessions; standIn.fetch = (url, init) => { if (init?.method !== 'GET' && new RegExp(`/${what}$`).test(String(url))) { standIn.fetch = real; for (const one of sessions.values()) one.over = 'ended'; } return real(url, init); }; }, what);
 const cards = (page: Page) => page.locator('.dialog');
+/** What the page says where one signs in. */
+const counts = (page: Page, what: string) => expect(page.getByText(`You were signed out, so your mail is locked here. ${what} kept on this device and come`)).toBeVisible();
+/** Nothing is written in this browser for so long. */
+const slowDisk = (page: Page, ms: number) => page.evaluate((ms) => new Promise<void>((go) => { void indexedDB.databases().then(([one]) => { const ask = indexedDB.open(one!.name!); ask.onsuccess = () => { const store = ask.result.transaction('about', 'readwrite').objectStore('about'), end = performance.now() + ms, again = () => { if (performance.now() < end) store.get('forms').onsuccess = again; }; again(); go(); }; }); }), ms);
+const labelsOpen = async (page: Page) => {
+  await page.getByRole('button', { name: /^(Places|All places, mailboxes and labels)$/ }).click();
+  await button(page, 'Change labels and folders').click();
+  const window_ = dialog(page, 'Labels and folders');
+  return { window_, mine: window_.getByRole('region', { name: 'Ines' }).getByLabel('New label'), other: window_.getByRole('textbox', { name: /^New name for / }) };
+};
+type Labels = { labels: { id: string; name: string; mailbox: string }[]; tellLabels: (box: string) => void };
 
 test('a new task: title, person, day, project and text, with the cursor in it, and it is saved once', async ({ page }) => {
   await open(page); await openRow(page, 'home');
@@ -46,6 +57,7 @@ test('a new task: title, person, day, project and text, with the cursor in it, a
   await text.evaluate((field: HTMLTextAreaElement) => field.setSelectionRange(40, 40));
   await runsOut(page);
   await expect(window_).toHaveCount(0);
+  await counts(page, '1 thing you wrote or changed is');
   await back(page);
   await expect(title).toHaveValue('Ask for a cooler grey');
   await expect(who).toHaveValue(person!); await expect(project).toHaveValue(place!); await expect(window_.getByLabel('Due')).toHaveValue('2026-12-18');
@@ -109,7 +121,7 @@ for (const made of [false, true]) test(`the press that finds the sign-in gone go
   if (made) await page.evaluate(() => { const { standIn } = window, real = standIn.fetch; standIn.fetch = async (url, init) => { const answer = await real(url, init); if (/\/task$/.test(String(url))) { standIn.fetch = real; standIn.turn('signOutAll', 'ended'); await new Promise(() => {}); } return answer; }; });
   else await overAt(page, 'task');
   await button(page, /^Create task/).click();
-  await locked(page);
+  await locked(page); await counts(page, '1 thing you wrote or changed is');
   const [first] = await asked(page, /\/task$/);
   await back(page);
   await expect(page.locator('#task-title')).toHaveValue('Ask for a cooler grey');
@@ -315,16 +327,44 @@ test('the very first mailbox: the place to connect one stands there by itself', 
 
 test('a new label and another name for one', async ({ page }) => {
   await open(page);
-  await page.getByRole('button', { name: /^(Places|All places, mailboxes and labels)$/ }).click();
-  await button(page, 'Change labels and folders').click();
-  const window_ = dialog(page, 'Labels and folders'), mine = window_.getByRole('region', { name: 'Ines' }).getByLabel('New label'), other = window_.getByRole('textbox', { name: /^New name for / });
+  const { window_, mine, other } = await labelsOpen(page);
   await mine.fill('Travel');
   await window_.getByRole('button', { name: /^Rename / }).first().click(); await other.fill('Paper');
-  await runsOut(page); await back(page);
+  await runsOut(page); await counts(page, '2 things you wrote or changed are'); await back(page);
   await expect(mine).toHaveValue('Travel'); await expect(other).toHaveValue('Paper'); await expect(other).toBeFocused();
   await page.keyboard.press('Enter'); await expect(other).toHaveCount(0);
   await mine.press('Enter'); await expect(mine).toHaveValue(''); await expect(window_.getByRole('button', { name: 'Rename Travel' })).toBeVisible();
   await gone(page, 'the labels');
+});
+
+test('somebody else deletes a label while its new name stands there again: the name is kept', async ({ page }) => {
+  standInOnly(page, 'somebody else deletes a label');
+  await open(page);
+  const { window_, other } = await labelsOpen(page);
+  await window_.getByRole('button', { name: /^Rename / }).first().click(); await other.fill('Paper');
+  await runsOut(page); await back(page);
+  await expect(other).toHaveValue('Paper'); await expect(other).toBeFocused();
+  await page.keyboard.press('End'); await page.keyboard.type(' and card');
+  await page.evaluate((said) => { const them = window.standIn as unknown as Labels, one = them.labels.find(({ name }) => said === `New name for ${name}`)!; them.labels = them.labels.filter((it) => it !== one); them.tellLabels(one.mailbox); }, await other.getAttribute('aria-label'));
+  await expect(other).toHaveCount(0);
+  await page.keyboard.press('Escape'); await expect(window_).toHaveCount(0);
+  await expect(news(page)).toContainText('its label is not here any more');
+  await copied(page, 'Paper and card');
+});
+
+test('a folder is another one for us when its name is changed: it is saved, and nothing is said', async ({ page }) => {
+  standInOnly(page, 'the name of a folder is its address');
+  await open(page);
+  const { window_, other } = await labelsOpen(page);
+  await window_.getByRole('button', { name: /^Rename / }).first().click(); await other.fill('Paper');
+  await runsOut(page); await back(page);
+  await expect(other).toHaveValue('Paper');
+  await page.evaluate(() => { const { standIn } = window, them = standIn as unknown as Labels, real = standIn.fetch.bind(standIn); standIn.fetch = async (url, init) => { const answer = await real(url, init); if (init?.method !== 'PATCH') return answer; const one = them.labels.find(({ name }) => name === 'Paper')!; one.id = 'another'; them.tellLabels(one.mailbox); return new Response(JSON.stringify({ ...await answer.json() as object, id: 'another' }), { status: 200, headers: answer.headers }); }; });
+  await other.press('Enter');
+  await expect(window_.getByRole('button', { name: 'Rename Paper' })).toBeVisible();
+  await gone(page, 'the folder');
+  await page.keyboard.press('Escape'); await expect(window_).toHaveCount(0);
+  await expect(news(page)).toHaveCount(0);
 });
 
 test('a label for a thread', async ({ page }) => {
@@ -585,9 +625,11 @@ test('a mailbox that came back and was connected over the page of Google is not 
   await runsOut(page); await back(page);
   await expect(email).toHaveValue('ines@gmail.example');
   await page.keyboard.press('Enter');
+  await expect(button(page, 'Continue with Google')).toBeVisible();
+  // The page goes only when it is gone here.
+  await slowDisk(page, 700);
   await button(page, 'Continue with Google').click();
-  await page.waitForURL((url) => !url.search.includes('code='));
-  await expect(page.locator('.row[data-row]').first()).toBeVisible();
+  await expect(page.locator('.row[data-row]').first()).toBeVisible({ timeout: 10_000 });
   await gone(page, 'the mailbox');
   await expect(email).toHaveCount(0); await expect(page.locator('.row[data-row]').first()).toBeVisible();
 });

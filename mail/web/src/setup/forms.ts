@@ -50,11 +50,12 @@ export function useKept(on: boolean, name: string, now: () => unknown, box: stri
       if (typed.get(name) !== one) return;
       typed.delete(name);
       const no = mine?.names.has(name) ? lost(name, box) : null;
-      // A folder with a new name can be another one for us, so a label that is gone says nothing.
-      if (!no || no === 'label') return seenTo([name]);
-      // Nobody has closed it: what it was about went away under it.
+      if (!no) return seenTo([name]);
       let is = mine!.left.forms[name]!.is;
       try { is = one.now(); } catch { /* then what came back is still here */ }
+      // A folder with a new name can be another one for us. When there is one with that name, it is done.
+      if (no === 'label' && mail.me?.labels.some((it) => it.mailbox === box && it.name === String(is).replace(/\s+/g, ' ').trim())) return seenTo([name]);
+      // Nobody has closed it: what it was about went away under it.
       mine!.names.delete(name); stray.set(name, { is, box }); why.set(name, no);
       opened({ [name]: { is, box } }); queueMicrotask(tell);
     };
@@ -122,6 +123,8 @@ function take(): void {
   if (names.length) all.push({ ...what, id: mine?.names.size && !stray.size ? mine.left.id : crypto.randomUUID(), overlay: windows(s.overlay), cursor: where(), forms: Object.fromEntries([...given, ...forms]),
     // Without a mailbox the place to connect one stands there by itself.
     setup: s.setup ?? (names.every(inWindow) ? null : 'connect') });
+  // From here on it is counted as a form.
+  if (press) mail.waiting = mail.waiting.filter(({ n }) => n !== press.n);
   if (press) all.push({ ...what, id: crypto.randomUUID(), overlay: press.overlay, cursor: first(press.name), forms: { [press.name]: { is: press.is, box: null } }, setup: null });
   // What has no form stays as it was, and comes last. Another one with the same name can be open by now.
   if (mine && (stray.size || (given.size && !names.length))) { const { open: _, ...left } = mine.left; all.push({ ...left, forms: Object.fromEntries(names.length ? stray : [...stray, ...given]) }); }
@@ -151,8 +154,11 @@ export function seenTo(names: string[]): void {
   for (const name of names) { mine.names.delete(name); given.delete(name); }
   drop(names);
 }
+/** Whoever leaves this page waits for that, but never long: when it is not on the disk yet it is not gone, and comes back. */
+let dropped: Promise<unknown> = Promise.resolve();
+export const written = (): Promise<unknown> => Promise.race([dropped, new Promise((go) => setTimeout(go, 2000))]);
 function drop(names: string[]): void {
-  if (mail.copy) void dropForms(mail.copy, mine!.left.id, names);
+  if (mail.copy) dropped = dropForms(mail.copy, mine!.left.id, names);
   if (!mine!.names.size && !stray.size) { letGo(); wants = true; void look(); }
 }
 /** What stands in its form now is counted there before a sign-out by hand. One that is closed without a question is not, and goes on counting as lying here. Whoever connects a mailbox sees one form, also with its servers. */

@@ -191,7 +191,7 @@ export class Copy {
   // How the copy is kept in order is in tidy.ts, which is loaded right after the first picture.
   async trim(now: number): Promise<void> { await (await tidy())?.trim(this, now); }
   async forgetMailbox(id: string): Promise<void> { await (await tidy())?.forgetMailbox(this, id); }
-  async unsent(): Promise<{ drafts: string[]; presses: number[]; open: number[] } | null> { return await (await tidy())?.unsent(this) ?? null; }
+  async unsent(): Promise<{ drafts: string[]; presses: number[]; open: number[]; forms: string[] } | null> { return await (await tidy())?.unsent(this) ?? null; }
 
   async thread(id: string): Promise<Thread | null> { return (await this.in(['threads'], 'readonly', (store) => answer(store('threads').get(id)) as Promise<TextKept | undefined>))?.thread ?? null; }
   /** Texts for threads whose rows are kept. */
