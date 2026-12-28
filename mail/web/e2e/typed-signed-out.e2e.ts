@@ -35,6 +35,8 @@ const everything = (page: Page) => page.evaluate(async () => {
 const lies = async (page: Page, words: string) => (await everything(page)).includes(words);
 /** Saved, thrown away or closed, it is gone here: the page is loaded anew, and nothing comes back. */
 const gone = async (page: Page, words: string) => { await settled(page); await expect.poll(async () => page.evaluate(() => new Promise((go) => { void indexedDB.databases().then(([one]) => { const ask = indexedDB.open(one!.name!); ask.onsuccess = () => { const get = ask.result.transaction('about').objectStore('about').get('forms'); get.onsuccess = () => { ask.result.close(); go(JSON.stringify(get.result ?? null)); }; }; }); })), { message: words }).toBe('null'); };
+/** The sign-in is over from the next press of this kind on, and nobody has told the page. */
+const overAt = (page: Page, what: string) => page.evaluate((what) => { const { standIn } = window, real = standIn.fetch, sessions = (standIn as unknown as { sessions: Map<string, { over: string | null }> }).sessions; standIn.fetch = (url, init) => { if (init?.method !== 'GET' && new RegExp(`/${what}$`).test(String(url))) { standIn.fetch = real; for (const one of sessions.values()) one.over = 'ended'; } return real(url, init); }; }, what);
 const cards = (page: Page) => page.locator('.dialog');
 
 test('a new task: title, person, day, project and text, with the cursor in it, and it is saved once', async ({ page }) => {
@@ -42,7 +44,7 @@ test('a new task: title, person, day, project and text, with the cursor in it, a
   await newTask(page);
   const window_ = dialog(page, 'New task'), title = window_.locator('#task-title'), text = window_.locator('textarea');
   await title.fill('Ask for a cooler grey');
-  const who = window_.getByLabel('Person'), project = window_.getByLabel('Project', { exact: true });
+  const who = window_.getByLabel('Person'), project = window_.getByRole('combobox', { name: 'Project' });
   const [person, place] = await Promise.all([who, project].map((one) => one.evaluate((el) => [...(el as HTMLSelectElement).options].at(-1)!.value)));
   await who.selectOption(person!); await project.selectOption(place!); await window_.getByLabel('Due').fill('2026-12-18');
   await window_.getByRole('checkbox', { name: 'Quote the mail' }).check();
@@ -59,13 +61,13 @@ test('a new task: title, person, day, project and text, with the cursor in it, a
   await expect(text).toHaveValue('He wrote <felix@northgatecycles.example>!:\nNot the warm one.');
   expect(await current(page)).toBe(isPhone(page) ? null : 'home');
   await expect(page.locator('.thread')).toBeAttached();
-  expect(await asked(page, /\/tasks$/)).toHaveLength(0);
+  expect(await asked(page, /\/task$/)).toHaveLength(0);
   // It is as unsaved as it was.
   await page.keyboard.press('Escape');
   await dialog(page, 'Throw it away?').getByRole('button', { name: 'Keep it' }).click();
   await button(page, /^Create task/).click();
   await expect(page.locator('a.chip')).toHaveCount(1);
-  expect((await asked(page, /\/tasks$/)).map(({ body }) => [body!.title, body!.who, body!.project])).toEqual([['Ask for a cooler grey', person, place]]);
+  expect((await asked(page, /\/task$/)).map(({ body }) => [body!.title, body!.who, body!.project])).toEqual([['Ask for a cooler grey', person, place]]);
   await gone(page, 'a task that is saved');
   await page.reload();
   await expect(page.locator('.app')).toBeVisible(); await settled(page);
@@ -81,10 +83,10 @@ test('a page for Knowledge', async ({ page }) => {
   await runsOut(page); await back(page);
   await expect(window_.locator('#save-title')).toHaveValue('Paper for reports'); await expect(window_.getByLabel('Who reads it')).toHaveValue('team');
   await expect(window_.getByLabel('What to keep')).toHaveValue('Uncoated, 120 g.'); await expect(window_.getByLabel('What to keep')).toBeFocused();
-  expect(await asked(page, /\/pages$/)).toHaveLength(0);
+  expect(await asked(page, /\/page$/)).toHaveLength(0);
   await window_.locator('button[type=submit]').click();
   await expect(page.locator('a.chip')).toHaveCount(1);
-  expect(await asked(page, /\/pages$/)).toHaveLength(1);
+  expect(await asked(page, /\/page$/)).toHaveLength(1);
   await gone(page, 'a page that is saved');
 });
 
@@ -98,10 +100,10 @@ test('a new event', async ({ page }) => {
   await expect(window_.locator('#event-title')).toHaveValue('Look at the proof');
   for (const [name, value] of Object.entries(fields)) await expect(window_.getByLabel(name)).toHaveValue(value);
   await expect(window_.getByLabel('Place')).toBeFocused();
-  expect(await asked(page, /\/events$/)).toHaveLength(0);
+  expect(await asked(page, /\/event$/)).toHaveLength(0);
   await window_.getByRole('button', { name: /^Save/ }).click();
   await expect(page.locator('a.chip')).toHaveCount(1);
-  expect(await asked(page, /\/events$/)).toHaveLength(1);
+  expect(await asked(page, /\/event$/)).toHaveLength(1);
 });
 
 for (const made of [false, true]) test(`the press that finds the sign-in gone goes back into its card with the same key${made ? ', also when the task was made and nobody heard of it' : ''}`, async ({ page }) => {
@@ -110,18 +112,19 @@ for (const made of [false, true]) test(`the press that finds the sign-in gone go
   await newTask(page);
   await page.locator('#task-title').fill('Ask for a cooler grey');
   // Nobody tells the page of it.
-  if (made) await page.evaluate(() => { const { standIn } = window, real = standIn.fetch; standIn.fetch = async (url, init) => { const answer = await real(url, init); if (/\/tasks$/.test(String(url))) { standIn.fetch = real; standIn.turn('signOutAll', 'ended'); await new Promise(() => {}); } return answer; }; });
-  else await page.evaluate(() => { for (const one of (window.standIn as unknown as { sessions: Map<string, { over: string | null }> }).sessions.values()) one.over = 'ended'; });
+  if (made) await page.evaluate(() => { const { standIn } = window, real = standIn.fetch; standIn.fetch = async (url, init) => { const answer = await real(url, init); if (/\/task$/.test(String(url))) { standIn.fetch = real; standIn.turn('signOutAll', 'ended'); await new Promise(() => {}); } return answer; }; });
+  else await overAt(page, 'task');
   await button(page, /^Create task/).click();
   await locked(page);
-  const [first] = await asked(page, /\/tasks$/);
+  const [first] = await asked(page, /\/task$/);
   await back(page);
   await expect(page.locator('#task-title')).toHaveValue('Ask for a cooler grey');
   // What it asked by itself was no press.
-  expect(await asked(page, /\/tasks$/)).toHaveLength(0);
+  expect(await asked(page, /\/task$/)).toHaveLength(0);
   await button(page, /^Create task/).click();
+  await expect.poll(async () => (await asked(page, /\/task$/)).length).toBe(1);
   await expect(page.locator('a.chip')).toHaveCount(1);
-  const [again, ...others] = await asked(page, /\/tasks$/);
+  const [again, ...others] = await asked(page, /\/task$/);
   expect(others).toEqual([]);
   expect(again!.body).toEqual(first!.body);
   await gone(page, 'the press');
@@ -158,7 +161,7 @@ test('a new saved reply with a picture and one that is changed, side by side in 
   const text = old.getByRole('textbox', { name: 'Text' }), was = await old.getByRole('textbox', { name: 'Name', exact: true }).inputValue();
   await old.getByRole('textbox', { name: 'Name', exact: true }).fill(`${was} at noon`);
   await text.press('Control+End'); await page.keyboard.type(' Until soon.');
-  await page.evaluate(() => { for (const one of (window.standIn as unknown as { sessions: Map<string, { over: string | null }> }).sessions.values()) one.over = 'ended'; });
+  await overAt(page, 'replies/[^/]+');
   await old.getByRole('button', { name: 'Save' }).click();
   await locked(page); await back(page);
   await expect(old.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(`${was} at noon`);
@@ -196,11 +199,11 @@ test('a saved reply that was made while the sign-in ran out is not made twice', 
 
 test('the automatic reply, with its days and its mailbox', async ({ page }) => {
   await open(page); await openAway(page);
-  const window_ = dialog(page, 'Out of office'), words = window_.getByRole('textbox', { name: 'Your words' }), box = window_.getByRole('combobox', { name: 'Mailbox' });
+  const window_ = dialog(page, 'Out of office'), words = window_.getByRole('textbox', { name: 'To people in your company' }), others = window_.getByRole('textbox', { name: 'To everybody else' }), box = window_.getByRole('combobox', { name: 'Mailbox' });
   await box.selectOption('hello');
-  await words.fill('I am away until Monday.'); await window_.getByLabel('Until').fill('2026-12-14T09:00'); await window_.getByText('Only people I know').click();
+  await words.fill('I am away until Monday.'); await others.fill('We are closed until Monday.'); await window_.getByRole('textbox', { name: 'Until' }).fill('2026-12-14T09:00'); await window_.getByText('Only people I know').click();
   await runsOut(page); await back(page);
-  await expect(box).toHaveValue('hello'); await expect(words).toHaveValue('I am away until Monday.'); await expect(window_.getByLabel('Until')).toHaveValue('2026-12-14T09:00'); await expect(window_.getByRole('radio', { name: 'Only people I know' })).toBeChecked();
+  await expect(box).toHaveValue('hello'); await expect(words).toHaveValue('I am away until Monday.'); await expect(others).toHaveValue('We are closed until Monday.'); await expect(window_.getByRole('textbox', { name: 'Until' })).toHaveValue('2026-12-14T09:00'); await expect(window_.getByRole('radio', { name: 'Only people I know' })).toBeChecked();
   await window_.getByRole('button', { name: 'Switch it on' }).click();
   await expect(toasts(page)).toContainText('answers by itself');
   await gone(page, 'the automatic reply');
@@ -290,6 +293,7 @@ test('a mailbox that is being connected comes back with its servers, and its pas
   await expect(email).toHaveValue('ines@own.example'); await expect(email).toBeFocused();
   await page.keyboard.press('Enter');
   const password = page.locator('#connect-password');
+  await expect(password).toBeVisible();
   if (!(await page.locator('#imap-server').count())) await button(page, 'Use other servers').click();
   await page.locator('#imap-server').fill('in.own.example'); await page.locator('#smtp-server').fill('out.own.example'); await page.getByLabel('User name, if it is not your address').fill('ines.m');
   await password.fill('correct-horse'); await button(page, /^Show/).click(); await expect(password).toHaveAttribute('type', 'text');
@@ -316,7 +320,7 @@ test('the very first mailbox: the place to connect one stands there by itself', 
 
 test('a new label and another name for one', async ({ page }) => {
   await open(page);
-  if (isPhone(page)) await button(page, 'Places').click();
+  await page.getByRole('button', { name: /^(Places|All places, mailboxes and labels)$/ }).click();
   await button(page, 'Change labels and folders').click();
   const window_ = dialog(page, 'Labels and folders'), mine = window_.getByRole('region', { name: 'Ines' }).getByLabel('New label'), other = window_.getByRole('textbox', { name: /^New name for / });
   await mine.fill('Travel');
@@ -354,7 +358,7 @@ test('by the clock of the sign-in, and by the clock of a computer that slept for
   await page.locator('#task-title').fill('Ask for a warmer grey');
   // The mail is put away first, and only then the server says that the sign-in is over.
   await page.evaluate(() => { for (const one of (window.standIn as unknown as { sessions: Map<string, { over: string | null }> }).sessions.values()) one.over = 'ended'; });
-  await until(400 * 86_400_000); await page.clock.fastForward(31 * 86_400_000);
+  await until(400 * 86_400_000); await page.clock.pauseAt(new Date('2027-01-12T10:00:00')); await page.clock.resume();
   await locked(page); await back(page);
   await expect(page.locator('#task-title')).toHaveValue('Ask for a warmer grey');
 });
@@ -398,7 +402,6 @@ test('a person whom Deft lets in no more leaves nothing of it here', async ({ pa
 
 test('a browser that keeps nothing: it is gone as before, and nothing says otherwise', async ({ page }) => {
   standInOnly(page, 'a browser without a place for it');
-  await page.addInitScript(() => { Object.defineProperty(window, 'indexedDB', { get: () => (new Error().stack!.includes('page-') ? real : null) }); const real = window.indexedDB; });
   await page.addInitScript(() => { const real = IDBFactory.prototype.open; IDBFactory.prototype.open = function (this: IDBFactory, ...all: Parameters<typeof real>) { if (all[0].startsWith('deft-email ')) throw new DOMException('no', 'SecurityError'); return real.apply(this, all); }; });
   await open(page); await typeTask(page);
   await runsOut(page); await signIn(page);
@@ -509,8 +512,9 @@ test('what a closed window has left comes to the next one that signs in, one win
   for (const one of [page, two, three]) await locked(one);
   await two.close();
   // The third one stands on the page of Deft.
-  await three.route(/[?&]code=/, () => {});
-  await button(three, 'Sign in with Deft').click();
+  await three.route(/[?&]code=/, (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Deft</h1>' }));
+  await three.evaluate(() => { Object.assign(window.standIn, { signedIn: 40 }); });
+  await button(three, 'Sign in with Deft').click(); await expect(three.getByRole('heading', { name: 'Deft', exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => localStorage.getItem('deft-email:places'))).not.toBeNull();
   await back(page);
   await expect(page.locator('#task-title')).toHaveValue('Ask for a cooler grey');

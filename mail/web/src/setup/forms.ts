@@ -13,7 +13,7 @@ import { get, isPhone, mail, set, subscribe, toast, useApp, type Overlay, type S
 
 /** `box`: the mailbox that it is about. */
 type One = { is: unknown; box: string | null };
-type Cursor = { form: string; /** Which of its fields. */ n: number; from: number; to: number };
+type Cursor = { form: string; /** Which of its fields of this kind. Others can still be on their way. */ kind: string; n: number; from: number; to: number };
 type Mine = Left<One> & { spot: Spot; overlay: Overlay | null; setup: State['setup']; cursor: Cursor | null };
 
 /** The windows with a form in them. The name of such a form begins with that of its window. All others stand in the settings. */
@@ -48,14 +48,15 @@ export function useKept(on: boolean, name: string, now: () => unknown, box: stri
 }
 
 // ── The cursor ──────────────────────────────────────────────────
-const FIELDS = 'input:not([type=hidden], [type=file], [aria-hidden]), select, textarea, [contenteditable=true]', END = 1e9;
+const TICKS = 'input:is([type=checkbox], [type=radio])', KINDS = [TICKS, `input:not(${TICKS}, [type=file], [aria-hidden])`, 'select', 'textarea', '[contenteditable=true]'], END = 1e9;
+const first = (form: string): Cursor => ({ form, kind: KINDS[1]!, n: 0, from: END, to: END });
 /** The last field that somebody was in: whoever has pressed Save stands on that button. */
 let last: HTMLElement | null = null;
-document.addEventListener('focusin', ({ target }) => { const one = target as HTMLElement; if (one.matches(FIELDS) && one.closest('[data-form]')) last = one; });
+document.addEventListener('focusin', ({ target }) => { const one = target as HTMLElement; if (one.matches(KINDS.join()) && one.closest('[data-form]')) last = one; });
 function where(): Cursor | null {
   const form = last?.isConnected ? last.closest<HTMLElement>('[data-form]') : null, name = form?.dataset.form ?? [...typed.keys()][0];
-  if (!name || !form) return name ? { form: name, n: 0, from: END, to: END } : null;
-  const field = last as HTMLInputElement, at = { form: name, n: [...form.querySelectorAll(FIELDS)].indexOf(field), from: END, to: END }, marked = getSelection();
+  if (!name || !form) return name ? first(name) : null;
+  const field = last as HTMLInputElement, kind = KINDS.find((one) => field.matches(one))!, at = { ...first(name), kind, n: [...form.querySelectorAll(kind)].indexOf(field) }, marked = getSelection();
   if (!field.isContentEditable) return { ...at, from: field.selectionStart ?? END, to: field.selectionEnd ?? END };
   if (!marked?.rangeCount || !field.contains(marked.anchorNode)) return at;
   // Counted in letters, without those that the editor puts in for itself.
@@ -67,7 +68,7 @@ function where(): Cursor | null {
 export function useCursor(name: string): void {
   useEffect(() => {
     if (cursor?.form !== name) return;
-    const { n, from, to } = cursor, form = [...document.querySelectorAll<HTMLElement>('[data-form]')].find((one) => one.dataset.form === name), field = form?.querySelectorAll<HTMLInputElement>(FIELDS)[n];
+    const { kind, n, from, to } = cursor, form = [...document.querySelectorAll<HTMLElement>('[data-form]')].find((one) => one.dataset.form === name), field = form?.querySelectorAll<HTMLInputElement>(kind)[n];
     if (!field) return;
     cursor = null;
     field.focus();
@@ -105,7 +106,7 @@ function take(): void {
   if (names.length) all.push({ ...what, id: mine?.id ?? crypto.randomUUID(), overlay: windows(s.overlay), cursor: where(), forms: Object.fromEntries([...given, ...[...typed].map(([name, { now, box }]): [string, One] => [name, { is: now(), box }])]),
     // Without a mailbox the place to connect one stands there by itself.
     setup: s.setup ?? (names.every(inWindow) ? null : 'connect') });
-  if (press) all.push({ ...what, id: crypto.randomUUID(), overlay: press.overlay, cursor: { form: press.name, n: 0, from: END, to: END }, forms: { [press.name]: { is: press.is, box: null } }, setup: null });
+  if (press) all.push({ ...what, id: crypto.randomUUID(), overlay: press.overlay, cursor: first(press.name), forms: { [press.name]: { is: press.is, box: null } }, setup: null });
   typed.clear(); letGo(); last = null;
   if (!who || !all.length) return;
   page(mail.name);
