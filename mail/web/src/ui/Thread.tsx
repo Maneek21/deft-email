@@ -1,7 +1,7 @@
 import '../styles/later.css';
 import { Fragment, memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { Archive, ArrowLeft, Bell, BellOff, BookOpen, CalendarDays, ChevronDown, ChevronRight, ChevronUp, CircleDashed, Clock, CornerUpLeft, EllipsisVertical, Forward, Lock, MapPin, PanelRight, PenLine, Repeat, ReplyAll, ShieldAlert, SquareCheck, Star, Trash2 } from 'lucide-react';
+import { Archive, ArrowLeft, Bell, BellOff, BookOpen, CalendarDays, ChevronDown, ChevronRight, ChevronUp, Clock, CornerUpLeft, EllipsisVertical, Forward, Lock, MapPin, PanelRight, PenLine, Repeat, ReplyAll, ShieldAlert, SquareCheck, Star, Trash2 } from 'lucide-react';
 import type { Address, Attachment, Invite, Message, Thread as ThreadType, ThreadRow } from '../../../shared/types.ts';
 import { archive, archiveWord, goTo, moveTo, show, sortable, step, targets, toggleStar } from '../lib/actions.ts';
 import { hasStep, stepTo } from '../lib/deeds.ts';
@@ -32,7 +32,7 @@ import { fills } from './List.tsx';
 import { MessageFrame, showsFrom } from './MessageFrame.tsx';
 import { Broken, Fence, part } from './Part.tsx';
 import { Sending } from './Sending.tsx';
-import { LabelMark } from './Shell.tsx';
+import { LabelMark, NobodyIcon } from './Shell.tsx';
 
 const Defty = part(() => import('./Defty.tsx'), (it) => it.Defty);
 
@@ -241,7 +241,7 @@ function Links({ row }: { row: ThreadRow }) {
   const mailbox = useMail((m) => m.mailbox(row.mailbox)), labels = useMail((m) => m.book.labels), notes = useMail((m) => m.notes.get(row.id)?.length ?? row.notes), who = useMail((m) => (row.owner ? m.person(row.owner) : undefined)), has = useMail((m) => (row.owner ? whoHas(row.owner, m) : 'Nobody has it'));
   const mine = row.labels.flatMap((id) => labels.get(id) ?? []);
   return <div className="links">
-    {mailbox?.shared && <><span className="chip">{mailbox.email}</span><button type="button" className="chip has-chip" disabled={mailbox.may === 'read'} data-has={row.owner !== null || undefined} aria-label={`${has}, change`} data-tip="Give to" data-keys="H" onClick={() => set({ overlay: { kind: 'give', ids: [row.id] } })}>{row.owner ? <Avatar who={who ?? { name: '', email: '' }} size={16} /> : <CircleDashed size={12} aria-hidden="true" />}{has}</button></>}
+    {mailbox?.shared && <><span className="chip">{mailbox.email}</span><button type="button" className="chip has-chip" disabled={mailbox.may === 'read'} data-has={row.owner !== null || undefined} aria-label={`${has}, change`} data-tip="Give to" data-keys="H" onClick={() => set({ overlay: { kind: 'give', ids: [row.id] } })}>{row.owner ? <Avatar who={who ?? { name: '', email: '' }} size={16} /> : <NobodyIcon size={12} aria-hidden="true" />}{has}</button></>}
     {row.waits && <button type="button" className="chip wait-chip" data-tip="Change or end it" onClick={() => set({ overlay: { kind: 'remind', ids: [row.id] } })}><Bell size={12} aria-hidden="true" /><span className="ellipsis">{row.waits.back ? unanswered(row.waits) : `Reminds you ${whenIn(row.waits.until)}, if nobody answers`}</span></button>}
     {row.muted && <button type="button" className="chip" disabled={mailbox?.may === 'read'} data-tip="New mail in this thread skips the inbox" onClick={() => mute([row.id])}><BellOff size={12} aria-hidden="true" />Muted<span className="chip-do">Unmute</span></button>}
     {mine.map((one) => <button key={one.id} type="button" className="chip" disabled={mailbox?.may === 'read'} aria-label={`${one.kind === 'folder' ? 'Folder' : 'Label'} ${one.name}, change`} onClick={() => set({ overlay: { kind: 'label', ids: [row.id] } })}><LabelMark label={one} size={12} />{one.name}</button>)}

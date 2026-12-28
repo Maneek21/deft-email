@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Archive, Bell, CalendarClock, CircleDashed, Clock, Command, FileText, Folder, Inbox, Menu as MenuIcon, PanelLeftClose, PanelLeftOpen, Send, Star, Tag, UserRound, type LucideIcon } from 'lucide-react';
+import { Archive, Bell, CalendarClock, Clock, Command, createLucideIcon, FileText, Folder, Inbox, Menu as MenuIcon, PanelLeftClose, PanelLeftOpen, Send, Star, Tag, UserRound, type LucideIcon } from 'lucide-react';
 import type { Label } from '../../../shared/types.ts';
 import type { Query } from '../data/rows.ts';
 import { goTo } from '../lib/actions.ts';
@@ -9,8 +9,10 @@ import { framed, get, inTeam, LARGE, mail, set, useApp, useMail, type Place } fr
 import { Avatar, IconButton, Kbd, LOGO, MenuButton, useMedia } from './bits.tsx';
 import { Later, part } from './Part.tsx';
 
+/** A dashed circle: nobody. The one of the library has a line for each of its eight dashes, and that is much for the first load. */
+export const NobodyIcon = createLucideIcon({ node: [['circle', { cx: 12, cy: 12, r: 10, strokeDasharray: '3.82 4.034', strokeDashoffset: 1.91, key: 'c' }]] });
 /** Of the first places. Those behind "More" have theirs in Places.tsx. */
-export const ICON: Partial<Record<Place, LucideIcon>> = { inbox: Inbox, mine: UserRound, nobody: CircleDashed, starred: Star, snoozed: Clock, waiting: Bell, drafts: FileText, scheduled: CalendarClock, sent: Send, archive: Archive };
+export const ICON: Partial<Record<Place, LucideIcon>> = { inbox: Inbox, mine: UserRound, nobody: NobodyIcon, starred: Star, snoozed: Clock, waiting: Bell, drafts: FileText, scheduled: CalendarClock, sent: Send, archive: Archive };
 /** The page with names in its menu: by choice, and only when there is room. Before anybody has chosen, a large screen has them. */
 const ROOM = '(min-width: 62.5625em)';
 export function useWideMenu() { const chosen = useApp((s) => s.wide), large = useMedia(LARGE), room = useMedia(ROOM); return { wide: (chosen ?? large) && room, room }; }
