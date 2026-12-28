@@ -3,7 +3,7 @@
  * A form says its name (`useKept`, or `useTyped` and `useLeave` in unsaved.ts) and begins with what came back under it (`useCame`). Its element has the same name as `data-form`, so that the cursor finds its way back.
  * A password or a key is never among it.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Trouble } from '../data/client.ts';
 import { Copy } from '../data/copy.ts';
 import { dropForms, leaveForms, openForms, takeForms, type Left } from '../data/forms.ts';
@@ -39,7 +39,8 @@ export function useKept(on: boolean, name: string, now: () => unknown, box: stri
   is.current = now;
   useCursor(name);
   useEffect(() => { given.delete(name); }, [name]);
-  useEffect(() => {
+  // Not later: an editor can still be asked for its words while the page is changed, and not after that.
+  useLayoutEffect(() => {
     if (!on) return seenTo([name]);
     const one = { now: () => is.current(), box };
     typed.set(name, one);
@@ -49,12 +50,13 @@ export function useKept(on: boolean, name: string, now: () => unknown, box: stri
       if (typed.get(name) !== one) return;
       typed.delete(name);
       const no = mine?.names.has(name) ? lost(name, box) : null;
-      if (!no) return seenTo([name]);
+      // A folder with a new name can be another one for us, so a label that is gone says nothing.
+      if (!no || no === 'label') return seenTo([name]);
       // Nobody has closed it: what it was about went away under it.
-      let words = mine!.left.forms[name]!.is;
-      try { words = one.now(); } catch { /* its editor is gone already: what came back is still here */ }
-      mine!.names.delete(name); stray.set(name, { is: words, box }); why.set(name, no);
-      opened(); queueMicrotask(tell);
+      let is = mine!.left.forms[name]!.is;
+      try { is = one.now(); } catch { /* then what came back is still here */ }
+      mine!.names.delete(name); stray.set(name, { is, box }); why.set(name, no);
+      opened({ [name]: { is, box } }); queueMicrotask(tell);
     };
   }, [on, name, box]);
 }
@@ -154,7 +156,7 @@ function drop(names: string[]): void {
   if (!mine!.names.size && !stray.size) { letGo(); wants = true; void look(); }
 }
 /** What stands in its form now is counted there before a sign-out by hand. One that is closed without a question is not, and goes on counting as lying here. Whoever connects a mailbox sees one form, also with its servers. */
-const opened = (): void => { if (mine && mail.copy) void openForms(mail.copy, mine.left.id, [...mine.names].filter((name) => typed.has(name) && (!/^(agent|connect|labels|servers)\b/.test(name) || (name !== 'connect' && mine!.names.has('connect'))))); };
+const opened = (now?: Record<string, One>): void => { if (mine && mail.copy) void openForms(mail.copy, mine.left.id, [...mine.names].filter((name) => typed.has(name) && (!/^(agent|connect|labels|servers)\b/.test(name) || (name !== 'connect' && mine!.names.has('connect')))), now); };
 /** Why there is no place for it any more. */
 function lost(name: string, box: string | null): keyof typeof GONE | null {
   const there = box ? mail.mailbox(box) : null, label = /^labels name (.*)/s.exec(name)?.[1];
@@ -204,7 +206,8 @@ async function bring({ id, forms, spot, overlay, setup, cursor: at }: Mine, own:
   mine.names = new Set(left);
   if (!left.length) return;
   cursor = at; turns++;
-  set({ setup, overlay: opens ? { ...overlay!, ...('id' in overlay! ? { id: some[0]! } : some.length ? { chosen: some } : {}) } as Overlay : null });
+  // A new label goes only on threads that are known here. Without them the window makes a label, and promises no more.
+  set({ setup, overlay: opens ? { ...overlay!, ...('id' in overlay! ? { id: some[0]! } : some.length ? { chosen: some.every((one) => mail.book.row(one)) ? some : undefined } : {}) } as Overlay : null });
   toast(`${over ? 'Your sign-in had run out. ' : ''}What you were typing is here.`, { ms: 8000 });
 }
 /** What has no form to stand in is not thrown away without a word, and stays until they have seen to it: what it was about is gone, or its window was closed before the form was there, for instance while a provider did not answer. */

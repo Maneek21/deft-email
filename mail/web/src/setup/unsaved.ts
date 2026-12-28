@@ -18,7 +18,7 @@ export const useUnsaved = (on: boolean): void => useEffect(() => { if (!on) retu
 /** The person has typed or changed something in it, and it is not saved. Whatever leads away from it asks first, and when the sign-in runs out it is kept under its name (forms.ts). */
 export const useTyped = (on: boolean, ...kept: Kept): void => { useUnsaved(on); useKept(on, ...kept); useEffect(() => { if (!on) return; count('typed', 1); return () => count('typed', -1); }, [on]); };
 /** The one way out of a form without saving it: Escape, Cancel, a press beside it and the way back of a phone all come here. It asks when the person has typed or changed something, and only then. */
-export function useLeave(changed: boolean, go: () => void, ...kept: Kept): () => unknown { useTyped(changed, ...kept); return () => asks(changed, go) || go(); }
+export function useLeave(changed: boolean, go: () => void, ...kept: Kept): () => unknown { useTyped(changed, ...kept); const out = () => { seenTo([kept[0]]); go(); }; return () => asks(changed, out) || out(); }
 type Kept = [name: string, now: () => unknown, box?: string | null];
 // The page is loaded anew, or the tab is closed: the browser asks in its own words. For drafts, which it keeps, write/index.tsx sees to that. Notes that the browser did not take for good lie in this tab alone.
 let kept = 0, asked = false, halt = () => {}, before = () => {};
