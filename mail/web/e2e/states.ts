@@ -8,6 +8,7 @@ import { command } from './hand.ts';
 import { MORE_STATES } from './more-states.ts';
 import { HABIT_STATES } from './habit-states.ts';
 import { RULE_STATES } from './rule-states.ts';
+import { SIGNED_OUT_STATES } from './signed-out-states.ts';
 import { WRITE_STATES } from './write-states.ts';
 
 export type State = {
@@ -100,7 +101,7 @@ export const STATES: State[] = [
   { name: '60-file-asks', query: 'asks', go: thread('proof', async (page) => { await page.getByRole('button', { name: /report-proof/ }).click(); await page.getByRole('button', { name: 'Save to Drive' }).click(); await expect(page.getByText('To save files')).toBeVisible(); }) },
   { name: '61-links', go: thread('proof', async (page) => { await linked(page); if (isPhone(page)) await page.getByRole('button', { name: 'Show details' }).click(); }) },
   { name: '55-small-phone-list', on: 'phone', size: { width: 320, height: 640 } },
-  ...WRITE_STATES, ...HABIT_STATES, ...RULE_STATES, ...AGENT_STATES, ...DEFT_STATES, ...DEFTY_STATES, ...MORE_STATES, ...DEVICE_STATES,
+  ...WRITE_STATES, ...HABIT_STATES, ...RULE_STATES, ...AGENT_STATES, ...DEFT_STATES, ...DEFTY_STATES, ...MORE_STATES, ...DEVICE_STATES, ...SIGNED_OUT_STATES,
 ];
 /** Brings a page into this state. */
 export async function enter(state: State, page: Page, site: string, theme: string): Promise<void> {

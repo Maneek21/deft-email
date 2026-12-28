@@ -292,9 +292,10 @@ export class Copy {
   async forgetMail() {
     this.opened.clear(); this.texts.clear(); this.seenAt = 0;
     await this.in(['about', 'rows', 'threads', 'pictures', 'writing'], 'readwrite', async (store) => {
-      const shows = await answer(store('about').get('shows')) as string[] | undefined;
-      for (const name of ['about', 'rows', 'threads', 'pictures'] as const) store(name).clear();
-      store('about').put(true, 'old'); if (shows) store('about').put(shows, 'shows');
+      const about = store('about');
+      for (const name of ['rows', 'threads', 'pictures'] as const) store(name).clear();
+      for (const name of ['event', 'me', 'replies', 'seenAt', 'texts']) about.delete(name);
+      about.put(true, 'old');
       for (const one of await answer(store('writing').getAll()) as Writing[]) if (!one.unsaved) store('writing').delete(one.id);
     });
   }

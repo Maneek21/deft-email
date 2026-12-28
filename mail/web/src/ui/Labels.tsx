@@ -7,6 +7,7 @@ import { putLabel, toggleLabel } from '../lib/deeds.ts';
 import { useWindow } from '../lib/back.ts';
 import { closeOverlay, get, mail, set, toast, useMail, type Overlay } from '../lib/store.ts';
 import { many } from '../lib/text.ts';
+import { came, useCame, useKept } from '../setup/forms.ts';
 import { closeWindow, useSaving } from '../setup/unsaved.ts';
 import { IconButton } from './bits.tsx';
 import { Dialog } from './Dialog.tsx';
@@ -33,7 +34,8 @@ export function Labels({ overlay }: { overlay: Extract<Overlay, { kind: 'labels'
     {!some.length && <p>You may not change the labels of any mailbox here.</p>}</div></Dialog>;
 }
 function Of({ box, alone, ids, close }: { box: Mailbox; alone: boolean; ids?: string[]; close: () => void }) {
-  const labels = useMail((m) => m.me?.labels ?? NONE).filter((one) => one.mailbox === box.id), kind = box.can.labels ? 'label' : 'folder', [name, setName] = useState(''), form = useRef<HTMLFormElement>(null), { busy, wrong, run, clear } = useChange(form);
+  const labels = useMail((m) => m.me?.labels ?? NONE).filter((one) => one.mailbox === box.id), kind = box.can.labels ? 'label' : 'folder', as = `labels new ${box.id}`, [name, setName] = useState(useCame<string>(as) ?? ''), form = useRef<HTMLFormElement>(null), { busy, wrong, run, clear } = useChange(form);
+  useKept(name !== '', as, () => name, box.id);
   const make = async (event: React.FormEvent) => {
     event.preventDefault();
     const words = name.trim();
@@ -50,11 +52,11 @@ function Of({ box, alone, ids, close }: { box: Mailbox; alone: boolean; ids?: st
   };
   return <section aria-label={box.name}>{!alone && <h3 className="labels-of"><BoxMark id={box.id} name={box.name} />{box.name}</h3>}
     {!ids && (labels.length ? <ul>{labels.map((one) => <One key={one.id} label={one} may={box.may === 'manage'} />)}</ul> : <p className="quiet small-text">No {kind}s yet.</p>)}
-    <form ref={form} className="labels-line" onSubmit={(event) => void make(event)}><label className="grow" inert={busy}>{ids ? 'Name' : `New ${kind}`}<input className="input" value={name} maxLength={200} autoComplete="off" onChange={(event) => { setName(event.target.value); clear(); }} /></label><button type="submit" className="btn secondary" disabled={!name.trim() || busy} aria-busy={busy}>{!ids ? 'Create' : kind === 'label' ? 'Create and add' : 'Create and move'}</button></form>
+    <form ref={form} data-form={as} className="labels-line" onSubmit={(event) => void make(event)}><label className="grow" inert={busy}>{ids ? 'Name' : `New ${kind}`}<input className="input" value={name} maxLength={200} autoComplete="off" onChange={(event) => { setName(event.target.value); clear(); }} /></label><button type="submit" className="btn secondary" disabled={!name.trim() || busy} aria-busy={busy}>{!ids ? 'Create' : kind === 'label' ? 'Create and add' : 'Create and move'}</button></form>
     {wrong && <p className="wrong" role="alert">{wrong}</p>}</section>;
 }
 function One({ label, may }: { label: Label; may: boolean }) {
-  const [doing, setDoing] = useState<'name' | 'delete' | null>(null), line = useRef<HTMLLIElement>(null), was = useRef(doing), over = () => setDoing(null);
+  const [doing, setDoing] = useState<'name' | 'delete' | null>(() => (came(`labels name ${label.id}`) === undefined ? null : 'name')), line = useRef<HTMLLIElement>(null), was = useRef(doing), over = () => setDoing(null);
   // The keyboard goes back to the button it came from.
   useLayoutEffect(() => { if (!doing && was.current) line.current?.querySelector<HTMLElement>(`[data-do="${was.current}"]`)?.focus(); was.current = doing; }, [doing]);
   if (doing) return <li>{doing === 'name' ? <Rename label={label} over={over} /> : <Drop label={label} over={over} />}</li>;
@@ -62,7 +64,8 @@ function One({ label, may }: { label: Label; may: boolean }) {
     {may && <><IconButton icon={Pencil} size={14} data-do="name" label={`Rename ${label.name}`} tip="Rename" onClick={() => setDoing('name')} /><IconButton icon={Trash2} size={14} data-do="delete" label={`Delete ${label.name}`} tip="Delete" onClick={() => setDoing('delete')} /></>}</li>;
 }
 function Rename({ label, over }: { label: Label; over: () => void }) {
-  const [name, setName] = useState(label.name), form = useRef<HTMLFormElement>(null), { busy, wrong, run, here, clear } = useChange(form);
+  const as = `labels name ${label.id}`, [name, setName] = useState(useCame<string>(as) ?? label.name), form = useRef<HTMLFormElement>(null), { busy, wrong, run, here, clear } = useChange(form);
+  useKept(name !== label.name, as, () => name, label.mailbox);
   useWindow(over);
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -75,7 +78,7 @@ function Rename({ label, over }: { label: Label; over: () => void }) {
     if (shown) set({ where: 'all', label: now.id });
     if (here.current) over();
   };
-  return <><form ref={form} className="labels-line grow" onSubmit={(event) => void save(event)}><input className="input grow" autoFocus inert={busy} aria-label={`New name for ${label.name}`} value={name} maxLength={200} autoComplete="off" onFocus={(event) => event.target.select()} onChange={(event) => { setName(event.target.value); clear(); }} /><button type="button" className="btn ghost small" onClick={over}>Cancel</button><button type="submit" className="btn secondary small" disabled={!name.trim() || busy} aria-busy={busy}>Rename</button></form>
+  return <><form ref={form} data-form={as} className="labels-line grow" onSubmit={(event) => void save(event)}><input className="input grow" autoFocus inert={busy} aria-label={`New name for ${label.name}`} value={name} maxLength={200} autoComplete="off" onFocus={(event) => event.target.select()} onChange={(event) => { setName(event.target.value); clear(); }} /><button type="button" className="btn ghost small" onClick={over}>Cancel</button><button type="submit" className="btn secondary small" disabled={!name.trim() || busy} aria-busy={busy}>Rename</button></form>
     {wrong && <p className="wrong" role="alert">{wrong}</p>}</>;
 }
 function Drop({ label, over }: { label: Label; over: () => void }) {

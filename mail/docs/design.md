@@ -114,6 +114,8 @@ Plain http does not leave this machine. In the image of Email, and nowhere else,
 
 The page gets a session of 32 random bytes. The server keeps only its hash. It lasts 30 days from its last use. There are no cookies.
 
+When a session runs out the page shows nothing any more, and what a person has begun stays in this browser until the same person of the same workspace signs in: their drafts, their notes, and what stood in a form. That last one can hold words of a mail, so it lies in the locked copy beside the drafts and nowhere else, never with a password or a key. It stands in its form again, not saved, and goes when it is saved, thrown away or closed, and with the copy. A press for Deft that found the session gone goes back into its card with the same key. When what the form was about is gone, one line says so and lets the person copy the words.
+
 The server believes a yes of Deft for five minutes, and asks again right before a mail goes out. The person's role comes with every yes. The list of members is asked for once an hour.
 
 | Deft says | What happens |
