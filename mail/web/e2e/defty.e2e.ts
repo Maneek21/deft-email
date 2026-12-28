@@ -700,7 +700,8 @@ test('an answer that stood there before the newest message had come goes when it
   await ask(page); await button(page, 'What was agreed?').click();
   await expect(answer).toBeVisible();
   await page.keyboard.press('Escape');
-  await page.evaluate(() => { const { standIn } = window, real = standIn.fetch; standIn.fetch = async (url, init) => { if (/\/threads\/home$/.test(String(url))) { standIn.fetch = real; await new Promise<void>((go) => { Object.assign(window, { come: go }); }); } return real(url, init); }; });
+  // However often it is asked for.
+  await page.evaluate(() => { const { standIn } = window, real = standIn.fetch; let come!: () => void; const comes = new Promise<void>((go) => { come = go; }); standIn.fetch = async (url, init) => { if (/\/threads\/home$/.test(String(url))) { Object.assign(window, { come }); await comes; } return real(url, init); }; });
   await turn(page, 'arriveOn', 'home', 'Make it five samples.');
   await page.waitForFunction(() => 'come' in window);
   await page.getByRole('button', { name: 'Ask Defty' }).click();

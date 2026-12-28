@@ -378,7 +378,7 @@ test('a label for a thread', async ({ page }) => {
   const window_ = dialog(page, 'New label'), name = window_.getByLabel('Name');
   await name.fill('Travel');
   await runsOut(page); await back(page);
-  await expect(name).toHaveValue('Travel');
+  await expect(name).toHaveValue('Travel'); await expect(name).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(toasts(page)).toContainText('Label Travel added.');
   await expect.poll(async () => (await asked(page, /\/actions$/)).filter((one) => one.body?.do === 'label').map((one) => (one.body!.threads as { id: string }[]).map((x) => x.id))).toEqual([['ravi']]);
@@ -627,7 +627,7 @@ test('a mailbox that came back and was connected over the page of Google is not 
   const email = page.getByLabel('Email address');
   await email.fill('ines@gmail.example');
   await runsOut(page); await back(page);
-  await expect(email).toHaveValue('ines@gmail.example');
+  await expect(email).toHaveValue('ines@gmail.example'); await expect(email).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(button(page, 'Continue with Google')).toBeVisible();
   // The page goes only when it is gone here.
@@ -640,8 +640,10 @@ test('a mailbox that came back and was connected over the page of Google is not 
 
 test('whoever presses Cancel before the page of Google comes stays here', async ({ page }) => {
   await open(page, 'state=first-run');
-  await page.getByLabel('Email address').fill('ines@gmail.example');
+  const email = page.getByLabel('Email address');
+  await email.fill('ines@gmail.example');
   await runsOut(page); await back(page);
+  await expect(email).toHaveValue('ines@gmail.example'); await expect(email).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(button(page, 'Continue with Google')).toBeVisible();
   await page.evaluate(() => { Object.assign(window, { stays: true }); });
