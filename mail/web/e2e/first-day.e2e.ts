@@ -1,7 +1,7 @@
 /** What somebody expects who comes from another mail program and opens this one for the first time. */
 import { expect, type Page } from '@playwright/test';
 import { command, editor, goTo, openSettings } from './hand.ts';
-import { current, drafts, isPhone, open, openRow, put, row, settled, standInOnly, test, turn } from './page.ts';
+import { current, drafts, isPhone, lines, open, openRow, put, row, settled, standInOnly, test, turn } from './page.ts';
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
 const wider = async (page: Page) => { await page.setViewportSize({ width: 1440, height: 900 }); await button(page, 'Wide menu').click(); };
@@ -309,6 +309,43 @@ test('an address typed ahead is taken back with Backspace, may stand there twice
   await page.keyboard.type('m,');
   await expect(chips).toHaveText([/bo@post\.example/, /Cy Moss/, /dora@post\.co/, /dora@post\.com/]);
 });
+test('Backspace takes out nobody that another window has put in while the editor is still away', async ({ page, quiet }) => {
+  standInOnly(page, 'another window writes in the same draft');
+  test.skip(isPhone(page));
+  let come!: () => void, away = new Promise<void>((go) => { come = go; });
+  await page.route('**/Thread-*.js', async (route) => { await away; await route.continue().catch(() => {}); });
+  await open(page);
+  await expect(page.locator('.row[data-row]').first()).toBeVisible();
+  await page.keyboard.press('c'); await page.keyboard.type('ada@post.example'); await page.keyboard.press('Tab');
+  await expect.poll(() => page.evaluate(() => window.standIn.draftList().some((one) => one.to.some((x) => x.email === 'ada@post.example')))).toBe(true);
+  await page.evaluate(() => { const it = window.standIn as unknown as { drafts: Map<string, { to: { name: string; email: string }[]; revision: number; savedAt: number }>; now: () => number; tell: (event: object) => void }, one = [...it.drafts.values()].find((one) => one.to.some((x) => x.email === 'ada@post.example'))!; one.to = [...one.to, { name: '', email: 'bo@post.example' }]; one.revision++; one.savedAt = it.now(); it.tell({ is: 'draft', draft: { ...one } }); });
+  const last = () => page.evaluate(() => window.standIn.draftList().flatMap((one) => (one.to.some((x) => /@post\.example$/.test(x.email)) ? [one.to.map((x) => x.email)] : [])));
+  await expect.poll(last).toEqual([['ada@post.example', 'bo@post.example']]);
+  await page.waitForTimeout(300);
+  await page.keyboard.press('Backspace');
+  await expect.poll(last).toEqual([['bo@post.example']]);
+  come();
+  await expect(page.locator('.to-chip')).toHaveText([/bo@post\.example/]);
+  quiet.length = 0;
+});
+test('an address that was typed ahead twice stands there once, also when the page was loaded anew in between', async ({ page, quiet }) => {
+  test.skip(isPhone(page));
+  let come!: () => void, away = new Promise<void>((go) => { come = go; });
+  await page.route('**/Thread-*.js', async (route) => { await away; await route.continue().catch(() => {}); });
+  await open(page);
+  await expect(page.locator('.row[data-row]').first()).toBeVisible();
+  await page.keyboard.press('c'); await page.keyboard.type('bo@post.example'); await page.keyboard.press('Tab');
+  await page.keyboard.type('cy@post.example'); await page.keyboard.press('Tab'); await page.keyboard.type('cy@post.example'); await page.keyboard.press('Tab');
+  await expect.poll(async () => (await lines(page)).some((one) => /^(PUT|POST) \/api\/drafts/.test(one.line) && /cy@post.*cy@post/.test(JSON.stringify(one.body)))).toBe(true);
+  const late = come;
+  away = Promise.resolve();
+  await page.reload();
+  late();
+  await goTo(page, 'Drafts');
+  await page.locator('.row', { hasText: 'cy@' }).first().locator('[data-main]').click();
+  await expect(page.locator('.to-chip')).toHaveText([/bo@post\.example/, /cy@post\.example/]);
+  quiet.length = 0;
+});
 test('what is typed before the editor and the store are here is there after a reload, and Tab goes on to other buttons', async ({ page, quiet }) => {
   test.skip(isPhone(page));
   let away = true;
@@ -587,6 +624,17 @@ test('a reply that is opened while another thread is read stands under its own t
   await expect(thread).not.toHaveAttribute('aria-label', first!);
   await settled(page);
   expect(await page.evaluate(() => (window as unknown as { under: (string | null)[] }).under)).toEqual([await thread.getAttribute('aria-label')]);
+});
+test('an answer is held against its own thread, also while a slow machine still draws the one before', async ({ page, browserName }) => {
+  test.skip(isPhone(page) || browserName !== 'chromium');
+  await open(page);
+  await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 6 });
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press('j'); await page.keyboard.press('r');
+    await expect(editor(page)).toBeFocused();
+    await page.keyboard.press('y'); await page.keyboard.press('Control+Enter');
+    await expect(editor(page)).toHaveCount(0);
+  }
 });
 test('answered without a line: the list says that the reply waits to go out, and not that it is a draft', async ({ page }) => {
   await open(page);

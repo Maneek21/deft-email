@@ -66,7 +66,7 @@ export function App() {
 
 function Home() {
   const phone = usePhone(), named = useWideMenu().wide && !framed, room = [useMedia(WIDE), useMedia(WIDER)], wide = room[Number(named)], empty = useMail((m) => m.me !== null && m.me.mailboxes.length === 0);
-  const opened = useApp((s) => s.opened), current = useApp((s) => s.current), writing = useApp((s) => s.writing), rail = useApp((s) => s.rail), several = useApp((s) => s.selected.size > 1), known = useMail((m) => Boolean(current && m.book.row(current))), fresh = useApp((s) => s.alone), overlay = useApp((s) => s.overlay !== null), chosen = useApp((s) => s.setup);
+  const opened = useApp((s) => s.opened), current = useApp((s) => s.current), writing = useApp((s) => s.writing), rail = useApp((s) => s.rail), several = useApp((s) => s.selected.size > 1), known = useMail((m) => Boolean(current && (m.book.row(current) ?? m.threads.get(current)))), fresh = useApp((s) => s.alone), overlay = useApp((s) => s.overlay !== null), chosen = useApp((s) => s.setup);
   const setup = chosen ?? (empty ? 'connect' : null), over = setup !== null && (phone || empty), canAsk = useMail((m) => Boolean(m.deft?.defty));
   // The panel of Defty has the question and what was typed. While it is open its mail stays under the settings, out of sight.
   const under = useApp((s) => s.asking !== null) && setup !== null;

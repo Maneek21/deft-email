@@ -361,7 +361,7 @@ test('an answer that comes while the person has a card open closes nothing', asy
   await page.waitForTimeout(300);
   await expect(title).toHaveValue('Call the printer');
   await expect(title).toBeFocused();
-  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape'); await page.getByRole('button', { name: 'Throw it away' }).click();
   await expect(panel(page)).toContainText('Your draft is below. Nothing was sent.');
   await expect(composer(page)).toHaveCount(0);
   await page.getByRole('button', { name: isPhone(page) ? 'Go on' : 'Go on with your reply' }).click();
@@ -432,6 +432,8 @@ test('Stop, closing the panel and going to another mail end the question, and no
   await button(page, 'Close Defty').click();
   await expect.poll(cut).toBe(2);
   await page.getByRole('button', { name: 'Ask Defty' }).click();
+  // Nobody has answered it, so it stands there still.
+  await expect(field(page)).toHaveValue('say yes');
   await button(page, 'What was agreed?').click();
   await expect.poll(() => asked(page)).toBe(3);
   if (isPhone(page)) await page.getByRole('button', { name: 'Next thread' }).click(); else await row(page, 'lead').locator('[data-main]').click();
@@ -562,19 +564,13 @@ test('taken back in Deft while the panel stands open: it is asked for once more,
   await open(page, 'defty');
   await ask(page);
   await field(page).fill('say yes');
-  const asks = (is: boolean) => page.evaluate((is) => { (window.standIn as unknown as { options: { asks: boolean } }).options.asks = is; }, is);
-  await asks(true);
+  await page.evaluate(() => { (window.standIn as unknown as { options: { asks: boolean } }).options.asks = true; });
   await button(page, 'Draft a reply').click();
   await expect(button(page, 'Allow in Deft')).toBeVisible();
   await expect(field(page)).toHaveCount(0);
   await expect(panel(page)).toBeFocused();
-  // The words are kept nowhere else, so this page stays, and Deft has a tab of its own.
-  await page.evaluate(() => { const went: string[] = []; Object.assign(window, { went }); window.open = (url) => { went.push(String(url)); return null; }; });
+  // The page goes to Deft and comes back. That alone asks Defty nothing.
   await button(page, 'Allow in Deft').click();
-  await expect.poll(() => page.evaluate(() => (window as unknown as { went: string[] }).went.length)).toBe(1);
-  // It was given there. That alone asks Defty nothing.
-  await asks(false);
-  await page.evaluate(() => dispatchEvent(new Event('focus')));
   await expect(field(page)).toHaveValue('say yes');
   await expect(button(page, 'Allow in Deft')).toHaveCount(0);
   expect(await of(page)).toEqual([]);

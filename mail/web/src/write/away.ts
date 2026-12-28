@@ -2,7 +2,7 @@
 import type { Outgoing } from '../../../shared/types.ts';
 import { same, type Writing } from '../data/versions.ts';
 import { show } from '../lib/actions.ts';
-import { get, mail, set, toast } from '../lib/store.ts';
+import { asks, get, mail, set, toast } from '../lib/store.ts';
 import { beginAlone, openDraft, putAway } from './index.tsx';
 
 /** Nothing in it that a person wrote or chose. An answer and a mail that is passed on begin with people, a subject and files: they are empty as long as nothing differs from that. */
@@ -14,6 +14,7 @@ export function isBlank({ id, body, start }: Writing): boolean {
 /** Our mail on its way: in its thread, or by itself when it has none yet. */
 export function openOut(out: Outgoing): void {
   if (out.thread && mail.book.row(out.thread)) { show(out.thread, true); return; }
+  if (asks(get().setup && get().typed, () => openOut(out))) return;
   beginAlone();
   set({ writing: out.id, opened: true, asking: null, setup: null });
 }

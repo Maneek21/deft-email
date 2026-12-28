@@ -75,7 +75,7 @@ export function startInFrame(mail: Mail, { deft, apart, windows, lookLike, visib
       const server = mail.me?.server ?? kept.server, ending = endAtServer(mail, kept.session, server);
       // A server whose number is not known yet is asked for it before.
       if (!server) first.push(ending); else void ending.catch(() => {});
-      if (mail.session) mail.leave('ended'); else { mail.keeper.lock({ who: kept.who, name: kept.name, unsent: 0 }); mail.keeper.forget(); }
+      if (mail.session) mail.leave('ended'); else { mail.keeper.over(); mail.keeper.lock({ who: kept.who, name: kept.name, unsent: 0 }); mail.keeper.forget(); }
       first.push(silent());
     }
     another(null);

@@ -3,9 +3,12 @@ import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { answer, Copy, nameOf } from './copy.ts';
 import type { Mail } from './mail.ts';
-import { LOCKED, SESSION, type Session } from './session.ts';
+import { LOCKED, NOTES, SESSION, type Session } from './session.ts';
 import { Browser, file, inside, settle, texts, until, write, type Tab } from './stand-in/browser.ts';
 import { addFiles } from './upload.ts';
+import { tryAgainFor } from '../deft/drafts.ts';
+import { heard, noting } from '../deft/notes.ts';
+import { found } from './reading.ts';
 
 const DAY = 86_400_000, WORDS = 'deft-email:words';
 let it: Browser;
@@ -204,8 +207,573 @@ test('signing out counts what no tab has brought to the server, each thing once'
   void three.mail.enter();
   await until(() => three.mail.phase === 'in');
   it.kill(two);
-  expect(await three.mail.unsentAll()).toEqual({ drafts: 2, presses: 1 });
-  expect(await one.mail.unsentAll()).toEqual({ drafts: 2, presses: 1 });
+  expect(await three.mail.unsentAll()).toEqual({ drafts: 2, presses: 1, open: 0, forms: 0 });
+  expect(await one.mail.unsentAll()).toEqual({ drafts: 2, presses: 1, open: 0, forms: 0 });
+});
+/** A task from a card, as the page gives it. */
+const give = ({ mail }: Tab, title: string, key: string) => mail.make({ name: 'makeTask', at: { id: 'proof' }, in: { key: key as ReturnType<typeof crypto.randomUUID>, title, text: '', project: 'studio', who: null, due: null } }, 'proof', { kind: 'task', kept: { key, title, who: '', due: '', project: 'studio', text: '', quote: false, found: [] } });
+/** What stands above the mail: its title, whether it is certain that it was not saved, why, and whether it is a press of its own by now. */
+const stands = ({ mail }: Tab, key: string) => mail.unsure.map((x) => (x.what.is === 'ask' && x.what.card ? [x.what.card.kept.title, x.open!.no, x.open!.text, x.what.card.kept.key !== key && x.what.card.kept.key === (x.what.ask.in as { key: string }).key] : null));
+const keyOf = ({ mail }: Tab) => { const { what } = mail.unsure[0]!; return what.is === 'ask' ? what.card!.kept.key : ''; };
+const inDeft = () => (it.server as unknown as { links: { thread: string; title: string }[] }).links.filter((x) => x.thread === 'proof').map((x) => x.title);
+test('the same card in two windows: what was typed in the slower one is not in Deft, stands above the mail, also after a reload, and can be saved as well', async () => {
+  const one = await it.open(), two = await it.open(), key = crypto.randomUUID();
+  await one.mail.open('proof'); await two.mail.open('proof');
+  expect(await give(one, 'Ask the mill', key)).toMatchObject({ is: 'made', link: { title: 'Ask the mill' } });
+  // Pressed twice with the same words it is one thing, and nothing is left to say.
+  expect(((await give(two, 'Ask the mill', key)) as { link: { earlier?: boolean } }).link.earlier).toBeUndefined();
+  expect(two.mail.unsure).toEqual([]);
+  expect(await give(two, 'Ask the mill about the grey', key)).toMatchObject({ is: 'made', link: { title: 'Ask the mill', earlier: true } });
+  expect(stands(two, key)).toEqual([['Ask the mill about the grey', true, 'An earlier one is there already, without what you typed here.', true]]);
+  await until(async () => (await it.waits(two)).length === 1);
+  it.kill(two);
+  const three = await it.open();
+  await until(() => three.mail.unsure.length === 1);
+  expect(stands(three, key)[0]![0]).toBe('Ask the mill about the grey');
+  expect(await give(three, 'Ask the mill about the grey', keyOf(three))).toMatchObject({ is: 'made', link: { title: 'Ask the mill about the grey' } });
+  expect(inDeft()).toEqual(['Ask the mill', 'Ask the mill about the grey']);
+});
+test('Deft refuses a card in one window and takes the same card with other words from another one: what was typed in the first one stays, until somebody who saw it has seen to it', async () => {
+  const one = await it.open(), two = await it.open(), key = crypto.randomUUID();
+  await one.mail.open('proof'); await two.mail.open('proof');
+  it.server.refuseNext = { text: 'This project is closed.', fix: '', of: 'makeTask' };
+  expect(await give(one, 'Ask the mill about the grey', key)).toEqual({ is: 'not' });
+  expect(stands(one, key)).toEqual([['Ask the mill about the grey', true, 'This project is closed.', false]]);
+  await until(async () => (await it.waits(one)).length === 1);
+  expect(await give(two, 'Ask the mill', key)).toMatchObject({ is: 'made', link: { title: 'Ask the mill' } });
+  await until(() => stands(one, key)[0]?.[3]);
+  expect(stands(one, key)).toEqual([['Ask the mill about the grey', true, EARLIER, true]]);
+  await until(async () => { const [row, ...more] = await it.waits(one); return more.length === 0 && row?.what.is === 'ask' && (row.what.ask.in as { key: string }).key === keyOf(one); });
+  // A window that has read it since sees to it: then it is over in the first one too.
+  const three = await it.open(), now = keyOf(one);
+  await until(() => three.mail.unsure.length === 1);
+  three.mail.settled(three.mail.unsure[0]!);
+  expect(await give(three, 'Ask the mill about the grey, please', now)).toMatchObject({ is: 'made' });
+  await until(() => one.mail.unsure.length === 0);
+  await settle();
+  expect([one.mail.unsure, await it.waits(one), inDeft()]).toEqual([[], [], ['Ask the mill', 'Ask the mill about the grey, please']]);
+});
+test('the thing of another window can be there before Deft has said no here: what was typed here stays all the same, with its key, for only the server knows with which words it is there', async () => {
+  const one = await it.open(), two = await it.open(), key = crypto.randomUUID();
+  await one.mail.open('proof'); await two.mail.open('proof');
+  it.server.refuseNext = { text: 'This project is closed.', fix: '', of: 'makeTask' };
+  const late = it.hold(/\/task$/), first = give(one, 'Ask the mill about the grey', key);
+  await until(() => late.held === 1);
+  const other = give(two, 'Ask the mill', key);
+  await until(() => one.mail.came.some((x) => x.link?.key === key));
+  late.go();
+  expect([await first, await other]).toMatchObject([{ is: 'not' }, { is: 'made' }]);
+  expect(stands(one, key)).toEqual([['Ask the mill about the grey', true, 'One from another window is there already. What you typed here can be missing in it.', false]]);
+  expect(one.mail.waiting).toEqual([]);
+  // One row, and it is gone when they leave it.
+  await until(async () => (await it.waits(one)).length === 1);
+  await settle();
+  expect((await it.waits(one)).map((x) => x.open?.no)).toEqual([true]);
+  one.mail.settled(one.mail.unsure[0]!);
+  await until(async () => (await it.waits(one)).length === 0);
+});
+test('a refusal after an answer that was lost is a refusal too: what was typed stays when another window saves the same card', async () => {
+  const one = await it.open(), two = await it.open(), key = crypto.randomUUID();
+  await one.mail.open('proof'); await two.mail.open('proof');
+  // The first try did not get through, and the second one hears no.
+  const real = it.server.fetch, answers = [['broken', 502], ['deft-said-no', 409]] as const;
+  let n = 0;
+  it.server.fetch = async (url, init) => { const answer = /\/task$/.test(String(url)) ? answers[n++] : undefined; return answer ? Response.json({ error: { code: answer[0], text: 'No.', fix: null } }, { status: answer[1] }) : real(url, init); };
+  expect(await give(one, 'Ask the mill about the grey', key)).toEqual({ is: 'not' });
+  expect(await give(two, 'Ask the mill', key)).toMatchObject({ is: 'made' });
+  await until(() => stands(one, key)[0]?.[3]);
+  expect(stands(one, key)[0]![0]).toBe('Ask the mill about the grey');
+  await until(async () => { const all = await it.waits(one); return all.length === 1 && all[0]!.open?.text === EARLIER; });
+});
+/** Nobody knows what became of the next press for Deft, and it has made nothing. */
+const loseNext = () => { it.server.loseDeft = 'not made'; };
+const EARLIER = 'An earlier one is there already, without what you typed here.';
+test('nobody knows what became of a card, and the same card is saved in another window with other words: what was typed stays, once, also when two windows hold its line', async () => {
+  const one = await it.open(), two = await it.open(), key = crypto.randomUUID(), text = 'Ask the mill about the grey';
+  await one.mail.open('proof'); await two.mail.open('proof');
+  loseNext();
+  expect(await give(one, text, key)).toEqual({ is: 'open' });
+  await until(async () => (await it.waits(one)).length === 1);
+  const three = await it.open(), all = () => [...stands(one, key), ...stands(three, key)];
+  await until(() => three.mail.unsure.length === 1);
+  expect(await give(two, 'Ask the mill', key)).toMatchObject({ is: 'made', link: { title: 'Ask the mill' } });
+  await until(() => all().length === 1 && all()[0]![3]);
+  await settle();
+  expect([all(), (await it.waits(one)).length, one.mail.waiting, three.mail.waiting]).toEqual([[[text, true, EARLIER, true]], 1, [], []]);
+});
+test('nobody knows what became of a card, and it turns out to be there with these very words: then nothing is left to say', async () => {
+  const one = await it.open(), two = await it.open(), key = crypto.randomUUID();
+  await one.mail.open('proof'); await two.mail.open('proof');
+  loseNext();
+  expect(await give(one, 'Ask the mill', key)).toEqual({ is: 'open' });
+  expect(await give(two, 'Ask the mill', key)).toMatchObject({ is: 'made' });
+  await until(() => !one.mail.unsure.length && !one.mail.waiting.length);
+  await settle();
+  expect([one.mail.unsure, await it.waits(one), inDeft(), one.said]).toEqual([[], [], ['Ask the mill'], []]);
+});
+test('the thing of another window is there before this one hears that nobody knows what became of its own card: the words of this one stay', async () => {
+  const one = await it.open(), two = await it.open(), key = crypto.randomUUID(), real = it.server.fetch;
+  await one.mail.open('proof'); await two.mail.open('proof');
+  let asked = 0;
+  it.server.fetch = async (url, init) => {
+    if (!/\/task$/.test(String(url)) || asked++) return real(url, init);
+    await until(() => one.mail.came.some((x) => x.link?.key === key));
+    return Response.json({ error: { code: 'not-known', text: 'Nobody can say.', fix: null } }, { status: 409 });
+  };
+  const mine = give(one, 'Ask the mill about the grey', key);
+  await until(() => asked === 1);
+  expect(await give(two, 'Ask the mill', key)).toMatchObject({ is: 'made' });
+  expect(await mine).toMatchObject({ is: 'made', link: { title: 'Ask the mill', earlier: true } });
+  expect(stands(one, key)).toEqual([['Ask the mill about the grey', true, EARLIER, true]]);
+  await until(async () => (await it.waits(one)).length === 1);
+});
+test('the permission goes before it is known whether the thing that is there has these words: nobody says that it was not saved', async () => {
+  const one = await it.open(), key = crypto.randomUUID(), real = it.server.fetch, answers = [['not-known', 409], ['needs-events', 403]] as const;
+  await one.mail.open('proof');
+  let asked = 0;
+  it.server.fetch = async (url, init) => {
+    if (!/\/task$/.test(String(url)) || asked >= 2) return real(url, init);
+    const [code, status] = answers[asked++]!;
+    // It is made, and the news of it is quicker than the answer.
+    if (asked === 1) { await real(url, init); await until(() => one.mail.came.some((x) => x.link?.key === key)); }
+    return Response.json({ error: { code, text: 'No.', fix: null } }, { status });
+  };
+  expect(await give(one, 'Ask the mill', key)).toEqual({ is: 'open' });
+  expect([asked, one.mail.unsure.map((x) => x.open!.no ?? false), inDeft()]).toEqual([2, [false], ['Ask the mill']]);
+  // With the permission the same once more finds it, and nothing is made twice.
+  expect(await tryAgainFor(one.mail, one.mail.unsure[0]!)).toMatchObject({ is: 'made' });
+  expect([one.mail.unsure, inDeft()]).toEqual([[], ['Ask the mill']]);
+});
+test('what was pressed in a window that is closed before it left goes out from one that stays open, and what it could not save stands there', async () => {
+  const one = await it.open(), stuck = await it.open({ fetch: (url, init) => (/\/(notes|send|act)$/.test(String(url)) && init?.method === 'POST' ? new Promise(() => {}) : it.server.fetch(url, init)) }), key = crypto.randomUUID();
+  await one.mail.open('proof'); await stuck.mail.open('proof');
+  const draft = write(stuck);
+  await until(() => !stuck.mail.drafts.all.get(draft)?.unsaved);
+  it.server.refuseNext = { text: 'This project is closed.', fix: '', of: 'makeTask' };
+  expect(await give(stuck, 'Ask the mill', key)).toEqual({ is: 'not' });
+  void stuck.mail.later({ name: 'addNote', at: { id: 'proof' }, in: { key: crypto.randomUUID(), text: 'He pays late.', mentions: [], shared: false } }, 'proof');
+  void stuck.mail.send(draft);
+  await until(async () => (await it.waits(one)).length === 3);
+  await settle();
+  // It is seen to by its own window for as long as that one is open.
+  expect([one.mail.waiting, one.mail.unsure]).toEqual([[], []]);
+  it.kill(stuck);
+  await until(() => one.mail.unsure.length === 1 && it.asked(/POST .*\/notes$/).length === 1 && it.asked(/\/send$/).length === 1);
+  await until(() => !one.mail.waiting.length);
+  expect([stands(one, key)[0]![0], (it.asked(/POST .*\/notes$/)[0]!.body as { text: string }).text, one.said]).toEqual(['Ask the mill', 'He pays late.', []]);
+  await settle();
+  expect([it.asked(/POST .*\/notes$/).length, it.asked(/\/send$/).length, (await it.waits(one)).length]).toEqual([1, 1, 1]);
+});
+test('and so does what a window has left that was opened long after the last look, or that came and went between two looks', async () => {
+  const one = await it.open();
+  await one.mail.open('proof');
+  // It has looked, and nobody else was there.
+  await settle(); await settle();
+  const note = (tab: typeof one, text: string) => void tab.mail.later({ name: 'addNote', at: { id: 'proof' }, in: { key: crypto.randomUUID(), text, mentions: [], shared: false } }, 'proof');
+  const stuck = () => it.open({ fetch: (url, init) => (/\/notes$/.test(String(url)) && init?.method === 'POST' ? new Promise(() => {}) : it.server.fetch(url, init)) }), said = () => it.asked(/POST .*\/notes$/).map((x) => (x.body as { text: string }).text);
+  const two = await stuck();
+  await two.mail.open('proof');
+  note(two, 'He pays late.');
+  await until(async () => (await it.waits(one)).length === 1);
+  await settle();
+  it.kill(two);
+  await until(() => said().length === 1);
+  const three = await stuck();
+  await three.mail.open('proof');
+  note(three, 'She pays early.');
+  await until(async () => (await it.waits(one)).length === 1);
+  it.kill(three);
+  await until(() => said().length === 2 && !one.mail.waiting.length);
+  expect(said()).toEqual(['He pays late.', 'She pays early.']);
+});
+test('a line of a closed window about something that this one knows to be in Deft is seen to at once', async () => {
+  const one = await it.open(), key = crypto.randomUUID();
+  await one.mail.open('proof');
+  expect(await give(one, 'Ask the mill', key)).toMatchObject({ is: 'made' });
+  // The other one never gets a clear answer.
+  const two = await it.open({ fetch: async (url, init) => (/\/task$/.test(String(url)) ? Response.json({ error: { code: 'not-known', text: 'Nobody can say.', fix: null } }, { status: 409 }) : it.server.fetch(url, init)) });
+  await two.mail.open('proof');
+  expect(await give(two, 'Ask the mill', key)).toEqual({ is: 'open' });
+  await until(async () => (await it.waits(one)).length === 1);
+  it.kill(two);
+  await until(async () => (await it.waits(one)).length === 0);
+  await settle();
+  expect([one.mail.unsure, one.mail.waiting, inDeft()]).toEqual([[], [], ['Ask the mill']]);
+});
+test('a line that two windows show is tried again in one of them, which is closed before it has left: the other one takes it over, once', async () => {
+  const one = await it.open(), key = crypto.randomUUID();
+  await one.mail.open('proof');
+  loseNext();
+  expect(await give(one, 'Ask the mill', key)).toEqual({ is: 'open' });
+  await until(async () => (await it.waits(one)).length === 1);
+  const two = await it.open({ fetch: (url, init) => (/\/task$/.test(String(url)) ? new Promise(() => {}) : it.server.fetch(url, init)) });
+  await until(() => two.mail.unsure.length === 1);
+  void tryAgainFor(two.mail, two.mail.unsure[0]!);
+  await until(async () => { const [row, ...more] = await it.waits(one); return more.length === 0 && row && !row.open; });
+  await settle();
+  // While that window is there it is its own press.
+  expect([one.mail.unsure.length, one.mail.waiting, inDeft()]).toEqual([1, [], []]);
+  it.kill(two);
+  await until(async () => inDeft().length === 1 && !one.mail.unsure.length && !one.mail.waiting.length && (await it.waits(one)).length === 0);
+  await settle();
+  expect([one.mail.unsure, one.mail.waiting, inDeft()]).toEqual([[], [], ['Ask the mill']]);
+});
+test('a refused card that two windows show is refused once more in one and then saved in the other one with the very same words: nothing is left to say', async () => {
+  const one = await it.open(), key = crypto.randomUUID(), text = 'Ask the mill';
+  await one.mail.open('proof');
+  it.server.refuseNext = { text: 'This project is closed.', fix: '', of: 'makeTask' };
+  expect(await give(one, text, key)).toEqual({ is: 'not' });
+  await until(async () => (await it.waits(one)).length === 1);
+  const two = await it.open();
+  await two.mail.open('proof');
+  await until(() => two.mail.unsure.length === 1);
+  it.clock += 1000;
+  it.server.refuseNext = { text: 'This project is closed.', fix: '', of: 'makeTask' };
+  expect(await give(one, text, key)).toEqual({ is: 'not' });
+  expect(await give(two, text, key)).toMatchObject({ is: 'made' });
+  await until(async () => !one.mail.unsure.length && !two.mail.unsure.length && (await it.waits(one)).length === 0);
+  await settle();
+  expect([one.mail.unsure, one.mail.waiting, two.mail.unsure, inDeft()]).toEqual([[], [], [], [text]]);
+});
+test.each(['stays open', 'is closed'])('a refused line that two windows show is saved again in one, which hears no clear answer and %s: the other one no longer says that it was not saved', async (then) => {
+  const one = await it.open(), key = crypto.randomUUID(), text = 'Ask the mill';
+  await one.mail.open('proof');
+  it.server.refuseNext = { text: 'This project is closed.', fix: '', of: 'makeTask' };
+  expect(await give(one, text, key)).toEqual({ is: 'not' });
+  await until(async () => (await it.waits(one)).length === 1);
+  const two = await it.open({ fetch: async (url, init) => (/\/task$/.test(String(url)) ? Response.json({ error: { code: 'not-known', text: 'Nobody can say.', fix: null } }, { status: 409 }) : it.server.fetch(url, init)) });
+  await two.mail.open('proof');
+  await until(() => two.mail.unsure.length === 1);
+  const line = two.mail.unsure[0]!, again = give(two, text, key);
+  two.mail.settled(line);
+  expect(await again).toEqual({ is: 'open' });
+  await until(async () => { const [row, ...more] = await it.waits(one); return more.length === 0 && row?.open && !row.open.no; });
+  if (then === 'is closed') it.kill(two);
+  await until(() => one.mail.unsure.length === 1 && !one.mail.unsure[0]!.open!.no);
+  await settle();
+  expect([one.mail.unsure.length, (await it.waits(one)).length]).toEqual([1, 1]);
+});
+test('nobody knows what became of a card, and the same card is refused in another window for want of the permission: that no makes nothing certain', async () => {
+  const answers = (code: string, status: number) => ({ fetch: async (url: string | URL | Request, init?: RequestInit) => (/\/task$/.test(String(url)) ? Response.json({ error: { code, text: 'No.', fix: null } }, { status }) : it.server.fetch(url, init)) });
+  const one = await it.open(answers('not-known', 409)), two = await it.open(answers('needs-events', 403)), key = crypto.randomUUID();
+  await one.mail.open('proof'); await two.mail.open('proof');
+  expect(await give(one, 'Ask the mill', key)).toEqual({ is: 'open' });
+  it.clock += 1000;
+  expect(await give(two, 'Ask the mill', key)).toEqual({ is: 'not' });
+  await until(async () => (await it.waits(one)).length === 2);
+  await settle(100);
+  expect(one.mail.unsure.map((x) => x.open!.no)).toEqual([undefined]);
+  it.kill(two);
+  await settle(100);
+  expect(one.mail.unsure.map((x) => x.open!.no)).toEqual([undefined]);
+});
+/** The answers of the server to every task from now on, or its own. */
+const taskSays = () => { const real = it.server.fetch, now = { says: null as [string, number] | null, asked: 0 }; it.server.fetch = async (url, init) => { if (!/\/task$/.test(String(url))) return real(url, init); now.asked++; return now.says ? Response.json({ error: { code: now.says[0], text: 'No.', fix: null } }, { status: now.says[1] }) : real(url, init); }; return now; };
+test('two open windows show the same line of which nobody knows, it is there, and the permission is missing: they do not go on asking because of each other', async () => {
+  const one = await it.open(), key = crypto.randomUUID(), task = taskSays();
+  await one.mail.open('proof');
+  task.says = ['not-known', 409];
+  expect(await give(one, 'Ask the mill', key)).toEqual({ is: 'open' });
+  await until(async () => (await it.waits(one)).length === 1);
+  task.says = ['needs-events', 403];
+  const two = await it.open(), links = [{ key }] as Parameters<typeof found>[1];
+  await until(() => two.mail.unsure.length === 1);
+  // Both have heard that it is there, and the second one asks, as when its mail is opened.
+  for (const { mail } of [one, two]) mail.came.push({ at: 0, link: links[0]! });
+  found(two.mail, links);
+  await settle(200);
+  const { asked } = task;
+  await settle(300);
+  expect([task.asked, one.mail.unsure.map((x) => x.open!.no), two.mail.unsure.map((x) => x.open!.no)]).toEqual([asked, [undefined], [undefined]]);
+});
+test.each(['Deft has refused', 'nobody knows of'])('an event that %s is saved in another window after all: the line goes here too, also where the permission seems to be missing still', async (which) => {
+  const one = await it.open(), key = crypto.randomUUID(), event = ({ mail }: Tab) => mail.make({ name: 'makeEvent', at: { id: 'proof' }, in: { key, title: 'Look at the proof', start: 1, end: 2, place: '' } }, 'proof', { kind: 'event', kept: { key, title: 'Look at the proof', start: '', end: '', place: '' } });
+  await one.mail.open('proof');
+  if (which === 'nobody knows of') loseNext(); else it.server.refuseNext = { text: 'Not without the permission.', fix: '', of: 'makeEvent' };
+  expect(await event(one)).toEqual({ is: which === 'nobody knows of' ? 'open' : 'not' });
+  await until(async () => (await it.waits(one)).length === 1);
+  const two = await it.open();
+  await two.mail.open('proof');
+  await until(() => two.mail.unsure.length === 1 && two.mail.deft);
+  two.mail.deft = { ...two.mail.deft!, eventsAsk: true };
+  it.clock += 1000;
+  const line = one.mail.unsure[0]!, again = event(one);
+  one.mail.settled(line);
+  expect(await again).toMatchObject({ is: 'made' });
+  await until(() => two.mail.unsure.length === 0);
+  await settle();
+  expect([two.mail.waiting, await it.waits(two), inDeft()]).toEqual([[], [], ['Look at the proof']]);
+});
+test('a line of which nobody knows is tried again in a second window, and Deft says no to it: then the first one says so too', async () => {
+  const one = await it.open(), task = taskSays();
+  await one.mail.open('proof');
+  task.says = ['not-known', 409];
+  expect(await give(one, 'Ask the mill', crypto.randomUUID())).toEqual({ is: 'open' });
+  await until(async () => (await it.waits(one)).length === 1);
+  const two = await it.open();
+  await until(() => two.mail.unsure.length === 1);
+  task.says = ['deft-said-no', 409];
+  expect(await tryAgainFor(two.mail, two.mail.unsure[0]!)).toEqual({ is: 'not' });
+  await until(() => one.mail.unsure.length === 1 && one.mail.unsure[0]!.open!.no);
+  one.mail.settled(one.mail.unsure[0]!);
+  it.kill(two);
+  await settle(100);
+  expect([one.mail.unsure, await it.waits(one)]).toEqual([[], []]);
+});
+test('a card is saved in a window that shows that nobody knows of it already, and the permission is gone: that no makes nothing certain either', async () => {
+  const one = await it.open(), key = crypto.randomUUID(), task = taskSays(), text = 'Ask the mill';
+  await one.mail.open('proof');
+  task.says = ['deft-said-no', 409];
+  expect(await give(one, text, key)).toEqual({ is: 'not' });
+  await until(async () => (await it.waits(one)).length === 1);
+  const two = await it.open();
+  await two.mail.open('proof');
+  await until(() => two.mail.unsure.length === 1);
+  task.says = ['not-known', 409];
+  it.clock += 1000;
+  const line = one.mail.unsure[0]!, again = give(one, text, key);
+  one.mail.settled(line);
+  expect(await again).toEqual({ is: 'open' });
+  await until(() => two.mail.unsure.length === 1 && !two.mail.unsure[0]!.open!.no);
+  task.says = ['needs-events', 403];
+  it.clock += 1000;
+  expect(await give(two, text, key)).toEqual({ is: 'open' });
+  await settle(100);
+  expect([one, two].map(({ mail }) => mail.unsure.map((x) => x.open!.no))).toEqual([[undefined], [undefined]]);
+});
+test('the permission is gone when the same card is saved in a second window: nobody says that it was not saved, and tried again nothing is made twice', async () => {
+  let gone = true;
+  const one = await it.open(), key = crypto.randomUUID(), two = await it.open({ fetch: async (url, init) => (gone && /\/task$/.test(String(url)) ? Response.json({ error: { code: 'needs-events', text: 'No.', fix: null } }, { status: 403 }) : it.server.fetch(url, init)) });
+  await one.mail.open('proof'); await two.mail.open('proof');
+  expect(await give(one, 'Ask the mill', key)).toMatchObject({ is: 'made' });
+  await until(() => two.mail.came.some((x) => x.link?.key === key));
+  expect(await give(two, 'Ask the mill', key)).toEqual({ is: 'open' });
+  expect([two.mail.unsure.map((x) => x.open!.no), two.said]).toMatchObject([[undefined], [{ text: 'No.', needs: { for: 'events' } }]]);
+  gone = false;
+  expect(await tryAgainFor(two.mail, two.mail.unsure[0]!)).toMatchObject({ is: 'made' });
+  await until(async () => (await it.waits(two)).length === 0);
+  expect([two.mail.unsure, inDeft()]).toEqual([[], ['Ask the mill']]);
+});
+test('a refused line that is asked about by itself takes no number twice either: no words go when the clock was put back', async () => {
+  const one = await it.open(), two = await it.open(), key = crypto.randomUUID(), refused = async (title: string, key: string) => { it.server.refuseNext = { text: 'This project is closed.', fix: '', of: 'makeTask' }; expect(await give(one, title, key)).toEqual({ is: 'not' }); };
+  await one.mail.open('proof'); await two.mail.open('proof');
+  await refused('Order the tin', crypto.randomUUID());
+  it.clock -= 60_000;
+  await refused('Ask the mill about the grey', key);
+  await until(async () => (await it.waits(one)).length === 2);
+  expect(await give(two, 'Ask the mill', key)).toMatchObject({ is: 'made' });
+  await until(() => one.mail.unsure.some((x) => x.open!.text === EARLIER));
+  await settle();
+  const titles = (all: { what: { is: string; card?: { kept: { title: string } } } }[]) => all.map((x) => x.what.card!.kept.title).sort();
+  expect([titles(one.mail.unsure as never), titles(await it.waits(one) as never)]).toEqual([['Ask the mill about the grey', 'Order the tin'], ['Ask the mill about the grey', 'Order the tin']]);
+});
+test('a line that is tried again never takes its own number, also when the clock was put back: what was typed lies in the store until it is in Deft', async () => {
+  const one = await it.open();
+  await one.mail.open('proof');
+  vi.spyOn(Math, 'random').mockReturnValue(0.5);
+  for (const back of [0, 60_000]) {
+    loseNext();
+    expect(await give(one, `Ask the mill ${back}`, crypto.randomUUID())).toEqual({ is: 'open' });
+    await until(async () => (await it.waits(one)).length === 1);
+    const old = one.mail.unsure[0]!, late = it.hold(/\/task$/);
+    it.clock -= back;
+    const again = tryAgainFor(one.mail, old);
+    await until(() => late.held === 1);
+    expect((await it.waits(one)).map((x) => [x.open, x.n > old.n])).toEqual([[undefined, true]]);
+    late.go();
+    expect(await again).toMatchObject({ is: 'made' });
+    await until(async () => (await it.waits(one)).length === 0);
+  }
+  expect(inDeft()).toEqual(['Ask the mill 0', 'Ask the mill 60000']);
+});
+test('what is typed for Deft is in this window alone until it lies in the store, and a line that is tried again never leaves the store without it', async () => {
+  const one = await it.open(), key = crypto.randomUUID(), copy = inside(one.mail).copy!, { storing } = one.mail.uploads;
+  await one.mail.open('proof');
+  loseNext();
+  const first = give(one, 'Ask the mill', key);
+  expect(storing.size).toBe(1);
+  expect(await first).toEqual({ is: 'open' });
+  await until(() => storing.size === 0);
+  const keep = vi.spyOn(copy, 'keepWaiting'), drop = vi.spyOn(copy, 'dropWaiting'), line = one.mail.unsure[0]!, again = tryAgainFor(one.mail, line);
+  await until(() => keep.mock.calls.length === 1 && drop.mock.calls.length >= 1);
+  expect([keep.mock.invocationCallOrder[0]! < drop.mock.invocationCallOrder[0]!, drop.mock.calls[0]]).toEqual([true, [line.n]]);
+  expect(await again).toMatchObject({ is: 'made' });
+  await until(async () => (await it.waits(one)).length === 0);
+  expect([storing.size, one.mail.unsure, inDeft()]).toEqual([0, [], ['Ask the mill']]);
+  keep.mockRestore(); drop.mockRestore();
+});
+test('a file on its way into the store is in this window alone, so somebody who leaves then is asked', async () => {
+  const one = await it.open(), draft = write(one), { copy } = inside(one.mail), keep = copy!.keepFile.bind(copy);
+  let go = () => {};
+  const wait = new Promise<void>((done) => { go = done; }), late = vi.spyOn(copy!, 'keepFile').mockImplementation(async (one) => { await wait; return keep(one); });
+  addFiles(one.mail.uploads, draft, [file('proof.pdf')]);
+  expect([one.mail.uploads.storing.size, one.mail.atRisk()]).toEqual([1, 0]);
+  go();
+  await until(() => one.mail.uploads.storing.size === 0);
+  late.mockRestore();
+  expect(one.mail.atRisk()).toBe(0);
+});
+test('two windows hold the line of the same refused card when the thing of a third one comes: its words stay once', async () => {
+  const one = await it.open(), two = await it.open(), key = crypto.randomUUID(), text = 'Ask the mill about the grey';
+  await one.mail.open('proof'); await two.mail.open('proof');
+  it.server.refuseNext = { text: 'This project is closed.', fix: '', of: 'makeTask' };
+  expect(await give(one, text, key)).toEqual({ is: 'not' });
+  await until(async () => (await it.waits(one)).length === 1);
+  const three = await it.open();
+  await until(() => three.mail.unsure.length === 1);
+  expect(await give(two, 'Ask the mill', key)).toMatchObject({ is: 'made' });
+  const all = () => [...stands(one, key), ...stands(three, key)];
+  await until(() => all().length === 1 && all()[0]![3]);
+  await settle();
+  const four = await it.reload(two);
+  await until(() => four.mail.unsure.length === 1);
+  expect([all().length, stands(four, key), (await it.waits(four)).length]).toEqual([1, [[text, true, EARLIER, true]], 1]);
+});
+test('a refused card that the store has no room for is in this window alone, so nobody else has seen to it', async () => {
+  const one = await it.open(), two = await it.open(), key = crypto.randomUUID();
+  await one.mail.open('proof'); await two.mail.open('proof');
+  const room = full('waiting');
+  it.server.refuseNext = { text: 'This project is closed.', fix: '', of: 'makeTask' };
+  expect(await give(one, 'Ask the mill about the grey', key)).toEqual({ is: 'not' });
+  expect(await give(two, 'Ask the mill', key)).toMatchObject({ is: 'made' });
+  await until(() => stands(one, key)[0]?.[3] && one.mail.atRisk() === 1);
+  expect(stands(one, key)[0]![0]).toBe('Ask the mill about the grey');
+  room();
+  await until(async () => (await it.waits(one)).length === 1 && one.mail.atRisk() === 0);
+});
+test('a line above the mail that gets into the store later than another one with its number has the number that it has there', async () => {
+  const one = await it.open(), two = await it.open(), room = vi.spyOn(inside(one.mail).copy!, 'keepWaiting').mockResolvedValue(null);
+  await one.mail.open('proof');
+  it.server.refuseNext = { text: 'This project is closed.', fix: '', of: 'makeTask' };
+  expect(await give(one, 'Ask the mill about the grey', crypto.randomUUID())).toEqual({ is: 'not' });
+  await until(() => one.mail.atRisk() === 1);
+  const line = one.mail.unsure[0]!, { n, what } = line;
+  if (what.is !== 'ask' || what.ask.name !== 'makeTask') throw new Error('A task was given.');
+  expect(await inside(two.mail).copy!.keepWaiting({ ...line, what: { ...what, ask: { ...what.ask, in: { ...what.ask.in, key: crypto.randomUUID(), title: 'Of another window' } } } })).toBe(n);
+  room.mockRestore();
+  await until(() => one.mail.unsure[0]!.n !== n);
+  // So what is seen to is this one, and not the one of the other window.
+  one.mail.settled(one.mail.unsure[0]!);
+  await until(async () => (await it.waits(one)).length === 1);
+  expect((await it.waits(one)).map((x) => x.n)).toEqual([n]);
+});
+test('the same card was refused in two windows with other words in each: both stand above the mail, and when one of them is saved the other one stays', async () => {
+  const one = await it.open(), two = await it.open(), key = crypto.randomUUID(), no = { text: 'This project is closed.', fix: '', of: 'makeTask' } as const;
+  await one.mail.open('proof'); await two.mail.open('proof');
+  for (const [tab, title] of [[one, 'Ask for a cooler grey'], [two, 'Ask for a warmer grey']] as const) { it.server.refuseNext = no; expect(await give(tab, title, key)).toEqual({ is: 'not' }); }
+  await until(async () => (await it.waits(one)).length === 2);
+  it.kill(one); it.kill(two);
+  const three = await it.open(), titles = () => stands(three, key).map((x) => x![0]).sort();
+  await until(() => three.mail.unsure.length === 2);
+  // As the cards do it: the line that it was opened from goes with the press.
+  const save = (title: string) => { three.mail.settled(three.mail.unsure.find((x) => x.what.is === 'ask' && x.what.card?.kept.title === title)!); return give(three, title, key); };
+  it.server.refuseNext = no;
+  expect(await save('Ask for a cooler grey')).toEqual({ is: 'not' });
+  expect(titles()).toEqual(['Ask for a cooler grey', 'Ask for a warmer grey']);
+  expect(await save('Ask for a cooler grey')).toMatchObject({ is: 'made' });
+  await until(() => stands(three, key)[0]?.[3]);
+  expect(titles()).toEqual(['Ask for a warmer grey']);
+});
+test('signing out counts what Deft refused in another tab, and what is typed in the forms there', async () => {
+  const one = await it.open(), two = await it.open(), who = nameOf(one.mail.session!.who!);
+  it.server.refuseNext = { text: 'This project is closed.', fix: '', of: 'makeTask' };
+  await one.mail.open('proof');
+  const wish = { key: 'press-one', title: 'Ask the mill', text: '', project: 'studio', who: null, due: null };
+  expect(await one.mail.make({ name: 'makeTask', at: { id: 'proof' }, in: wish } as never, 'proof', { kind: 'task', kept: { key: 'press-one', title: 'Ask the mill' } } as never)).toEqual({ is: 'not' });
+  // As setup/unsaved.ts says it, also for somebody else.
+  one.mail.world.tabs!.hold(`typed ${one.mail.name} 2 ${who}`); one.mail.world.tabs!.hold(`typed ${one.mail.name} 5 somebody`);
+  await until(async () => (await two.mail.unsentAll()).open === 1);
+  expect([two.mail.unsure.length, await two.mail.unsentAll(), (await one.mail.unsentAll()).forms]).toEqual([0, { drafts: 0, presses: 0, open: 1, forms: 2 }, 0]);
+});
+/** This browser has no room for anything of this name that is longer than that. */
+function noRoom(name: string, over = 0) { const real = it.kept.set.bind(it.kept); it.kept.set = (key, value) => { if (key === name && value.length > over) throw new DOMException('No room.', 'QuotaExceededError'); return real(key, value); }; }
+test.each(['with room for the word that they are leaving', 'without'])('a note that had no room but in one tab goes too when the person signs out by hand in another one, %s', async (room) => {
+  if (room === 'without') noRoom('deft-email:leaving');
+  const kept = new Map<string, string>(), second = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value), removeItem: (key: string) => void kept.delete(key) } as unknown as Storage;
+  const one = await it.open({ second }), two = await it.open(), who = nameOf(one.mail.session!.who!);
+  second.setItem(NOTES, JSON.stringify({ [who]: { proof: 'He pays late.' }, other: { lena: 'Hers.' } }));
+  expect(one.mail.keeper.notes(who)).toEqual({ proof: 'He pays late.' });
+  await two.mail.signOut();
+  await until(() => one.mail.phase === 'signed-out');
+  expect(JSON.parse(kept.get(NOTES)!)).toEqual({ other: { lena: 'Hers.' } });
+});
+
+/** From now on this browser has no room for one more letter than there are in it. */
+function noMore() {
+  const size = (without = '') => [...it.kept].reduce((sum, [key, value]) => sum + (key === without ? 0 : key.length + value.length), 0), most = size(), real = it.kept.set.bind(it.kept);
+  it.kept.set = (key, value) => { if (size(key) + key.length + value.length > most) throw new DOMException('No room.', 'QuotaExceededError'); return real(key, value); };
+}
+test.each(['by the word of the lock', 'by what is left of the sign-in'])('a sign-in that ends by itself while the browser is full is no sign-out by hand for the other window, which hears it %s: what they have begun stays', async (how) => {
+  const one = await it.open(), two = await it.open(), said = 'He pays late.';
+  noting(one.mail, 'proof', said);
+  noMore();
+  if (how === 'by what is left of the sign-in') { const real = it.kept.set.bind(it.kept); it.kept.set = (key, value) => { const now = real(key, value); if (key === SESSION) two.mail.outElsewhere(); return now; }; }
+  one.mail.leave('ended');
+  await until(() => two.mail.phase === 'signed-out');
+  await settle();
+  expect([one, two].map(({ mail }) => [mail.out.why, mail.out.locked?.name])).toEqual([['ended', 'Ines Marlow'], ['ended', 'Ines Marlow']]);
+  expect([it.kept.get(NOTES), it.kept.has(SESSION), it.kept.has(LOCKED)]).toEqual([expect.stringContaining(said), false, true]);
+});
+test('a browser with no room for one more letter still tells the other window that somebody signs out by hand', async () => {
+  const kept = new Map<string, string>(), second = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value), removeItem: (key: string) => void kept.delete(key) } as unknown as Storage;
+  const one = await it.open({ second }), two = await it.open();
+  noting(one.mail, 'proof', 'He pays late.');
+  noMore();
+  noting(one.mail, 'proof', 'He pays late, and always has a reason.');
+  expect(kept.get(NOTES)).toContain('and always has a reason.');
+  await two.mail.signOut();
+  await until(() => one.mail.phase === 'signed-out');
+  expect([one.mail.out.why, one.mail.out.locked, kept.has(NOTES), it.kept.get('deft-email:leaving')]).toEqual(['by-hand', null, false, 'true']);
+});
+test('what is typed in another window for a note that has no room but in this one stays, in both of them', async () => {
+  const kept = new Map<string, string>(), second = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value), removeItem: (key: string) => void kept.delete(key) } as unknown as Storage;
+  const one = await it.open({ second }), who = nameOf(one.mail.session!.who!), here = () => one.mail.begun().get('proof');
+  noting(one.mail, 'proof', 'He pays late.');
+  const was = it.kept.get(NOTES)!, two = await it.open();
+  noRoom(NOTES, was.length);
+  noting(one.mail, 'proof', 'He pays late, and always has a reason.');
+  expect([it.kept.get(NOTES), kept.get(NOTES)]).toEqual([was, JSON.stringify({ [who]: { proof: 'He pays late, and always has a reason.' } })]);
+  // Typed over it there, letter by letter, with one that was wrong. The browser says each of them to every other window.
+  let last = was;
+  for (const text of ['C', 'Ca', 'Cs', 'Ca', 'Cal', 'Call', 'Call ', 'Call h', 'Call hi', 'Call him', 'Call him.']) { noting(two.mail, 'proof', text); const now = it.kept.get(NOTES)!; heard(one.mail, last, now); last = now; }
+  expect(here()).toBe('Call him.\nHe pays late, and always has a reason.');
+  // Said once more, or about another note, it changes nothing.
+  heard(one.mail, was, it.kept.get(NOTES)!); heard(one.mail, it.kept.get(NOTES)!, it.kept.get(NOTES)!);
+  expect(here()).toBe('Call him.\nHe pays late, and always has a reason.');
+  // Whoever empties it has seen both.
+  noting(one.mail, 'proof', '');
+  expect([here(), it.kept.has(NOTES), kept.has(NOTES)]).toEqual([undefined, false, false]);
+});
+test('a line that this window has typed itself is not taken for one that another window has put there', async () => {
+  const kept = new Map<string, string>(), second = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value), removeItem: (key: string) => void kept.delete(key) } as unknown as Storage;
+  const one = await it.open({ second }), two = await it.open(), who = nameOf(one.mail.session!.who!);
+  noRoom(NOTES, JSON.stringify({ [who]: { proof: 'Milk' } }).length);
+  noting(one.mail, 'proof', 'Milk\nTea');
+  expect(kept.has(NOTES)).toBe(true);
+  let last: string | null = null;
+  for (const text of ['M', 'Mi', 'Mil', 'Milk', 'Mil', 'Mi', 'M', '']) { noting(two.mail, 'proof', text); const now = it.kept.get(NOTES) ?? null; heard(one.mail, last, now); last = now; }
+  expect(one.mail.begun().get('proof')).toBe('Milk\nTea');
+});
+test('a window that holds nothing of its own of a note, only that it was emptied there or what lay there before, takes nothing from what another one has typed since', async () => {
+  const kept = new Map<string, string>(), second = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value), removeItem: (key: string) => void kept.delete(key) } as unknown as Storage;
+  for (const mine of ['', 'He pays late.']) {
+    it.close(); it = new Browser(); kept.clear();
+    const one = await it.open({ second }), who = nameOf(one.mail.session!.who!);
+    noting(one.mail, 'proof', 'He pays late.');
+    const was = it.kept.get(NOTES)!, two = await it.open();
+    // There was no room for the other note, and so this one lies here too.
+    kept.set(NOTES, JSON.stringify({ [who]: { proof: mine, po: 'Ask about the grey.' } }));
+    noting(two.mail, 'proof', 'Call him.');
+    const is = it.kept.get(NOTES)!;
+    heard(one.mail, was, is);
+    expect(one.mail.begun().get('proof')).toBe('Call him.');
+    // There is room again.
+    noting(one.mail, 'po', 'Ask about the grey, too.');
+    expect(JSON.parse(it.kept.get(NOTES)!)).toEqual({ [who]: { proof: 'Call him.', po: 'Ask about the grey, too.' } });
+    noting(two.mail, 'proof', '');
+    heard(one.mail, is, it.kept.get(NOTES) ?? null);
+    expect(one.mail.begun().get('proof')).toBeUndefined();
+  }
 });
 
 // ── A long time ─────────────────────────────────────────────────
@@ -232,6 +800,31 @@ test('after 30 days without the server an open page shows nothing of the mail, a
   await until(() => one.mail.phase === 'in' && one.mail.me && !one.mail.drafts.unsent());
   expect([texts(one), plans().map((x) => x.html)]).toEqual([['Not sent yet.'], ['<div>Not sent yet.</div>']]);
 });
+test('a sign-in that is over by the clock of this device is nobody who signed out by hand: what they have begun stays, whichever page comes to it first', async () => {
+  for (const other of [false, true]) {
+    it.close(); it = new Browser();
+    const one = await it.open();
+    noting(one.mail, 'proof', 'He pays late.');
+    it.kept.set(SESSION, JSON.stringify({ ...session()!, until: it.clock - 1 }));
+    one.mail.session = { ...one.mail.session!, until: it.clock - 1 };
+    if (other) await it.page().mail.enter();
+    one.mail.seen(true);
+    expect(one.mail.phase).toBe('signed-out');
+    if (!other) expect([one.mail.out.why, one.mail.out.locked !== null]).toEqual(['ended', true]);
+    expect(it.kept.get(NOTES)).toContain('He pays late.');
+  }
+});
+test('whoever signs out by hand after their sign-in was over by the clock leaves nothing here either', async () => {
+  const one = await it.open(), { who } = one.mail.session!;
+  noting(one.mail, 'proof', 'He pays late.');
+  await until(async () => (await Copy.open(who!, it.indexedDB)).read(it.clock).then((kept) => kept.rows.length > 0));
+  it.kept.set(SESSION, JSON.stringify({ ...session()!, until: it.clock - 1 }));
+  one.mail.session = { ...one.mail.session!, until: it.clock - 1 };
+  await one.mail.signOut();
+  expect([one.mail.phase, one.mail.out.why, one.mail.out.locked, it.kept.has(NOTES), it.kept.has(LOCKED)]).toEqual(['signed-out', 'by-hand', null, false, false]);
+  const left = await (await Copy.open(who!, it.indexedDB)).read(it.clock);
+  expect([left.me, left.rows]).toEqual([null, []]);
+});
 test('a clock that is wrong by weeks keeps nobody from signing in, or from staying signed in', async () => {
   for (const wrong of [-90, -3, 3, 45, 400]) {
     it.close(); it = new Browser(); it.kept.clear();
@@ -253,6 +846,20 @@ test('signing out counts what another open tab is still bringing into the store'
   expect((await two.mail.unsentAll()).drafts).toBe(1);
   // In its own tab it is counted once.
   expect((await one.mail.unsentAll()).drafts).toBe(1);
+});
+test('signing out does not count the words of a closed tab that are saved already', async () => {
+  const one = await it.open(), two = await it.open(), id = write(one);
+  await until(() => !one.mail.drafts.all.get(id)!.unsaved);
+  await settle();
+  one.mail.drafts.write(id, { html: '<div>The last words</div>' });
+  one.mail.leaveWords();
+  const left = it.kept.get(WORDS)!;
+  // The tab is closed. The store has taken its words, and the other tab saves them.
+  await until(() => two.mail.drafts.list().some((x) => /last words/.test(x.body.html ?? '')));
+  it.kill(one);
+  await until(() => two.mail.drafts.unsaved().length === 0 && it.server.draftList().some((x) => /last words/.test(x.html)));
+  it.kept.set(WORDS, left);
+  expect((await two.mail.unsentAll()).drafts).toBe(0);
 });
 test('words that the store had not taken when the page was closed are there in the next one, once, and nothing of them stays after a sign-out', async () => {
   const leave = (one: Tab) => { inside(one.mail).copy!.keepWriting = () => new Promise(() => {}); };
@@ -657,6 +1264,8 @@ test.each(['before', 'after'])('and the other way round: the page with the old w
   expect([texts(one), texts(two), plans().map((x) => x.html)]).toEqual([[typed], [typed], [`<div>${typed}</div>`]]);
 });
 test('a draft that no server ever had, with other words in two pages, and the server came back from a backup: both are there', async () => {
+  // A page that still waits for this part takes the words of the other one first, and has nothing of its own left.
+  await import('./restored.ts');
   let one = await it.open();
   await it.offline();
   write(one);
