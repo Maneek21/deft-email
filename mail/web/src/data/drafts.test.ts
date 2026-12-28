@@ -4,6 +4,7 @@ import type { Draft } from '../../../shared/types.ts';
 import { addFiles, cancelFile } from './upload.ts';
 import { same } from './versions.ts';
 import { Browser, file, inside, settle, texts, until, write, type Tab } from './stand-in/browser.ts';
+import { addFiles, cancelFile } from './upload.ts';
 
 let it: Browser;
 beforeEach(() => { it = new Browser(); });

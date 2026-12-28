@@ -1,5 +1,6 @@
 import '../styles/later.css';
 import { createElement, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Archive, Ban, Bell, BellOff, BookmarkPlus, BookPlus, CalendarPlus, ChevronLeft, ChevronRight, Clock, CornerUpLeft, Download, FileCode, FolderPlus, Forward, ListFilter, Mail, MailOpen, Mails, MessageSquareText, MoveRight, Pencil, Plus, Printer, ReplyAll, Search, ShieldAlert, SquareCheck, Star, Tag, Trash2, UserRoundPlus } from 'lucide-react';
 import type { Attachment, ThreadRow } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
@@ -11,7 +12,7 @@ import { boxCommands, COMMANDS, searchFor, type Command, type CommandGroup } fro
 import { GROUPS, placeOf } from '../lib/lists.ts';
 import { mute, muteWord } from '../lib/mute.ts';
 import { printThread } from '../lib/print.ts';
-import { closeOverlay, get, inTeam, isPhone, mail, maySend, maySort, set, useApp, useMail, type Overlay } from '../lib/store.ts';
+import { asks, closeOverlay, get, inTeam, isPhone, mail, maySend, maySort, set, useApp, useMail, type Overlay } from '../lib/store.ts';
 import { at } from '../lib/dates.ts';
 import { fileKind, size } from '../lib/files.ts';
 import { many, nameOf, names } from '../lib/text.ts';
@@ -25,6 +26,7 @@ import { forTeams } from '../team/early.ts';
 import { givable } from '../team/give.ts';
 import { Give } from '../team/Give.tsx';
 import { RuleWindow } from '../rules/Window.tsx';
+import { closeWindow, nameOfWindow } from '../setup/unsaved.ts';
 import { FAR } from '../setup/words.ts';
 import { compose, leaveList } from '../write/index.tsx';
 import { IconButton, Kbd, type MenuItem } from './bits.tsx';
@@ -33,6 +35,7 @@ import { Dialog, KindIcon } from './Dialog.tsx';
 import { readyTimes, RemindMenu, TimeMenu } from './Times.tsx';
 import { EventCard, SaveCard, TaskCard, useKeepFile } from '../deft/cards.tsx';
 import { lastFrom } from '../deft/guess.ts';
+import { hear, isQuestion } from '../deft/notes.ts';
 import { caps, iconOf } from './icons.ts';
 import { Labels } from './Labels.tsx';
 import { Rail } from './Rail.tsx';
@@ -79,7 +82,9 @@ function Palette() {
   const rows = useMemo(() => { const words = q.split(/\s+/); return q.length < 2 ? [] : [...mail.book.base.values()].filter((row) => { const all = `${row.subject} ${row.people.map((one) => `${one.name} ${one.email}`).join(' ')}`.toLowerCase(); return words.every((word) => all.includes(word)); }).sort((a, b) => b.at - a.at).slice(0, 5); }, [q]);
   // Whatever was typed can be a word in a mail too. Over another window or the settings it is not offered: what was typed there would be lost by a word that is no command.
   const alone = useMemo(() => !get().overlay?.under && !get().setup, []), total = commands.length + rows.length + Number(q !== '' && alone);
-  const run = (i: number) => {
+  // Over a window with something typed in it, that goes too. Most commands that lead away from the settings ask by themselves.
+  const leads = (i: number) => get().overlay?.under || i >= commands.length || (get().setup && /^(search|connect)$/.test(commands[i]!.id));
+  const run = (i: number): unknown => asks(get().typed && leads(i), () => run(i)) || start(i), start = (i: number) => {
     // Whatever was open under it goes too: the command is for the mail.
     set({ overlay: null });
     // The window gives the keyboard back first, then the command may take it.
@@ -115,15 +120,25 @@ function LeaveList({ overlay }: { overlay: Extract<Overlay, { kind: 'leave-list'
 }
 function SignOut() {
   // Counted in every tab and in what they keep together, again and again while this is open.
-  const rev = useMail((m) => m.rev), [all, setAll] = useState<{ drafts: number; presses: number } | null>(null), [busy, setBusy] = useState(false);
-  useEffect(() => { let on = true; const look = () => void mail.unsentAll().then((now) => { if (on) setAll(now); }, () => { if (on) setAll({ drafts: mail.drafts.unsent(), presses: mail.waiting.length }); }); look(); const clock = setInterval(look, 1000); return () => { on = false; clearInterval(clock); }; }, [rev]);
-  const drafts = all?.drafts ?? 0, presses = all?.presses ?? 0, unsent = drafts + presses;
-  const what = [drafts && many(drafts, 'draft that is not saved', 'drafts that are not saved'), presses && many(presses, 'change that has not gone out', 'changes that have not gone out')].filter(Boolean).join(' and ');
+  const rev = useMail((m) => m.rev), [all, setAll] = useState<Awaited<ReturnType<typeof mail.unsentAll>> | null>(null), [busy, setBusy] = useState(false);
+  useEffect(() => { let on = true; const look = () => void mail.unsentAll().then((now) => { if (on) setAll(now); }, () => { if (on) setAll({ drafts: mail.drafts.unsent(), presses: mail.waiting.length, open: mail.unsure.length, forms: 0 }); }); look(); const clock = setInterval(look, 1000); return () => { on = false; clearInterval(clock); }; }, [rev]);
+  const forms = useApp((s) => s.typed ?? 0) + (all?.forms ?? 0), open = all?.open ?? 0, begun = [...hear(mail).keys()], asks_ = begun.filter(isQuestion).length;
+  const drafts = all?.drafts ?? 0, presses = all?.presses ?? 0, notes = begun.length - asks_, stay = notes + asks_ + open + forms, unsent = drafts + presses + stay;
+  const all_ = [drafts && many(drafts, 'draft that is not saved', 'drafts that are not saved'), presses && many(presses, 'change that has not gone out', 'changes that have not gone out'), notes && many(notes, 'private note that you have begun', 'private notes that you have begun'), asks_ && many(asks_, 'question to Defty that you have begun', 'questions to Defty that you have begun'), open && many(open, 'thing for Deft that is not settled', 'things for Deft that are not settled'), forms && many(forms, 'form that is not saved', 'forms that are not saved')].filter(Boolean), what = [all_.slice(0, -1).join(', '), all_.at(-1)].filter(Boolean).join(' and ');
   if (!all) return null;
   return <Dialog title="Sign out of Email?" onClose={close} width={440} first={unsent ? '.btn.ghost' : '.btn.primary'}><div className="card-form">
-    {unsent > 0 && <div className="notice unsent" data-tone="blocked" role="alert"><p><strong>There {unsent === 1 ? 'is' : 'are'} {what}.</strong> {mail.line.up ? `Wait a moment, or ${unsent === 1 ? 'it is' : 'they are'} lost.` : `Email cannot be reached. If you sign out now, ${unsent === 1 ? 'it is' : 'they are'} lost.`}</p></div>}
+    {unsent > 0 && <div className="notice unsent" data-tone="blocked" role="alert"><p><strong>There {what.startsWith('1 ') ? 'is' : 'are'} {what}.</strong> {mail.line.up && !stay ? `Wait a moment, or ${unsent === 1 ? 'it is' : 'they are'} lost.` : `${mail.line.up ? '' : 'Email cannot be reached. '}If you sign out now, ${unsent === 1 ? 'it is' : 'they are'} lost.`}</p></div>}
     <p>Your mail is deleted from this device. It stays with your mail provider.</p><p className="quiet small-text">{FAR}</p>
     <div className="card-foot"><button type="button" className="btn ghost" onClick={close}>Stay signed in</button><button type="button" className={unsent ? 'btn danger' : 'btn primary'} aria-busy={busy} disabled={busy} onClick={() => { setBusy(true); void mail.signOut().finally(close); }}>{unsent ? `Sign out and lose ${unsent === 1 ? 'it' : 'them'}` : 'Sign out'}</button></div></div></Dialog>;
+}
+
+/** Something was typed under it. Escape means that it stays. */
+function ThrowAway({ overlay }: { overlay: Extract<Overlay, { kind: 'throw' }> }) {
+  // It was on its way, and is saved by now: there is nothing left to ask about, whatever is typed in another form.
+  const { go } = overlay, [forms] = useState(() => get().typed ?? 0), some = useApp((s) => Boolean(s.typed && s.typed >= forms));
+  useEffect(() => { if (!some) closeWindow(overlay); }, [some, overlay]);
+  return <Dialog title="Throw it away?" onClose={close} width={360} first=".btn.ghost"><div className="card-form"><p>What you typed is not saved.</p>
+    <div className="card-foot"><button type="button" className="btn ghost" onClick={close}>Keep it</button><button type="button" className="btn danger" onClick={() => { close(); set({ sure: true }); try { go(); } finally { set({ sure: false }); } }}>Throw it away</button></div></div></Dialog>;
 }
 
 // ── Menus for threads ───────────────────────────────────────────
@@ -164,13 +179,15 @@ function MenuFor({ overlay }: { overlay: Extract<Overlay, { ids: string[] }> }) 
 }
 /** A rule for mail like this, where all of it is from one sender. */
 const always = (ids: string[]): MenuItem[] => (mayRule(ids) ? [{ label: 'Always do this with such mail', icon: ListFilter, run: () => setTimeout(() => set({ overlay: { kind: 'rule', of: ids } }), 0) }] : []);
+/** Settings that somebody is in the middle of go for this too. One question is enough for both steps, and an answer begins when they have gone. */
+const answer = (id: string, mode: 'reply' | 'forward'): void => { if (asks(get().setup && get().typed, () => answer(id, mode))) return; flushSync(() => show(id, true)); compose(mode); };
 /** `at`: it was opened in the list, where the buttons over a thread are not beside it. */
 function moreItems(ids: string[], first: ThreadRow, at?: DOMRect): MenuItem[] {
   const may = ids.some((id) => maySort(id)), box = mail.mailbox(first.mailbox), unread = hasUnread(ids), starred = !lacksStar(ids), back = toInbox(ids);
   const phone = isPhone(), one = ids.length === 1 ? mail.threads.get(ids[0]!) : undefined, them = one && lastFrom(one.messages), over = (kind: 'move' | 'label' | 'snooze' | 'give') => () => setTimeout(() => set({ overlay: { kind, ids, ...(at ? { at } : {}) } }), 0);
   const save: MenuItem[] = one ? [{ label: 'Save to Knowledge', icon: BookPlus, keys: caps('shift+s'), run: () => setTimeout(() => set({ overlay: { kind: 'save', id: one.id } }), 0) }] : [];
   return [
-    ...(at && ids.length === 1 && maySend(first.id) ? [{ label: 'Reply', icon: CornerUpLeft, run: () => { show(first.id, true); compose('reply'); } }, { label: 'Forward', icon: Forward, run: () => { show(first.id, true); compose('forward'); } }] as MenuItem[] : []),
+    ...(at && ids.length === 1 && maySend(first.id) ? [{ label: 'Reply', icon: CornerUpLeft, run: () => answer(first.id, 'reply') }, { label: 'Forward', icon: Forward, run: () => answer(first.id, 'forward') }] as MenuItem[] : []),
     ...(at && may ? [{ label: archiveWord(ids), icon: back ? CornerUpLeft : Archive, keys: ['E'], run: () => archive(ids) }, { label: 'Snooze', icon: Clock, keys: ['B'], run: over('snooze') }] as MenuItem[] : []),
     ...(at && ids.length === 1 ? [{ label: 'Make a task', icon: SquareCheck, keys: ['T'], run: () => setTimeout(() => set({ overlay: { kind: 'task', id: first.id } }), 0) }] : []),
     ...(phone && one && maySend(first.id) ? [{ label: 'Reply all', icon: ReplyAll, run: () => compose('all') }, { label: 'Forward', icon: Forward, run: () => compose('forward') }] as MenuItem[] : []),
@@ -210,7 +227,7 @@ function RepliesMenu({ overlay }: { overlay: Extract<Overlay, { kind: 'replies' 
 export function Overlays() {
   const all: Overlay[] = [];
   for (let one = useApp((s) => s.overlay); one; one = one.under ?? null) all.unshift(one);
-  return <>{all.map((one, i) => <Over key={i} overlay={one} />)}</>;
+  return <>{all.map((one) => <Over key={nameOfWindow(one)} overlay={one} />)}</>;
 }
 function Over({ overlay }: { overlay: Overlay }) {
   switch (overlay.kind) {
@@ -219,7 +236,7 @@ function Over({ overlay }: { overlay: Overlay }) {
     case 'later': return <TimeMenu label={overlay.title} verb={overlay.verb} anchor={overlay.anchor} align="end" onClose={() => set((s) => (s.overlay === overlay ? { overlay: null } : {}))} ready={readyTimes(overlay.run)} run={overlay.run} more={overlay.once ? [{ custom: null }, overlay.once] : []} />;
     case 'if-nobody': return <RemindMenu anchor={overlay.anchor} align="end" onClose={() => set((s) => (s.overlay === overlay ? { overlay: null } : {}))} run={overlay.run} on={overlay.on} />;
     case 'replies': return <RepliesMenu overlay={overlay} />;
-    case 'save-reply': return <SaveReply html={overlay.html} lost={overlay.lost} box={overlay.box} />;
+    case 'save-reply': return <SaveReply overlay={overlay} />;
     case 'task': return <TaskCard id={overlay.id} {...(overlay.kept ? { kept: overlay.kept } : {})} />;
     case 'save': return <SaveCard id={overlay.id} {...(overlay.picked ? { picked: overlay.picked } : {})} {...(overlay.kept ? { kept: overlay.kept } : {})} />;
     case 'event': return <EventCard id={overlay.id} {...(overlay.invite ? { invite: overlay.invite } : {})} {...(overlay.kept ? { kept: overlay.kept } : {})} {...(overlay.told ? { told: overlay.told } : {})} />;
@@ -227,9 +244,10 @@ function Over({ overlay }: { overlay: Overlay }) {
     case 'details': return <Dialog title="Details" onClose={close} width={360} className="side-sheet"><Rail /></Dialog>;
     case 'menu': return <Dialog title="Places" onClose={close} width={320} className="drawer"><Places onGo={close} /></Dialog>;
     case 'boxes': return <Boxes />;
-    case 'labels': return <Labels {...(overlay.box ? { box: overlay.box } : {})} {...(overlay.chosen ? { ids: overlay.chosen } : {})} />;
+    case 'labels': return <Labels overlay={overlay} />;
     case 'leave-list': return <LeaveList overlay={overlay} />;
     case 'sign-out': return <SignOut />;
+    case 'throw': return <ThrowAway overlay={overlay} />;
     case 'rule': return <RuleWindow overlay={overlay} />;
     case 'away': return <AwayWindow overlay={overlay} />;
     default: return <MenuFor key={overlay.kind + overlay.ids.join()} overlay={overlay} />;

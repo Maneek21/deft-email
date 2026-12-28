@@ -2,6 +2,7 @@
 import { add } from '../lib/commands.ts';
 import { get, mail, set, toast } from '../lib/store.ts';
 import { nameOf } from '../lib/text.ts';
+import { openFromFoot } from '../setup/unsaved.ts';
 
 const manages = () => (mail.me?.mailboxes ?? []).some((one) => one.may === 'manage');
 add('undo', { id: 'rule', name: 'Always do this with such mail', keys: [], group: 'Sort', run: () => set({ overlay: { kind: 'rule' } }), ready: manages });
@@ -9,7 +10,7 @@ add('settings', { id: 'away', name: 'Out of office', keys: [], group: 'Go to', r
 
 /** After the third mail of one sender that was filed in the same way by hand the server offers a rule, once. The message at the foot that says what was done asks it, in its place and in its time: whatever was done since comes after it, and Undo is for that. */
 mail.onOffer = ({ mailbox, from, then }, action) => {
-  const question = `Always do this with mail from ${nameOf(from)}?`, asks = { no: true as const, action: { label: 'Always', run: () => set({ overlay: { kind: 'rule' as const, box: mailbox, when: { from }, then } }) } };
+  const question = `Always do this with mail from ${nameOf(from)}?`, asks = { no: true as const, action: { label: 'Always', run: () => openFromFoot({ kind: 'rule', box: mailbox, when: { from }, then }) } };
   if (!get().toasts.some((one) => one.acts?.includes(action))) toast(question, asks);
   else set((s) => ({ toasts: s.toasts.map((one) => (one.acts?.includes(action) ? { ...one, ...asks, text: `${one.text} ${question}` } : one)) }));
 };

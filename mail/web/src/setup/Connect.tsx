@@ -12,6 +12,7 @@ import { usePhone } from '../ui/bits.tsx';
 import { isAddress } from '../write/address.ts';
 import { arriving } from './arrive.ts';
 import { goThere, handIn, notTheOneTyped } from './going.ts';
+import { goFor } from './unsaved.ts';
 import './setup.css';
 
 type Guess = Out<'guess'>;
@@ -73,7 +74,7 @@ export function Connect({ again }: { again?: Mailbox }) {
   const away = (kind: 'google' | 'microsoft') => run('signing', async (signal) => {
     const url = await goThere(kind, known!.provider, again?.id ?? null, email.trim(), signal);
     // Their page does not open inside of Deft's.
-    if (framed) { window.open(url, '_blank', 'noopener'); setWrong({ text: 'Go on in the new tab.', fix: 'Your mail shows up here when you are done there.' }); } else location.assign(url);
+    if (framed) { window.open(url, '_blank', 'noopener'); setWrong({ text: 'Go on in the new tab.', fix: 'Your mail shows up here when you are done there.' }); } else void goFor(url, false);
     await new Promise((go) => setTimeout(go, 1500));
   });
 

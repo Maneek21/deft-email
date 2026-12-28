@@ -1,19 +1,18 @@
 /** "Add an agent": a name, the mailboxes and what it may do. Then its key, which is shown this once, with the lines to paste. */
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Check, Copy, ExternalLink } from 'lucide-react';
 import type { Mailbox } from '../../../shared/types.ts';
 import type { Out } from '../data/routes.ts';
 import { mail, toast } from '../lib/store.ts';
 import { why } from '../lib/why.ts';
 import { Choice } from '../setup/Choice.tsx';
-import { useUnsaved } from '../setup/unsaved.ts';
+import { fields, useSaving, useUnsaved } from '../setup/unsaved.ts';
 import { Dialog } from '../ui/Dialog.tsx';
 import { Terms } from './Terms.tsx';
 import { chosen, onlyHere, RIGHTS, waysOf, type Agent, type May } from './words.ts';
 
 export function Add({ boxes, onMade, onClose }: { boxes: Mailbox[]; onMade: (agent: Agent) => void; onClose: () => void }) {
-  const [name, setName] = useState(''), [some, setSome] = useState<ReadonlySet<string>>(() => new Set(boxes.length === 1 ? [boxes[0]!.id] : [])), [may, setMay] = useState<ReadonlySet<May>>(() => new Set<May>(['read'])), [busy, setBusy] = useState(false), [wrong, setWrong] = useState(''), [made, setMade] = useState<Out<'newAgent'> | null>(null), [asked, setAsked] = useState(0), id = useId(), here = useRef(true);
-  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
+  const [name, setName] = useState(''), [some, setSome] = useState<ReadonlySet<string>>(() => new Set(boxes.length === 1 ? [boxes[0]!.id] : [])), [may, setMay] = useState<ReadonlySet<May>>(() => new Set<May>(['read'])), form = useRef<HTMLFormElement>(null), { busy, setBusy, here } = useSaving(form), [wrong, setWrong] = useState(''), [made, setMade] = useState<Out<'newAgent'> | null>(null), [asked, setAsked] = useState(0), id = useId();
   useUnsaved(busy);
   if (made) return <Key made={made} onClose={onClose} />;
   const missing = !name.trim() ? 'Give it a name.' : !some.size ? 'Choose a mailbox.' : !may.size ? 'Choose what it may do.' : '';
@@ -32,12 +31,12 @@ export function Add({ boxes, onMade, onClose }: { boxes: Mailbox[]; onMade: (age
   };
   // While the key is made the window stays, because it is shown only once. Drawn anew it is on top again, see below.
   const close = () => { if (busy) setAsked(asked + 1); else onClose(); };
-  return <Dialog key={asked} title="Add an agent" onClose={close} width={480} first="input" className={asked ? 'agent-asked' : ''}><form className="card-form agent-form" onSubmit={(event) => void save(event)} noValidate>
+  return <Dialog key={asked} title="Add an agent" onClose={close} width={480} first="input" className={asked ? 'agent-asked' : ''}><form ref={form} className="card-form agent-form" onSubmit={(event) => void save(event)} noValidate>
     <p>An agent never sends. When a mail is ready it asks you, and you press Send.</p>
-    <label>Name<input className="input" value={name} maxLength={60} autoComplete="off" placeholder="Claude Code" onChange={(event) => { setName(event.target.value); setWrong(''); }} /></label>
+    <div {...fields(busy)}><label>Name<input className="input" value={name} maxLength={60} autoComplete="off" placeholder="Claude Code" onChange={(event) => { setName(event.target.value); setWrong(''); }} /></label>
     <fieldset><legend>Mailboxes</legend>{boxes.map((one) => <div key={one.id}><label className="agent-choice"><input type="checkbox" checked={some.has(one.id)} aria-describedby={one.kind === 'gmail' ? `${id}-${one.id}` : undefined} onChange={(event) => { const next = new Set(some); if (event.target.checked) next.add(one.id); else next.delete(one.id); setSome(next); setWrong(''); }} /><span>{one.name}<span className="quiet small-text">{one.email}{one.shared ? ', shared' : ''}</span></span></label>
       {one.kind === 'gmail' && <Terms id={`${id}-${one.id}`} />}</div>)}</fieldset>
-    <fieldset><legend>What it may do</legend>{RIGHTS.map(([one, title, says]) => <label key={one} className="agent-choice"><input type="checkbox" checked={may.has(one)} onChange={(event) => { setMay(chosen(may, one, event.target.checked)); setWrong(''); }} /><span>{title}<span className="quiet small-text">{says}</span></span></label>)}</fieldset>
+    <fieldset><legend>What it may do</legend>{RIGHTS.map(([one, title, says]) => <label key={one} className="agent-choice"><input type="checkbox" checked={may.has(one)} onChange={(event) => { setMay(chosen(may, one, event.target.checked)); setWrong(''); }} /><span>{title}<span className="quiet small-text">{says}</span></span></label>)}</fieldset></div>
     {wrong && <p className="wrong" role="alert">{wrong}</p>}{asked > 0 && busy && <p className="quiet small-text" role="status">Your key is being made. It is shown in a moment, and only once.</p>}
     <div className="card-foot"><button type="button" className="btn ghost" disabled={busy} onClick={close}>Cancel</button><button type="submit" className="btn primary" disabled={busy} aria-busy={busy}>Make a key</button></div></form></Dialog>;
 }

@@ -17,7 +17,7 @@ import type { Tabs } from './tabs.ts';
 import type { Card } from '../deft/drafts.ts';
 import { Uploads, type UploadHost } from './uploads.ts';
 import type { Writing } from './versions.ts';
-import { ELSEWHERE, laneOf, makes, OPEN, pressOf, sends, type Lane, type LaterAsk, type Making, type Pressed, type Saw, type Waiting } from './waiting.ts';
+import { ELSEWHERE, laneOf, OPEN, pressOf, sends, type Lane, type LaterAsk, type Making, type Pressed, type Saw, type Waiting } from './waiting.ts';
 
 /** `asking`: before it is known whose mail may be shown. Nothing of the mail is shown in any phase but `in`. */
 export type Phase = 'starting' | 'asking' | 'signed-out' | 'in';
@@ -141,9 +141,11 @@ export class Mail {
   /** What else holds something of the mail, and lets go of it with the rest. */
   private readonly forgets = new Set<() => void>();
   befores = new Map<string, Record<string, Before>>();
-  /** `left`: those that were found in the store and that nobody has touched here since. They lie there still, or another window has said them. */
-  begun_ = { session: '', left: {} as Record<string, string>, texts: new Map<string, string>() };
-  private answers = new Map<number, (one: unknown) => void>();
+  /** The notes that were begun, as this page has them. The store has them with every letter: `noting` in deft/notes.ts. */
+  begun_ = { session: '', texts: new Map<string, string>() };
+  /** The hour that was chosen for a draft, by its key, for as long as it is neither sent nor given another one. */
+  hours = new Map<string, number>();
+  answers_ = new Map<number, (one: unknown) => void>();
   /** This page, for the other pages of the same person. */
   readonly name = uuid();
   /** Whether this device could write down what waits. */
@@ -213,7 +215,7 @@ export class Mail {
     this.atRisk_ = { n, free: (n && this.session?.who && this.world.tabs?.hold(`risk ${this.name} ${n} ${nameOf(this.session.who)}`)) || (() => {}) };
   }
   /** What a sign-out would lose: here, in the store that all tabs write into, and in tabs whose words the store did not take. */
-  async unsentAll(): Promise<{ drafts: number; presses: number }> { return (await load(() => import('./signing.ts'))).unsentAll(this); }
+  async unsentAll(): Promise<{ drafts: number; presses: number; open: number; forms: number }> { return (await load(() => import('./signing.ts'))).unsentAll(this); }
   /** Takes what other tabs have written and added since. */
   async catchUp(): Promise<void> {
     const { life } = this, safe = this.uploads.kept(), all = await this.copy?.written();
@@ -310,6 +312,8 @@ export class Mail {
     this.waiting = waiting.filter((one) => !one.open); this.unsure = waiting.filter((one) => one.open);
     this.shows = new Set(kept.shows);
     this.drafts.recall(kept.writing);
+    // What was begun before this page came. Whatever another window writes from here on is news to it.
+    this.begun();
     const late = this.keeper.words<Writing>(nameOf(copy.who));
     for (const [, all] of late) for (const one of all) void this.drafts.late(one);
     // They lie there as words of this page now, until the store or the server has them.
@@ -348,7 +352,7 @@ export class Mail {
     clearInterval(this.clock);
     // The clock of a computer that sleeps stands still, and then it jumps.
     let last = this.world.now();
-    this.clock = setInterval(() => { const now = this.world.now(), slept = now - last > AWAY; last = now; if (slept) this.back_(); }, this.world.hurry ? 20 : 15_000);
+    this.clock = setInterval(() => { const now = this.world.now(), slept = now - last > AWAY; last = now; if (slept) this.back_(); void this.reading('left'); }, this.world.hurry ? 20 : 15_000);
     const life = this.life;
     this.stream = listen({
       after: () => this.event ?? 0,
@@ -424,7 +428,7 @@ export class Mail {
     this.stream?.stop(); this.stream = null;
     clearTimeout(this.retry.mail); clearTimeout(this.retry.deft); clearTimeout(this.recount); clearTimeout(this.pulse); clearInterval(this.clock);
     this.forgetMail(); this.drafts.clear(); this.uploads.clear();
-    for (const one of [this.befores, this.answers, this.keeping, this.boxes, this.unkept, this.aside, this.fails, this.asked_, this.labelled]) one.clear();
+    for (const one of [this.befores, this.hours, this.answers_, this.keeping, this.boxes, this.unkept, this.aside, this.fails, this.asked_, this.labelled]) one.clear();
     this.loading.clear();
     this.shows = new Set(); this.left = []; this.waiting = []; this.unsure = []; this.me = null; this.event = null; this.current = null; this.running = new Set(); this.tries = { mail: 0, deft: 0 }; this.tooOld = this.drafts.locked = false; this.written = false;
     this.filling = this.restoring = false; this.trimmedAt = 0; this.pulses = this.choosing = 0; this.stale = false;
@@ -434,6 +438,7 @@ export class Mail {
   leave(why: Out_['why'], problem: Out_['problem'] = null) {
     // Signed out by hand in another tab: nothing of this person stays here, and nothing is put here any more.
     if (why === 'ended' && this.keeper.isLeaving()) why = 'by-hand';
+    if (why === 'by-hand' && this.session?.who) this.keeper.forgetWords(nameOf(this.session.who));
     // `new`: somebody else has signed in, in another page. What was written here is still the one's who wrote it.
     if (why === 'ended' || (why === 'new' && this.session)) this.lastWords();
     const { session, copy } = this, who = session?.who ?? null, theirs = this.foreign();
@@ -447,8 +452,9 @@ export class Mail {
     this.session = null;
     // A session that another tab has begun since is not this one's to end.
     // First that it is locked: another tab looks for that in the moment in which the session is gone.
-    if (why === 'ended' && !theirs) this.keeper.lock(locked);
-    if (session ? !theirs : !this.kept()) this.keeper.forget();
+    const goes = session ? !theirs : !this.kept();
+    if (why === 'ended' && !theirs) { if (goes) this.keeper.over(); this.keeper.lock(locked); }
+    if (goes) this.keeper.forget();
     this.phase = 'signed-out';
     this.out = { why: why === 'new' && locked ? 'ended' : why, locked, problem };
     const { life } = this;
@@ -464,14 +470,6 @@ export class Mail {
   }
   /** What no other place has yet goes to the one who wrote it, right before nothing of theirs is here any more. */
   private lastWords() {
-    const one = this.session, { session, texts, left: found } = this.begun_;
-    // The notes first: whoever hears of the other words can ask for them, and by then the sign-in is another one's.
-    if (one?.who && session === one.session && texts.size) {
-      const name = nameOf(one.who), left = { ...this.keeper.notes(name) };
-      // Another window can have left its own words for the same thread.
-      for (const [id, text] of texts) if (text !== found[id]) { const was = left[id]; left[id] = was && !text.includes(was) ? `${was}\n${text}` : text; }
-      this.keeper.keepNotes(name, left);
-    }
     this.fields.forEach((take) => take()); this.leaveWords();
   }
   /** Nothing of the mail on the screen while it is not clear who is there. The session stays. */
@@ -506,7 +504,7 @@ export class Mail {
     const mine = this.session ?? (this.was && { session: '', who: this.was }), kept = this.kept(), { locked } = this.out;
     // Locked here, and the same person has signed in again in another tab.
     if (!mine) { if (this.phase === 'signed-out' && kept?.who && locked && nameOf(kept.who) === nameOf(locked.who)) void this.enter(this.may); return; }
-    if (!kept) { this.was = null; if (this.phase !== 'signed-out') this.leave(this.keeper.locked() ? 'ended' : 'by-hand'); return; }
+    if (!kept) { this.was = null; if (this.phase !== 'signed-out') this.leave(this.keeper.isOver() || (this.session?.until ?? Infinity) <= this.world.now() ? 'ended' : 'by-hand'); return; }
     if (kept.session === mine.session) return;
     const again = this.session === null;
     // The same person has signed in anew, or has given one more permission.
@@ -542,7 +540,7 @@ export class Mail {
     this.outElsewhere(); this.checkAge();
     if (this.phase !== 'in') { this.nudge?.(); return; }
     if (away) this.back_(); else if (!this.line.up) this.network(true);
-    void this.catchUp();
+    void this.catchUp(); void this.reading('left');
   }
   /** The stream can have died without a word: it is begun again at once, from the last event that was heard. */
   private back_() { this.checkAge(); this.nudge?.(); this.stream?.anew(); if (this.phase === 'in') void this.network_(); }
@@ -690,9 +688,7 @@ export class Mail {
   cameIn(one: { link?: DeftLink; note?: Note }) {
     this.came = [...this.came.slice(-200), { at: ++this.beat, ...one }];
     this.put_(one);
-    const key = one.link?.key ?? null, found = key === null ? [] : this.unsure.filter((x) => makes(x)?.in.key === key);
-    // It was made after all.
-    for (const x of found) this.settled(x);
+    if (one.link && this.unsure.length) void this.reading('found', [one.link]);
   }
   put_({ link, note }: { link?: DeftLink; note?: Note }) {
     if (note) { const old = this.notes.get(note.thread); if (old) this.notes.set(note.thread, old.some((one) => one.id === note.id) ? old.map((one) => (one.id === note.id ? note : one)) : [...old, note].sort((a, b) => a.at - b.at)); }
@@ -715,8 +711,8 @@ export class Mail {
   }
   onRestored: (what: { lost: string; kept: number; not: string[]; /** What the person is told. */ text: string }) => void = () => {};
 
-  /** Notes that were begun and not said yet, by thread. They go with the session, so the next person never sees them, and come back with the one who wrote them. */
-  begun(): Map<string, string> { const now = this.kept(), session = now?.session ?? ''; if (this.begun_.session !== session) { const left = now?.who ? this.keeper.notes(nameOf(now.who)) : {}; this.begun_ = { session, left, texts: new Map(Object.entries(left)) }; } return this.begun_.texts; }
+  /** Notes that were begun and not said yet, by thread. They are kept for whoever is signed in, so the next person never sees them, and come back with the one who wrote them. */
+  begun(): Map<string, string> { const now = this.kept(), session = now?.session ?? ''; if (this.begun_.session !== session) this.begun_ = { session, texts: new Map(now?.who ? Object.entries(this.keeper.notes(nameOf(now.who))) : []) }; return this.begun_.texts; }
 
   // ── Lists ───────────────────────────────────────────────────────
   private wanted = new Map<string, Query>();
@@ -840,7 +836,8 @@ export class Mail {
   }
   /** `tried`: an earlier press for the same may have been done. */
   private wait_(what: Pressed, tried = false): Waiting {
-    const last = this.waiting.at(-1)?.n ?? 0, at = this.world.now();
+    // Above every line too: a wish that is tried again never takes the number of its own line, also when the clock was put back.
+    const last = Math.max(0, ...[...this.waiting, ...this.unsure].map((x) => x.n)), at = this.world.now();
     const one: Waiting = { n: Math.max(at * 1000 + Math.floor(Math.random() * 1000), last + 1), by: this.name, server: this.me?.server ?? '', at, offline: !this.line.up, what, ...(tried ? { tried } : {}) };
     this.waiting = [...this.waiting, one];
     this.keepWaiting(one);
@@ -850,8 +847,10 @@ export class Mail {
   }
   keepWaiting(one: Waiting) {
     if (!this.copy) { this.unkept.add(one.n); return; }
-    const { life } = this, here = () => [...this.waiting, ...this.unsure].find((x) => pressOf(x.what) === pressOf(one.what));
+    const { life } = this, { storing } = this.uploads, here = () => [...this.waiting, ...this.unsure].find((x) => pressOf(x.what) === pressOf(one.what));
+    if (one.what.is === 'ask') storing.add(one);
     this.keeping.set(one.n, this.copy.keepWaiting(one).then((n) => {
+      storing.delete(one);
       if (life !== this.life) return n !== null;
       if (n === null) {
         // It waits in this page alone, and is tried again until the browser takes it.
@@ -865,12 +864,13 @@ export class Mail {
   }
   /** Another tab had this number in the same moment. The one that was there first keeps it. */
   private renumber(one: Waiting, n: number) {
-    this.waiting = this.waiting.map((x) => (x.n === one.n && pressOf(x.what) === pressOf(one.what) ? { ...x, n } : x));
-    for (const all of [this.answers, this.keeping, this.aside, this.fails, this.asked_] as Map<number, unknown>[]) if (all.has(one.n)) { all.set(n, all.get(one.n)); all.delete(one.n); }
+    const now = (all: Waiting[]) => all.map((x) => (x.n === one.n && pressOf(x.what) === pressOf(one.what) ? { ...x, n } : x));
+    this.waiting = now(this.waiting); this.unsure = now(this.unsure);
+    for (const all of [this.answers_, this.keeping, this.aside, this.fails, this.asked_] as Map<number, unknown>[]) if (all.has(one.n)) { all.set(n, all.get(one.n)); all.delete(one.n); }
     this.changed();
   }
   /** Says what became of a press to whoever waits for it. */
-  tell_(n: number, what: unknown) { this.answers.get(n)?.(what); this.answers.delete(n); }
+  tell_(n: number, what: unknown) { this.answers_.get(n)?.(what); this.answers_.delete(n); }
   /** One thing done to threads. It shows at once. Gives back the way to undo it, and the ids of the actions. */
   act(ids: string[], what: Do): { undo: () => void; acts: string[] } | null {
     // In a mailbox of others somebody may only read. That a mail was read is not worth a word.
@@ -899,7 +899,7 @@ export class Mail {
     void this.withdraw(mine).then((stopped) => { if (life !== this.life) return; if (stopped) { this.finish_(mine); this.changed(); return; } this.waiting = [...this.waiting, mine].sort((a, b) => a.n - b.n); undo(); });
   }
   /** Stops it in the browser's store, where the other pages look too. */
-  private async withdraw(one: Waiting): Promise<boolean> {
+  async withdraw(one: Waiting): Promise<boolean> {
     const kept = await this.keeping.get(one.n) ?? true, now = this.waiting.find((x) => pressOf(x.what) === pressOf(one.what)) ?? one;
     // An action whose answer was lost may be done: then only the server can take it back.
     return (kept ? await this.copy?.withdraw(now.n) : null) ?? !(now.left || (!sends(now) && now.tried));
@@ -907,22 +907,16 @@ export class Mail {
   /** Something else that may wait for the line. Resolves with the server's answer, with null when it was refused, and with nothing when another tab has seen to it. */
   later<A extends LaterAsk>(ask: A, thread: string | null = null): Promise<Out<A['name']> | null | undefined> {
     const one = this.wait_({ is: 'ask', ask, thread });
-    return new Promise((done) => { this.answers.set(one.n, (what) => done(typeof what === 'symbol' ? undefined : what as Out<A['name']> | null)); });
+    return new Promise((done) => { this.answers_.set(one.n, (what) => done(typeof what === 'symbol' ? undefined : what as Out<A['name']> | null)); });
   }
   /** Something for Deft. Whoever asked hears what became of it. */
   make(ask: Making, thread: string, card?: Card, tried = false): Promise<Became> {
     const one = this.wait_({ is: 'ask', ask, thread, ...(card ? { card } : {}) }, tried);
-    return new Promise((done) => { this.answers.set(one.n, (what) => done(what === OPEN ? { is: 'open' } : what === ELSEWHERE ? { is: 'elsewhere' } : what ? { is: 'made', link: what as DeftLink } : { is: 'not' })); });
+    return new Promise((done) => { this.answers_.set(one.n, (what) => done(what === OPEN ? { is: 'open' } : what === ELSEWHERE ? { is: 'elsewhere' } : what ? { is: 'made', link: what as DeftLink } : { is: 'not' })); });
   }
   unsureFor(thread: string) { return this.unsure.filter((one) => one.what.is === 'ask' && one.what.thread === thread); }
-  /** The same wish once more. The server looks for it first. Deft has no key for a file, so there the person says that they have looked. */
-  tryAgainFor(one: Waiting): Promise<Became> {
-    const ask = makes(one)!, { thread, card } = one.what as Extract<Pressed, { is: 'ask' }>;
-    this.settled(one);
-    return ask.name === 'keepFile' ? this.make({ ...ask, in: { ...ask.in, key: uuid(), sure: true } }, thread ?? '') : this.make(ask, thread ?? '', card, true);
-  }
   /** Found, or the person has seen to it. */
-  settled(one: Waiting) { this.unsure = this.unsure.filter((x) => x.n !== one.n); void this.copy?.dropWaiting(one.n); this.changed(); }
+  settled(one: Waiting) { this.unsure = this.unsure.filter((x) => x.n !== one.n); this.unkept.delete(one.n); void this.copy?.dropWaiting(one.n); this.changed(); }
   /** What stands in the editor of this draft: with its files, also those that still go up, the signature that goes along, and the warning over it. */
   sees({ body, draft, id, mayHaveGone }: Writing): Saw {
     return { body, files: [...body.files ?? [], ...this.uploads.of(id)].map(({ id, name, inline }) => ({ id, name, inline })), signature: body.signature === false ? null : this.mailbox(body.mailbox)?.signature ?? null, revision: draft?.revision ?? null, warning: mayHaveGone };
@@ -934,22 +928,12 @@ export class Mail {
   send(draft: string, how: { goAt?: number; sure?: boolean; people?: number; /** The answered thread leaves the inbox when it has gone, and here at once. */ archive?: boolean } = {}): Promise<Outgoing | null | undefined> {
     const now = this.drafts.all.get(draft), thread = now?.body.thread, row = thread ? this.book.base.get(thread) : undefined;
     const one = this.wait_({ is: 'send', draft: this.drafts.all.now(draft), key: uuid(), goAt: how.goAt ?? null, sure: how.sure ?? false, seen: row?.version ?? null, ...(how.people ? { people: how.people } : {}), ...(how.archive && row ? { archive: { id: row.id, at: row.at } } : {}), ...(now ? { saw: this.sees(now) } : {}) });
-    return new Promise((done) => { this.answers.set(one.n, (what) => done(typeof what === 'symbol' ? undefined : what as Outgoing | null)); });
+    return new Promise((done) => { this.answers_.set(one.n, (what) => done(typeof what === 'symbol' ? undefined : what as Outgoing | null)); });
   }
   /** A send that has no answer yet: the line is away, or a file still goes up. */
   sending(draft: string): Waiting | undefined { const id = this.drafts.all.now(draft); return this.waiting.find((one) => one.what.is === 'send' && this.drafts.all.now(one.what.draft) === id); }
   /** It has left, and nobody can say yet what became of it. */
   inDoubt(one: Waiting): boolean { return Boolean(one.left && (one.tried || !this.line.up)); }
-  unsend(draft: string): Promise<boolean> { return this.stop(this.sending(draft)); }
-  /** Stops something that still waits, for every page of this person. False when it may have reached the server, from here or from another page: then only taking it back helps. */
-  async stop(one: Waiting | undefined): Promise<boolean> {
-    if (!one || one.left) return false;
-    const { life } = this;
-    if (!await this.withdraw(one)) return false;
-    const now = this.waiting.find((x) => pressOf(x.what) === pressOf(one.what));
-    if (life === this.life && now) { this.finish_(now); this.changed(); this.tell_(now.n, null); }
-    return true;
-  }
   waitingFor(thread: string, name: LaterAsk['name']) { return this.waiting.filter((one) => one.what.is === 'ask' && one.what.thread === thread && one.what.ask.name === name); }
 
   /** What waits goes out, each kind in its own line. How is in out.ts, which is loaded right after the first picture. */

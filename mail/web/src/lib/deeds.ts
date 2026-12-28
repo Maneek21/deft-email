@@ -21,9 +21,9 @@ export const snooze = (ids: string[], until: number) => change(ids, { do: 'snooz
 export const remind = (ids: string[], until: number | null) => change(ids, { do: 'remind', at: until }, until === null ? 'You are not reminded any more.' : `If nobody answers, you are reminded ${whenIn(until)}.`, until === null && get().where === 'waiting' && get().search === null);
 export const regroup = (ids: string[], group: Group) => change(ids, { do: 'group', group }, `Moved to ${GROUPS.find((one) => one.id === group)!.name}.`);
 /** Moves them into a folder. */
-export function putLabel(ids: string[], label: string) {
+export function putLabel(ids: string[], label: string, stays = get().label === label) {
   const one = mail.book.labels.get(label);
-  if (one) change(ids, { do: 'label', label, on: true }, `Moved to ${one.name}.`, get().label !== label);
+  if (one) change(ids, { do: 'label', label, on: true }, `Moved to ${one.name}.`, !stays);
 }
 /** Puts a label on or takes it off. The window with the labels stays, for the next one. */
 export function toggleLabel(ids: string[], label: string, on: boolean) {

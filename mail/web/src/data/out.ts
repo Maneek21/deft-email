@@ -4,13 +4,15 @@
  */
 import type { Out } from './routes.ts';
 import type { DeftLink, Note, Outgoing } from '../../../shared/types.ts';
-import { Trouble, type Ask } from './client.ts';
-import type { Mail } from './mail.ts';
+import { load, Trouble, type Ask } from './client.ts';
+import { answer as got } from './copy.ts';
+import { noteBack } from '../deft/notes.ts';
+import type { Became, Mail } from './mail.ts';
 import { pressed } from './rows.ts';
-import { filesReady } from './upload.ts';
 import { named, same } from './versions.ts';
 import { ELSEWHERE, laneOf, makes, many, OPEN, pressOf, sends, type Lane, type Pressed, type Saw, type SendRequest, type Waiting } from './waiting.ts';
 
+export { noteBack };
 /** Pressed this long ago, the world may have moved on, whether the line was gone or only seemed to be there. */
 const OLD_PRESS = 60_000;
 /** For so long an answer proves the line. */
@@ -22,6 +24,8 @@ function nextOf(m: Mail, all: Waiting[]): Waiting | undefined {
   const now = Date.now(), held = new Set<string>();
   return all.find((one) => { const names = about(one), free = (m.aside.get(one.n) ?? 0) <= now && !names.some((name) => held.has(name)); if (!free) names.forEach((name) => held.add(name)); return free; });
 }
+/** The presses for Deft that were asked once more because their thing was there already. */
+const more = new WeakMap<Mail, Set<number>>(), onceMore = (m: Mail) => { const all = more.get(m) ?? new Set<number>(); more.set(m, all); return all; };
 export async function runLane(m: Mail, lane: Lane): Promise<void> {
   const mine = () => m.waiting.filter((one) => laneOf(one) === lane), again = (ms: number) => { clearTimeout(m.retry[lane]); m.retry[lane] = setTimeout(() => void runLane(m, lane), ms); };
   if (m.running.has(lane) || !mine().length) return;
@@ -56,8 +60,10 @@ export async function runLane(m: Mail, lane: Lane): Promise<void> {
         if (life !== m.life) return;
         m.tries[lane] = 0;
         if (lane === 'mail') m.waitsForDeft(false);
-        m.finish_(one);
-        answered(m, one, answer);
+        // As it is now: its thread can have been joined with another one meanwhile.
+        const now = m.waiting.find((x) => x.n === one.n) ?? one;
+        m.finish_(now);
+        answered(m, now, answer);
       } catch (error) {
         if (life !== m.life) return;
         // Stopped by the person while it got ready, here or in another page.
@@ -84,14 +90,25 @@ export async function runLane(m: Mail, lane: Lane): Promise<void> {
         }
         m.tries[lane] = 0;
         // Only Deft itself can say no to something that may have been made before. Where our server refuses the press itself, the same again never helps.
-        const known = error.code === 'not-known' || error.code === 'cannot-find';
-        if (makes(one) && (known || (tried && error.code !== 'deft-said-no' && !error.code.startsWith('needs-')))) {
-          const anew = error.code === 'cannot-find' || (!known && !error.passing);
-          lose(m, one, known ? { text: error.text, fix: error.fix, anew } : anew ? { text: 'Email can not ask Deft for this once more.', fix: 'Look there. If it is missing, make it anew.', anew } : { text: 'Email gave no clear answer, so nobody knows whether this was saved in Deft.', fix: 'Look in Deft, or try the same once more.' });
+        // Whether the permission is there is looked at before that press is looked for, so without it nobody knows either. With it the same again helps.
+        // It can have been made with this key in another window: then it is there, or a line that nobody knows of stands here.
+        const known = error.code === 'not-known' || error.code === 'cannot-find', needs = needsOf(m, now, error), before = (key: string) => isThere(m, now, key) || m.unsure.some((x) => !x.open!.no && makes(x)!.in.key === key);
+        if (makes(now) && (known || (tried && error.code !== 'deft-said-no') || (needs && before(makes(now)!.in.key)))) {
+          // The thing is there by now, but it can have the words of the same card in another window. The same press once more, and the server says so.
+          if (now.what.is === 'ask' && now.what.card && isThere(m, now, makes(now)!.in.key) && !onceMore(m).has(now.n)) {
+            onceMore(m).add(now.n);
+            // It may have been made. So from here on only Deft itself can say that it was not.
+            m.waiting = m.waiting.map((x) => (x.n === one.n ? { ...x, tried: true } : x)); void m.copy?.release(one.n, m.name, true);
+            continue;
+          }
+          const anew = error.code === 'cannot-find' || (!known && !error.passing && !needs);
+          const hears = m.answers_.has(now.n), { in: asked } = makes(now)!, there = lose(m, now, known ? { text: error.text, fix: error.fix, ...(anew ? { anew } : {}) } : anew ? { text: 'Email can not ask Deft for this once more.', fix: 'Look there. If it is missing, make it anew.', anew } : { text: 'Email gave no clear answer, so nobody knows whether this was saved in Deft.', fix: 'Look in Deft, or try the same once more.' });
+          if (needs && !there) m.onSay({ text: error.text, fix: error.fix, needs });
+          // Whoever pressed it was on another page, or before a reload: nobody waits for the answer, so it is said here.
+          else if (!there && !hears) m.onSay({ text: `Nobody knows whether ${'title' in asked ? `“${asked.title}”` : 'a file'} was saved in Deft.`, fix: 'It stands above the mail, with what you can do.' });
           m.changed(); continue;
         }
-        m.finish_(one);
-        refused(m, one, error, tried);
+        refused(m, now, error, tried);
       }
     }
   } finally { if (life === m.life) m.running.delete(lane); }
@@ -137,7 +154,8 @@ async function doIt(m: Mail, { n, what, server, offline, at }: Waiting): Promise
 }
 /** Gets a draft ready to leave, and writes down exactly what is asked of the server. Nothing goes when it is another mail by now than the one that was seen. */
 async function ready(m: Mail, n: number, what: Extract<Pressed, { is: 'send' }>, offline: boolean, at: number): Promise<SendRequest | Outgoing> {
-  await filesReady(m.uploads, what.draft);
+  // Not in the head of this file: when that part did not come, only this one may be asked for once more.
+  if (m.uploads.of(what.draft).length) await (await load(() => import('./upload.ts'))).filesReady(m.uploads, what.draft);
   m.drafts.tidy(what.draft);
   await m.catchUp();
   const saved = await m.drafts.save(what.draft);
@@ -175,8 +193,8 @@ async function leaves(m: Mail, n: number, request?: SendRequest) {
   if (is === 'gone' && life === m.life) m.waiting = m.waiting.filter((one) => one.n !== n);
   throw new Trouble(is === 'busy' ? 'busy' : 'stopped', '', null, 409);
 }
-function answered(m: Mail, { n, what }: Waiting, answer: unknown) {
-  const asked = m.asked_.get(n) ?? { beat: m.beat, drafts: m.drafts.asking(), rows: m.book.asking() };
+function answered(m: Mail, one: Waiting, answer: unknown) {
+  const { n, what } = one, asked = m.asked_.get(n) ?? { beat: m.beat, drafts: m.drafts.asking(), rows: m.book.asking() };
   m.asked_.delete(n);
   if (what.is === 'act' || what.is === 'undo' || (what.is === 'ask' && what.ask.name === 'putBack')) {
     const done = answer as Out<'act'>, rows = m.book.still(m.stay(done.rows), asked.rows), not = done.threads.filter((one) => !one.ok);
@@ -197,46 +215,101 @@ function answered(m: Mail, { n, what }: Waiting, answer: unknown) {
     if (name === 'addNote') m.cameIn({ note: answer as Note });
     if (name === 'answerInvite') answer = m.took(answer as Outgoing, asked.beat) ?? ELSEWHERE;
     if (name === 'settle' && 'outgoing' in (answer as object)) { const { outgoing } = answer as { outgoing: Outgoing }; answer = { outgoing: m.took(outgoing, asked.beat) ?? { ...outgoing, closed: true } }; }
-    if (makes({ what }) && what.thread) { const { earlier: _, ...link } = answer as DeftLink; if (!m.links.has(what.thread)) m.links.set(what.thread, []); m.cameIn({ link }); }
+    if (makes({ what }) && what.thread) { const { earlier, ...link } = answer as DeftLink; if (!m.links.has(what.thread)) m.links.set(what.thread, []); m.cameIn({ link }); if (earlier && what.is === 'ask' && what.card) { slower(m, one, answer as DeftLink); return; } }
   }
   m.changed();
   m.tell_(n, answer);
 }
-/** A note that was not taken: all of its words stand in the field of its thread again, before what was begun there since. */
-export function noteBack(m: Mail, { what }: Pick<Waiting, 'what'>) {
-  if (what.is !== 'ask' || what.ask.name !== 'addNote') return;
-  const all = m.begun(), id = what.thread ?? what.ask.at.id, now = all.get(id);
-  all.set(id, now ? `${what.ask.in.text}\n${now}` : what.ask.in.text);
+/**
+ * The same card was open in another window, and that one was quicker: Deft has the thing with the words of that window (`earlier`).
+ * What was typed in this one is not there. It stands above the mail as a press of its own, so it can be saved as well.
+ */
+function slower(m: Mail, one: Waiting, answer: DeftLink) {
+  const { n, what } = one, hears = m.answers_.has(n), text = 'An earlier one is there already, without what you typed here.';
+  m.tell_(n, answer);
+  apart(m, one, text);
+  if (!hears) m.onSay({ text: `“${what.is === 'ask' ? what.card!.kept.title : ''}” was not saved in Deft. ${text}`, fix: 'It stands above the mail, with what you can do.' });
+  m.changed();
+}
+/** What was typed on this card stands above the mail, with a key of its own from now on. */
+function apart(m: Mail, one: Waiting, text: string) {
+  const what = one.what as Extract<Pressed, { is: 'ask' }>, key = crypto.randomUUID(), { instead: _, first: __, ...kept } = what.card!.kept;
+  // The old press goes from the store first: otherwise it would lie there beside this one, and go out again after a reload.
+  void m.copy?.dropWaiting(one.n);
+  lose(m, { ...one, what: { ...what, ask: { ...what.ask, in: { ...what.ask.in, key } }, card: { ...what.card, kept: { ...kept, key, was: kept.key } } } as Pressed }, { text, fix: 'Open it again to save this one as well.', no: true });
+}
+const FROM_ANOTHER = 'One from another window is there already. What you typed here can be missing in it.';
+/** The same wish once more. The server looks for it first. Deft has no key for a file, so there the person says that they have looked. */
+export function sameAgain(m: Mail, one: Waiting): Promise<Became> {
+  const ask = makes(one)!, { thread, card } = one.what as Extract<Pressed, { is: 'ask' }>;
+  // The new row first: whatever happens between the two, one of them lies in the store.
+  const work = ask.name === 'keepFile' ? m.make({ ...ask, in: { ...ask.in, key: crypto.randomUUID(), sure: true } }, thread ?? '') : m.make(ask, thread ?? '', card, true);
+  m.settled(one);
+  return work;
+}
+/**
+ * Deft has the thing of this card now, by this press or by another window. Only the server can say whether it was made with these words: it is asked once more, and makes nothing twice. The same where Deft had refused this one: it can be there since with the very same words.
+ * Where another window has seen to this one, it took it out of the store, and nothing is left to do.
+ */
+export async function elsewhere(m: Mail, one: Waiting) {
+  const { life } = m, { storing } = m.uploads;
+  // What the store had no room for is not there either, and nobody else can have seen to it.
+  const kept = await (m.keeping.get(one.n) ?? true), now = m.unsure.find((x) => pressOf(x.what) === pressOf(one.what));
+  // Without the permission for events the server does not say it either, and would only be asked for that again. So a line of which nobody knows stays then, unless another window has seen to it.
+  const asks = !now?.open?.no && now?.what.is === 'ask' && now.what.card?.kind === 'event' && m.deft?.eventsAsk;
+  // Between the old row and the new one it lies nowhere but here.
+  storing.add(one);
+  const left = !now || life !== m.life || !kept ? null : asks ? await m.copy?.in(['waiting'], 'readonly', async (store) => { const row = await got(store('waiting').get(now.n)) as Waiting | undefined; return row !== undefined && pressOf(row.what) === pressOf(now.what); }) : await m.copy?.withdraw(now.n, pressOf(now.what));
+  storing.delete(one);
+  if (!now || life !== m.life || !m.unsure.includes(now)) return;
+  // It stands there until the new one has its number: `wait_` goes above it.
+  if (left !== false) { if (!asks) void sameAgain(m, now); }
+  // Another window with the same line was quicker, and has the words under the same number. That row is not touched.
+  else { m.unsure = m.unsure.filter((x) => x !== now); m.changed(); }
 }
 /** The server said no: what was shown goes back, and the person hears why. */
-function refused(m: Mail, { n, what }: Waiting, trouble: Trouble, tried = false) {
+function refused(m: Mail, one: Waiting, trouble: Trouble, tried = false) {
+  const { n, what } = one, { text, fix } = trouble, card = what.is === 'ask' && what.card, needs = needsOf(m, one, trouble);
   m.asked_.delete(n);
+  // What was typed for Deft stays above its mail, until the person has seen to it. Where it was made anew, nobody knows of the first one still: the line says both, and it is never only a refusal.
+  if (!card) m.finish_(one);
+  // It is there all the same, by the stream.
+  else if (lose(m, one, card.kept.instead && !isThere(m, one, card.kept.instead) ? { text: 'Email can not ask Deft for the first one any more.', fix: 'Look there. If it is missing, make it anew.', anew: true, again: [text, fix].filter(Boolean).join(' ') } : { text, fix, no: true })) { m.changed(); return; }
   // It may have been done all the same. Then its undo still goes to the server.
   if (what.is === 'act' && !(tried && trouble.passing)) { m.waiting.filter((one) => one.what.is === 'undo' && one.what.id === what.id).forEach((one) => m.finish_(one)); m.befores.delete(what.id); }
-  if (what.is === 'send' && trouble.people !== null) m.counted.set(what.draft, trouble.people);
-  if (what.is === 'send') m.drafts.known(what.draft);
-  noteBack(m, { what });
+  if (what.is === 'send') { const key = what.goAt && m.drafts.all.get(m.drafts.all.now(what.draft))?.key; if (key) m.hours.set(key, what.goAt!); if (trouble.people !== null) m.counted.set(what.draft, trouble.people); m.drafts.known(what.draft); }
+  noteBack(m, one);
   m.lay(); m.changed();
   // The action was never done there, so there is nothing to take back.
   if (what.is === 'undo' && trouble.status === 404) { m.tell_(n, null); return; }
-  const ask = makes({ what }), need = trouble.code === 'needs-files' ? 'files' : trouble.code === 'needs-events' ? 'events' : null;
-  // The cards say so from now on, before Deft is asked for its places again.
-  if (need && m.deft) m.deft = { ...m.deft, [need === 'files' ? 'filesAsk' : 'eventsAsk']: true };
-  m.onSay({ text: trouble.text, fix: trouble.fix, ...(need && ask && what.is === 'ask' && what.thread ? { needs: { for: need, ask, thread: what.thread } } : {}), ...(what.is === 'act' ? { not: [what.id] } : {}) });
+  // It can be long ago that it was given, and on another page.
+  m.onSay({ text: card ? `${card.kept.instead ? 'The new ' : ''}“${card.kept.title}” was not saved in Deft. ${text}` : text, fix, ...(needs ? { needs } : {}), ...(what.is === 'act' ? { not: [what.id] } : {}) });
   m.tell_(n, null);
 }
+/** The permission that Deft asks for before it takes this. The cards say so from now on, before Deft is asked for its places again. */
+function needsOf(m: Mail, one: Waiting, { code }: Trouble) {
+  const need = code === 'needs-files' ? 'files' : code === 'needs-events' ? 'events' : null, ask = makes(one), { what } = one;
+  if (need && m.deft) m.deft = { ...m.deft, [need === 'files' ? 'filesAsk' : 'eventsAsk']: true };
+  return need && ask && what.is === 'ask' && what.thread ? { for: need, ask, thread: what.thread } as const : null;
+}
 
-/** Nobody can say whether it was made. It is kept with these words, and goes out no more by itself. */
-export function lose(m: Mail, one: Waiting, { text, fix, anew }: NonNullable<Waiting['open']>) {
-  const { taken: _, ...rest } = one, open: Waiting = { ...rest, open: { text, fix, ...(anew ? { anew } : {}) } }, { key } = makes(one)!.in;
+/** The stream has told of it before, or it stands beside the thread: then it is there. */
+const isThere = (m: Mail, { what }: Waiting, key: string) => [...m.came.map((x) => x.link), ...m.beside_(what.is === 'ask' ? what.thread ?? '' : '')].find((link) => link?.key === key);
+/** Nobody can say whether it was made, or Deft has refused it (`no`). It is kept with these words, and goes out no more by itself. True: it is there, and nothing is open. */
+export function lose(m: Mail, one: Waiting, how: NonNullable<Waiting['open']>): boolean {
+  // A certain no is about the key, so an earlier try with it has made nothing either.
+  const { taken: _, tried, ...rest } = one, open: Waiting = { ...rest, ...(tried && !how.no ? { tried } : {}), open: how }, { key } = makes(one)!.in;
   m.waiting = m.waiting.filter((x) => x.n !== one.n);
-  // The stream has told of it before: then it is there.
-  const there = [...m.came.map((x) => x.link), ...m.beside_(one.what.is === 'ask' ? one.what.thread ?? '' : '')].find((link) => link?.key === key);
-  if (there) { void m.copy?.dropWaiting(one.n); m.tell_(one.n, there); return; }
-  // Two pages can come to this for the same press.
-  m.unsure = [...m.unsure.filter((x) => makes(x)!.in.key !== key), open];
+  const there = isThere(m, one, key);
+  // Then what is there came from another window. With which words, only the server can say, and it says so when this one is saved again. So it keeps its key, and nothing is made twice.
+  if (there && how.no && one.what.is === 'ask' && one.what.card) open.open = { ...how, text: FROM_ANOTHER, fix: 'Open it again to save this one as well.' };
+  // With a card nobody knows whose words it has: then it stands above the mail.
+  else if (there && !(one.what.is === 'ask' && one.what.card)) { void m.copy?.dropWaiting(one.n); m.tell_(one.n, there); return true; }
+  // Two pages can come to this for the same press. Two that were refused with other words are two.
+  m.unsure = [...m.unsure.filter((x) => makes(x)!.in.key !== key || (x.open?.no && pressOf(x.what) !== pressOf(one.what))), open];
   m.keepWaiting(open);
-  m.tell_(one.n, OPEN);
+  m.tell_(one.n, how.no ? null : OPEN);
+  return false;
 }
 
 // ── What was seen when Send was pressed ─────────────────────────

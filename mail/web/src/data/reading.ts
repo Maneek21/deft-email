@@ -2,11 +2,13 @@
  * What is read from the server for the threads: the open one, what stands beside it, the pictures of a draft, and the texts that are kept on this device.
  * It belongs to `Mail` and works on its fields; it is a file of its own because the first picture does not need it.
  */
-import type { Message } from '../../../shared/types.ts';
-import { Trouble } from './client.ts';
+import type { DeftLink, Message } from '../../../shared/types.ts';
+import { begunIn, moveNote } from '../deft/notes.ts';
+import { load, Trouble } from './client.ts';
+import { answer } from './copy.ts';
 import { KEEP_IN_MEMORY, type Mail } from './mail.ts';
 import { missing as textsFor } from './tidy.ts';
-import { makes } from './waiting.ts';
+import { keysOf, pressOf, type Waiting } from './waiting.ts';
 
 const TEXTS = 25;
 /** So often the copy is put in order. */
@@ -25,7 +27,7 @@ export async function fetchThread(m: Mail, id: string, n = 0) {
     m.put(thread);
     const { messages: _, ...row } = thread;
     m.book.show([row]);
-    if (thread.id !== id) { m.drafts.moved(id, thread.id); if (m.current === id) m.current = thread.id; m.onJoined(id, thread.id); m.threads.delete(id); }
+    if (thread.id !== id) { m.drafts.moved(id, thread.id); follow(m, id, thread.id); if (m.current === id) m.current = thread.id; m.onJoined(id, thread.id); m.threads.delete(id); }
     void m.copy?.keepThreads([thread], m.world.now(), true);
     m.changed();
     // It has changed while it was read.
@@ -37,8 +39,23 @@ export async function fetchThread(m: Mail, id: string, n = 0) {
   } finally { m.loading.delete(key); }
 }
 
+/** Two threads are one now: what this person has begun beside the first, and what they gave from there, stands beside the other. */
+function follow(m: Mail, from: string, to: string) {
+  moveNote(m, from, to);
+  const moved = (one: Waiting): Waiting => (one.what.is === 'ask' && one.what.thread === from ? { ...one, what: { ...one.what, thread: to } } : one), stands = m.unsure;
+  // What still goes out is written down only by the page that has it in hand.
+  m.waiting = m.waiting.map(moved); m.unsure = stands.map(moved);
+  m.unsure.forEach((one, i) => { if (one !== stands[i]) m.keepWaiting(one); });
+}
+/** A note was begun beside a thread that is in no list here, or something for Deft stands there. It can be one with another by now, and the server knows both names. */
+function lookAfter(m: Mail) {
+  const all = new Set([...begunIn(m), ...m.unsure.flatMap(({ what }) => (what.is === 'ask' && what.thread ? [what.thread] : []))]);
+  for (const id of all) if (!m.book.base.has(id) && m.missing.get(id)?.status !== 404) void fetchThread(m, id);
+}
+
 /** Texts for the inbox, a few at a time while nothing else is going on, so that opening does not wait and works offline. */
 export async function fill(m: Mail) {
+  if (m.line.up && m.phase === 'in') lookAfter(m);
   if (m.filling || !m.copy) return;
   m.filling = true;
   const life = m.life;
@@ -72,6 +89,49 @@ export function lookAgain(m: Mail, thread: string) {
   for (const id of new Set([...m.links.keys(), ...m.panels.keys()])) if (id !== m.current && has(id)) { m.links.delete(id); m.panels.delete(id); }
   if (m.current && has(m.current)) void m.beside(m.current);
 }
+
+/**
+ * What was pressed in a page that was closed before it had left. A page that starts finds it in the store, and so does one that stays open: otherwise nobody would see it, and it would not go out. It looks each time, for a page can have come and gone since the last look.
+ * A browser that can not say which pages are open leaves it to the next one that starts.
+ */
+export async function left(m: Mail) {
+  const { life } = m, here = () => [...m.waiting, ...m.unsure], had = here(), open = await m.open_();
+  if (!open || m.phase !== 'in') return;
+  const all = await m.copy?.in(['waiting'], 'readonly', (store) => answer(store('waiting').getAll()) as Promise<Waiting[]>);
+  if (!all || life !== m.life) return;
+  const theirs = (one: Waiting) => {
+    if (one.by === undefined || one.by === m.name) return false;
+    // What is here already is left alone. Only a line that stands here can have been tried again in that page, and has another number there, a higher one when it has its answer already. A no that it has heard makes certain what nobody knows here only when it was heard about this very line, which has left the store then: another press can have been refused for want of the permission. With the same number it is that very line, before the store had heard what became of it.
+    const same = [...had, ...here()].filter((x) => pressOf(x.what) === pressOf(one.what)), later = same.every((x) => x.open && (one.open ? x.n < one.n && (x.open.no || !one.open.no || !all.some((y) => y.n === x.n)) : x.n !== one.n));
+    // A page that is open sees to its own. Only what it has heard about a line that stands here counts here too.
+    return later && (!open.has(one.by) || (!!one.open && same.length > 0));
+  };
+  if (!all.some(theirs)) return;
+  // The words and the files of a mail that goes with it.
+  await m.catchUp();
+  if (life !== m.life) return;
+  const mine = all.filter(theirs);
+  for (const old of m.unsure) if (mine.some((one) => pressOf(one.what) === pressOf(old.what))) m.settled(old);
+  const sorted = (some: Waiting[]) => some.sort((a, b) => a.n - b.n);
+  m.waiting = sorted([...m.waiting, ...mine.filter((one) => !one.open)]); m.unsure = sorted([...m.unsure, ...mine.filter((one) => one.open)]);
+  // What is there already was told while nobody held these lines. A page that is open has asked for its own: two that ask because of each other's answers would never end.
+  if (mine.some((one) => one.open && !open.has(one.by!))) found(m, [...[...m.links.values()].flat(), ...m.came.flatMap(({ link }) => link ?? [])]);
+  m.lay(); m.changed();
+  void m.run();
+}
+
+/**
+ * These are in Deft. What nobody knew about a file is settled. Where another one was made anew for it and was refused, only that is left to say.
+ * What was typed on a card can be missing in it, because the same card can have been saved in another window with other words: `elsewhere` in out.ts sees to that.
+ */
+export function found(m: Mail, links: DeftLink[]) {
+  for (const one of m.unsure) {
+    const [key, instead] = keysOf(one).map((key) => links.some((link) => link.key === key));
+    if (key && one.what.is === 'ask' && one.what.card) void load(() => import('./out.ts')).then((out) => out.elsewhere(m, one)).catch(() => { /* It stands there as it is. */ });
+    else if (key) m.settled(one);
+    else if (instead && one.open?.again) { const now: Waiting = { ...one, open: { text: one.open.again, fix: null, no: true } }; m.unsure = m.unsure.map((x) => (x === one ? now : x)); m.keepWaiting(now); m.changed(); }
+  }
+}
 export async function beside(m: Mail, id: string) {
   const { life, beat } = m, turn = (m.asks.get(id) ?? 0) + 1;
   m.asks.set(id, turn); m.unasked.delete(id);
@@ -83,7 +143,7 @@ export async function beside(m: Mail, id: string) {
   await Promise.all([
     quiet(m.call('panel', { at: { id } }).then((one) => { m.unknown.delete(id); return one; }, (error: unknown) => { if (life === m.life && error instanceof Trouble && !error.silent && !m.unknown.has(id)) { m.unknown.add(id); m.changed(); } throw error; }), (one) => m.panels.set(id, one)),
     quiet(m.call('notes', { at: { id } }), ({ notes }) => m.notes.set(id, notes)),
-    quiet(m.call('links', { at: { id } }), ({ links }) => { m.links.set(id, links); for (const one of m.unsure) if (links.some((link) => link.key === makes(one)!.in.key)) m.settled(one); }),
+    quiet(m.call('links', { at: { id } }), ({ links }) => { m.links.set(id, links); found(m, links); }),
   ]);
 }
 

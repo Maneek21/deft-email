@@ -30,9 +30,10 @@ const isAmiss = (m: typeof mail, box: string | null) => !m.line.up || inView(m.m
 const DraftRow = part(() => import('./Seldom.tsx'), (it) => it.DraftRow), OutRow = part(() => import('./Seldom.tsx'), (it) => it.OutRow), HeadBox = part(() => import('./Seldom.tsx'), (it) => it.HeadBox, { say: (it) => <Later {...it} /> });
 export const ChosenBar = part(() => import('./Seldom.tsx'), (it) => it.ChosenBar, { wait: <div className="list-top chosen-bar" /> });
 
-/** How rows follow a finger and close up. It comes right after the first list. */
+/** How rows follow a finger and close up. Asked for together with the first list, so that it is mostly here before a finger is. */
 let motion: typeof import('./motion.ts') | null = null, finger: PointerEvent | null = null;
 const bringMotion = () => fetched(() => import('./motion.ts')).then((it) => { motion = it; }, () => {});
+void bringMotion();
 for (const one of ['pointerup', 'pointercancel']) addEventListener(one, () => { finger = null; }, true);
 /** How high a row is, with letters as they come. */
 const SIZE = { desk: { big: 72, small: 54, head: 38, none: 40 }, phone: { big: 84, small: 64, head: 46, none: 48 } };

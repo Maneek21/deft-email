@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Outgoing } from '../../../shared/types.ts';
 import { Mail, type Say } from './mail.ts';
 import { StandIn } from './stand-in/server.ts';
+import { unsend } from './stopping.ts';
 import { addFiles, cancelFile, fileAgain } from './upload.ts';
 
 const store = () => { const all = new Map<string, string>(); return { getItem: (key: string) => all.get(key) ?? null, setItem: (key: string, value: string) => void all.set(key, value), removeItem: (key: string) => void all.delete(key), clear: () => all.clear(), key: () => null, get length() { return all.size; } } as Storage; };
@@ -121,7 +122,7 @@ test('a send that waits can be stopped, and then nothing goes', async () => {
   server.turn('offline', true);
   await until(() => !mail.line.up);
   const done = mail.send(id);
-  expect(await mail.unsend(id)).toBe(true);
+  expect(await unsend(mail, id)).toBe(true);
   expect(await done).toBeNull();
   expect(mail.sending(id)).toBeUndefined();
   server.turn('offline', false);

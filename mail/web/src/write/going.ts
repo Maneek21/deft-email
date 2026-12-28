@@ -1,6 +1,7 @@
 /** From the press of Send on: what waits, what can be stopped or taken back, and what became of it. The same for the mails that one press makes: an answer to an invitation, and leaving a list. */
 import { flushSync } from 'react-dom';
 import type { Message, Outgoing } from '../../../shared/types.ts';
+import { stop, unsend } from '../data/stopping.ts';
 import { pressOf, type LaterAsk, type Waiting } from '../data/waiting.ts';
 import { onward, stillHere } from '../lib/actions.ts';
 import { ask } from '../lib/deeds.ts';
@@ -35,15 +36,15 @@ export async function sendDraft(id: string, how: { sure?: boolean; goAt?: number
   if (waits) dismiss(waits);
   // Another tab has seen to it, or it was taken back by the time the answer came.
   if (out === undefined) return;
-  // Why not was said already. What was written is still there.
-  if (!out) { if (mail.drafts.all.has(id) && !get().writing && !stopped.delete(id)) openDraft(id); return; }
+  // Why not was said already. What was written is still there, and so is the hour (`refused` in data/out.ts).
+  if (!out) { const left = mail.drafts.all.get(id); if (left && !get().writing && !stopped.delete(id)) openDraft(id); return; }
   sayOut(out);
 }
 const stopped = new Set<string>();
 /** Stops a send that still waits on this device, and opens the words again. */
 export async function stopSending(id: string): Promise<void> {
   stopped.add(id);
-  if (await mail.unsend(id)) { openDraft(id); return; }
+  if (await unsend(mail, id)) { openDraft(id); return; }
   stopped.delete(id);
   toast('It may be on its way already.', { fix: 'You can take it back when Email answers again.' });
 }
@@ -89,7 +90,7 @@ function press<A extends Extract<LaterAsk, { name: 'answerInvite' | 'unsubscribe
 }
 export async function stopPress(one: Waiting): Promise<void> {
   const now = mail.waiting.find((x) => pressOf(x.what) === pressOf(one.what));
-  if (now && !await mail.stop(now)) toast('It may be on its way already.', { fix: 'You can take it back when Email answers again.' });
+  if (now && !await stop(mail, now)) toast('It may be on its way already.', { fix: 'You can take it back when Email answers again.' });
 }
 /** The answer that went last, for each invitation. */
 const said = new Map<string, string>();

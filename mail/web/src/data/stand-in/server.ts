@@ -846,10 +846,10 @@ export class StandIn {
       projects: [['studio', 'Studio'], ['brightwell', 'Brightwell Dental'], ['kestrel', 'Kestrel Housing'], ...(this.moreProjects && project ? [['harbour', 'Harbour office']] : [])].filter((one) => !project || (!this.deftAway && one[1]!.toLowerCase().includes(project.toLowerCase()))).map(([id, name]) => ({ id: id!, name: name!, seenBy: 'Everyone in Saltmarsh Studio, and guests of the project' })), people: TEAM.filter((one) => !name || one.name.toLowerCase().includes(name.toLowerCase())).map((one) => ({ id: one.id, name: one.name, email: one.email, picture: faces[`./faces/${one.id}.webp`] ?? null })),
       pages: [{ audience: 'me', seenBy: 'Only you' }, { audience: 'team', seenBy: 'Everyone in Saltmarsh Studio, but no guests' }], defty: this.options.defty ? { ...this.defty.place, ask: this.asks('defty') } : null, filesAsk: this.asks('files'), eventsAsk: this.asks('events'), away: this.deftAway && Boolean(name || project), moreProjects: this.moreProjects, firstFile: !this.links.some((one) => one.kind === 'file'),
     }),
-    makeTask: ({ id }, { key, title, who, due }) => this.inDeft(`task ${key}`, () => this.link('task', id!, key, title, `Everyone in Saltmarsh Studio, ${who ? `guests of the project, and ${person(who).name}` : 'and guests of the project'}`, who && person(who).name, due && new Date(due).setUTCHours(12, 0, 0, 0))),
-    makePage: ({ id }, { key, title, audience }) => this.inDeft(`page ${key}`, () => this.link('page', id!, key, title, audience === 'me' ? 'Only you' : 'Everyone in Saltmarsh Studio, but no guests')),
-    keepFile: ({ id }, { key, message, file }) => { this.need('files'); return this.inDeft(`keep ${key}`, () => this.link('file', id!, key, this.get(id!).messages.flatMap((one) => one.files).find((one) => one.id === file)?.name ?? 'File', 'You, and people you share your drive with', null, null, { message, file })); },
-    makeEvent: ({ id }, { key, title, start }) => { this.need('events'); return this.inDeft(`event ${key}`, () => this.link('event', id!, key, title, 'Only you', null, start)); },
+    makeTask: ({ id }, { key, title, who, due, ...rest }) => this.inDeft(`task ${key}`, { title, who, due, ...rest }, () => this.link('task', id!, key, title, `Everyone in Saltmarsh Studio, ${who ? `guests of the project, and ${person(who).name}` : 'and guests of the project'}`, who && person(who).name, due && new Date(due).setUTCHours(12, 0, 0, 0))),
+    makePage: ({ id }, { key, title, audience, ...rest }) => this.inDeft(`page ${key}`, { title, audience, ...rest }, () => this.link('page', id!, key, title, audience === 'me' ? 'Only you' : 'Everyone in Saltmarsh Studio, but no guests')),
+    keepFile: ({ id }, { key, message, file }) => { this.need('files'); return this.inDeft(`keep ${key}`, { message, file }, () => this.link('file', id!, key, this.get(id!).messages.flatMap((one) => one.files).find((one) => one.id === file)?.name ?? 'File', 'You, and people you share your drive with', null, null, { message, file })); },
+    makeEvent: ({ id }, { key, title, start, ...rest }) => { this.need('events'); return this.inDeft(`event ${key}`, { title, start, ...rest }, () => this.link('event', id!, key, title, 'Only you', null, start)); },
     links: ({ id }) => ({ links: this.links.filter((one) => one.thread === id).reverse() }),
     panel: ({ id }) => {
       const held = this.get(id!), them = (held.messages.findLast((one) => !one.mine && ![...PEOPLE.values()].some((x) => x.team && x.email === one.from.email)) ?? held.messages.findLast((one) => !one.mine))?.from ?? held.messages[0]!.to[0]!;
@@ -977,15 +977,18 @@ export class StandIn {
   private listOf(mailbox: string) { return [...JSON.stringify([...this.access.get(mailbox) ?? []].sort())].reduce((n, one) => (n * 31 + one.charCodeAt(0)) >>> 0, 7).toString(36); }
   /** The list of people of a mailbox is another one now. */
   private told(mailbox: string) { const box = this.boxes.find((one) => one.id === mailbox)!; if (!box.shared && !box.names) box.names = namesFor(box); box.shared = this.access.get(mailbox)!.size > 1; this.letGo(mailbox); if (this.rulesHere(mailbox).some((one) => one.then.give !== undefined)) this.tell({ is: 'rules', mailbox }); this.tell({ is: 'mailbox', mailbox: this.box(mailbox) }); }
-  /** Makes a thing in Deft once. `loseDeft`: it is made, or not, and nobody can say which. */
-  private inDeft(key: string, make: () => DeftLink): DeftLink {
+  private readonly wishes = new Map<string, string>();
+  /** Makes a thing in Deft once. `loseDeft`: it is made, or not, and nobody can say which. `earlier`: it was made before, with another wish. */
+  private inDeft(key: string, wish: object, make: () => DeftLink): DeftLink {
+    const is = JSON.stringify(wish), made = () => { if (!this.wishes.has(key)) this.wishes.set(key, is); return this.once(key, make); };
     this.away();
     const lost = this.loseDeft;
     this.loseDeft = null;
-    if (lost === 'made') this.once(key, make);
+    if (lost === 'made') made();
     if (lost === 'too much since') throw new Refuse(409, 'cannot-find', 'So much was made in Deft since that nobody can say whether this is there.', 'Look there. If it is missing, make it anew.');
     if (lost) throw new Refuse(409, 'not-known', 'Nobody can say whether this is in Deft already.', 'Look there. If it is missing, make it anew.');
-    return this.once(key, make);
+    const link = made();
+    return this.wishes.get(key) === is ? link : { ...link, earlier: true };
   }
   private away() { if (this.options.away || this.deftAway) throw new Refuse(503, 'deft-away', 'Deft can not be reached right now.', 'What is already here can be read. Try the rest again in a moment.'); }
   private asks(what: 'files' | 'events' | 'defty') { return (this.options.asks ?? false) && !this.allowed.has(what); }

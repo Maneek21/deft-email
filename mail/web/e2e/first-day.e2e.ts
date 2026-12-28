@@ -1,7 +1,7 @@
 /** What somebody expects who comes from another mail program and opens this one for the first time. */
 import { expect, type Page } from '@playwright/test';
 import { command, editor, goTo, openSettings } from './hand.ts';
-import { current, drafts, isPhone, open, openRow, put, row, settled, standInOnly, test, turn } from './page.ts';
+import { current, drafts, isPhone, lines, open, openRow, put, row, settled, standInOnly, test, turn } from './page.ts';
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
 const wider = async (page: Page) => { await page.setViewportSize({ width: 1440, height: 900 }); await button(page, 'Wide menu').click(); };
@@ -284,6 +284,66 @@ test('an address that is typed ahead ends with Tab or Enter as in the line itsel
   await goTo(page, 'Drafts');
   await page.locator('.row', { hasText: 'dora' }).locator('[data-main]').click();
   await expect(chips).toHaveText([/dora@post\.example/]);
+  quiet.length = 0;
+});
+test('an address typed ahead is taken back with Backspace, may stand there twice, and has a name before it, as in the line itself', async ({ page }) => {
+  test.skip(isPhone(page));
+  let come!: () => void;
+  const away = new Promise<void>((go) => { come = go; });
+  await page.route('**/Thread-*.js', async (route) => { await away; await route.continue(); });
+  await open(page);
+  await expect(page.locator('.row[data-row]').first()).toBeVisible();
+  await page.keyboard.press('c');
+  // Finished and taken back, finished with a space behind it, with a name, and begun a second time.
+  await page.keyboard.type('ada@post.example'); await page.keyboard.press('Tab'); await page.keyboard.press('Backspace');
+  await page.keyboard.type('bo@post.example '); await page.keyboard.press('Tab');
+  await page.keyboard.type('Cy Moss <cy@post.example>'); await page.keyboard.press('Enter');
+  await page.keyboard.type('dora@post.co'); await page.keyboard.press('Tab');
+  await page.keyboard.type('dora@post.co');
+  come();
+  const to = page.getByLabel('To', { exact: true }), chips = page.locator('.to-chip');
+  await expect(to).toBeFocused();
+  await expect(to).toHaveValue('dora@post.co');
+  await expect(chips).toHaveText([/bo@post\.example/, /Cy Moss/, /dora@post\.co/]);
+  await expect(page.locator('.to-chip[data-bad]')).toHaveCount(0);
+  await page.keyboard.type('m,');
+  await expect(chips).toHaveText([/bo@post\.example/, /Cy Moss/, /dora@post\.co/, /dora@post\.com/]);
+});
+test('Backspace takes out nobody that another window has put in while the editor is still away', async ({ page, quiet }) => {
+  standInOnly(page, 'another window writes in the same draft');
+  test.skip(isPhone(page));
+  let come!: () => void, away = new Promise<void>((go) => { come = go; });
+  await page.route('**/Thread-*.js', async (route) => { await away; await route.continue().catch(() => {}); });
+  await open(page);
+  await expect(page.locator('.row[data-row]').first()).toBeVisible();
+  await page.keyboard.press('c'); await page.keyboard.type('ada@post.example'); await page.keyboard.press('Tab');
+  await expect.poll(() => page.evaluate(() => window.standIn.draftList().some((one) => one.to.some((x) => x.email === 'ada@post.example')))).toBe(true);
+  await page.evaluate(() => { const it = window.standIn as unknown as { drafts: Map<string, { to: { name: string; email: string }[]; revision: number; savedAt: number }>; now: () => number; tell: (event: object) => void }, one = [...it.drafts.values()].find((one) => one.to.some((x) => x.email === 'ada@post.example'))!; one.to = [...one.to, { name: '', email: 'bo@post.example' }]; one.revision++; one.savedAt = it.now(); it.tell({ is: 'draft', draft: { ...one } }); });
+  const last = () => page.evaluate(() => window.standIn.draftList().flatMap((one) => (one.to.some((x) => /@post\.example$/.test(x.email)) ? [one.to.map((x) => x.email)] : [])));
+  await expect.poll(last).toEqual([['ada@post.example', 'bo@post.example']]);
+  await page.waitForTimeout(300);
+  await page.keyboard.press('Backspace');
+  await expect.poll(last).toEqual([['bo@post.example']]);
+  come();
+  await expect(page.locator('.to-chip')).toHaveText([/bo@post\.example/]);
+  quiet.length = 0;
+});
+test('an address that was typed ahead twice stands there once, also when the page was loaded anew in between', async ({ page, quiet }) => {
+  test.skip(isPhone(page));
+  let come!: () => void, away = new Promise<void>((go) => { come = go; });
+  await page.route('**/Thread-*.js', async (route) => { await away; await route.continue().catch(() => {}); });
+  await open(page);
+  await expect(page.locator('.row[data-row]').first()).toBeVisible();
+  await page.keyboard.press('c'); await page.keyboard.type('bo@post.example'); await page.keyboard.press('Tab');
+  await page.keyboard.type('cy@post.example'); await page.keyboard.press('Tab'); await page.keyboard.type('cy@post.example'); await page.keyboard.press('Tab');
+  await expect.poll(async () => (await lines(page)).some((one) => /^(PUT|POST) \/api\/drafts/.test(one.line) && /cy@post.*cy@post/.test(JSON.stringify(one.body)))).toBe(true);
+  const late = come;
+  away = Promise.resolve();
+  await page.reload();
+  late();
+  await goTo(page, 'Drafts');
+  await page.locator('.row', { hasText: 'cy@' }).first().locator('[data-main]').click();
+  await expect(page.locator('.to-chip')).toHaveText([/bo@post\.example/, /cy@post\.example/]);
   quiet.length = 0;
 });
 test('what is typed before the editor and the store are here is there after a reload, and Tab goes on to other buttons', async ({ page, quiet }) => {

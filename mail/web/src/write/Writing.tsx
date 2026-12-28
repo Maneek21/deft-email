@@ -21,7 +21,7 @@ import '../replies/replies.css';
 import { IconButton, MenuButton, usePhone, type MenuItem } from '../ui/bits.tsx';
 import { DeftyMark } from '../ui/Dialog.tsx';
 import { NotNow } from '../agents/asks.tsx';
-import { isAddress, withAddress } from './address.ts';
+import { isAddress, newOnes, readList, withAddress } from './address.ts';
 import { Attached } from './Attached.tsx';
 import { countPeople, MANY_PEOPLE, stops, tooBig, type Stop } from './check.ts';
 import { goes, sendDraft } from './going.ts';
@@ -77,7 +77,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   /** An answer that was begun before the text of its mail was here lacks what it answers, and whom it goes to. */
   const lacks = mode !== 'new' && !answers && !one.draft?.writtenBy && !one.author && one.body.thread, comes = Boolean(lacks && thread?.id === lacks && thread.messages.length);
   /** What was typed before this editor was here stands in it already, and the next letter goes on with it: in the text, or in the line To. */
-  const [early] = useState(() => (begins.ahead?.key === one.key ? begins.ahead : null)), ahead = early !== null && !early.to, /** An address that is not finished goes on in the field, and is no chip before it is. */ [half] = useState(() => (early?.to && early.text.split(/[,;] */).at(-1)) || ''), /** The keyboard goes to the text, and not to the line To. */ inText = Boolean((to.length && !early?.to) || lacks || ahead), [late, setLate] = useState(false);
+  const [early] = useState(() => (begins.ahead?.key === one.key ? begins.ahead : null)), ahead = early !== null && !early.to, /** An address that is not finished goes on in the field, and is no chip before it is. */ [half] = useState(() => (early?.to ? early.text : '')), /** The keyboard goes to the text, and not to the line To. */ inText = Boolean((to.length && !early?.to) || lacks || ahead), [late, setLate] = useState(false);
   /** The server has no such thread any more, and takes no answer to a mail that is not there. The words can still go. */
   const orphan = useMail((m) => { const its = one.body.thread; return Boolean(its && !m.book.row(its) && m.missing.get(its)?.status === 404); });
   /** The answered thread leaves the inbox with this mail: whether it can, and whether Send does it by itself. The other of the two is there for one time. */
@@ -101,7 +101,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   const here = useRef(id);
   here.current = id;
   /** What was passed with "Send anyway". Anything that changes is asked about again. */
-  const accepted = useRef(new Set<string>()), goAt = useRef<number | undefined>(undefined), turned = useRef(false);
+  const accepted = useRef(new Set<string>()), turned = useRef(false), /** The hour that was chosen for it, once something stood in the way: it still goes then, also when this closes and opens again. */ [hour, turnHour] = useState(() => mail.hours.get(one.key) ?? null), setHour = (at: number | null) => { if (at === null) mail.hours.delete(one.key); else mail.hours.set(one.key, at); turnHour(at); };
   const write = (change: Partial<Body>) => { setStop(null); setBad(null); accepted.current.clear(); if (change.to || change.cc || change.bcc) mail.counted.delete(id); mail.drafts.write(id, change); };
   const keep = useCallback(() => {
     clearTimeout(timer.current);
@@ -126,7 +126,8 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   }, [keep]);
   // An answer was asked for, and no new message (that one says where its letters go, `to`). What it would have been needs the mail, and there is another one already.
   useEffect(() => { if (early && early.to === undefined && mode === 'new') toast('The mail is not here yet, so this is a message of its own.'); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useLayoutEffect(() => { if (half) mail.drafts.write(id, { to: to.filter((one) => one.email !== half) }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // What was typed before there was an editor went in as it was. Nobody stands there twice, also when the page was loaded anew since.
+  useLayoutEffect(() => { if (!to.length || (!early && one.draft?.writtenBy)) return; const at = half ? to.findLastIndex((x) => x.email === half.trim()) : -1, now = newOnes(early?.to ? to.filter((_, i) => i !== at).flatMap((x) => (x.name || isAddress(x.email) ? [x] : readList(x.email))) : to, []); if (JSON.stringify(now) !== JSON.stringify(to)) mail.drafts.write(id, { to: now }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // Mostly it comes at once, and then nothing has to be said.
   useEffect(() => { const clock = setTimeout(() => setLate(true), 700); return () => clearTimeout(clock); }, []);
   // With the text comes the rest. Whoever was added by hand stays.
@@ -215,13 +216,15 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
 
   // ── Going ──
   /** `since`: when the person saw the mail that they send, if that was before this press. `other`: it goes the other way this one time, with the thread archived or left where it is. */
-  const go = (at?: number, since = performance.now() - MOMENT, other = false) => {
+  const go = (at = hour ?? undefined, since = performance.now() - MOMENT, other = false) => {
+    setHour(at ?? null);
+    if (at && at <= Date.now()) { setHour(null); return setStop({ id: 'changed', text: 'Not sent. The hour you chose has passed. Choose another one, or press Send again and it goes now.', anyway: false }); }
     // Later than that they can have been somewhere else all the while. So it is said once in any case.
     const justNow = came.current > since || isNews(mail.drafts.all.get(id)?.draft ?? null);
     if (justNow || unsaid.current) { unsaid.current = false; return setStop({ id: 'changed', text: `Not sent. ${by} has changed this draft ${justNow ? 'just now' : 'since you opened it'}. Read it, then press Send again.`, anyway: false }); }
     takeIn(); keep();
     if (lacks && !orphan) return setStop({ id: 'lacks', text: `The mail you ${mode === 'forward' ? 'forward' : 'answer'} is not here yet. Send this when it is.`, anyway: false });
-    goAt.current = at; turned.current = other;
+    turned.current = other;
     if (orphan) mail.drafts.write(id, { mode: 'new', thread: null, answers: null, files: files.filter((file) => !one.start?.files?.some((x) => x.id === file.id)) });
     const now = mail.drafts.all.get(id);
     if (!now) return;
@@ -235,7 +238,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
     const first = all.find((x) => !x.anyway || !accepted.current.has(x.id)) ?? null;
     // What the page said under the answer is what goes, also when the text of the answered mail is there again by then.
     if (!first && quote && mode !== 'forward' && thread?.messages.some((x) => x.id === answers && x.missing)) mail.drafts.write(id, { quote: false });
-    if (!first) return void sendDraft(id, { sure: now.mayHaveGone !== null, ...(at ? { goAt: at } : {}), ...(count > MANY_PEOPLE ? { people: count } : {}), archive: canArchive && archives !== other });
+    if (!first) { setHour(null); return void sendDraft(id, { sure: now.mayHaveGone !== null, ...(at ? { goAt: at } : {}), ...(count > MANY_PEOPLE ? { people: count } : {}), archive: canArchive && archives !== other }); }
     setStop(first);
     if (first.id !== 'nobody' && first.id !== 'wrong') return;
     // Said at the line where it is wrong, too.
@@ -244,7 +247,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
     setBad({ line, text: first.text }); focusOn(line);
   };
   const copyTo = (line: 'cc' | 'bcc') => { setFull(true); if (line === 'cc') setCopies(true); else setBlind(true); focusOn(line); };
-  const anyway = () => { if (stop && stop.id !== 'two') accepted.current.add(stop.id); go(goAt.current, undefined, turned.current); };
+  const anyway = () => { if (stop && stop.id !== 'two') accepted.current.add(stop.id); go(undefined, undefined, turned.current); };
   const pickTime = () => { const since = performance.now() - MOMENT; set({ overlay: { kind: 'later', title: 'Send later', verb: 'Send', anchor: later.current!.getBoundingClientRect(), run: (at) => go(at, since), ...(canArchive ? { once: { label: once, icon: archives ? Send : Archive, run: () => go(undefined, since, true) } } : {}) } }); };
   // The keyboard goes back in the same step: what is opened right after this keeps it.
   const close = () => { takeIn(); keep(); flushSync(closeWriting); if (!get().writing) ['[data-thread-scroll]', `.row[data-row="${CSS.escape(id)}"] [data-main]`, '.row[data-current="true"] [data-main]', '.row [data-main][tabindex="0"]'].map((what) => document.querySelector<HTMLElement>(what)).find(Boolean)?.focus(); };
@@ -319,6 +322,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
       {stop ? <StopLine key={stop.id} text={stop.text} button={stop.id === 'two' ? 'Look at both' : stop.id === 'many' ? 'Send to all of them' : stop.id === 'early' ? 'Choose another day' : stop.anyway ? 'Send anyway' : null} press={stop.id === 'two' ? onBoth : stop.id === 'early' ? pickRemind : anyway} other={stop.id === 'may-have-gone' ? { name: 'Look in Sent', run: () => { keep(); goTo('sent'); } } : null} grab={stop.anyway || stop.id === 'two' || stop.id === 'early'} />
         : big ? <StopLine text={big} button={null} press={anyway} other={null} grab={false} /> : two ? <StopLine text={NO_STOP.text} button="Look at both" press={onBoth} other={null} grab={false} /> : one.mayHaveGone ? <StopLine text={one.mayHaveGone} button={null} press={onBoth} other={{ name: 'Look in Sent', run: () => { keep(); goTo('sent'); } }} grab={false} /> : null}
       {remind && <p className="remind-line"><Bell size={13} strokeWidth={1.7} aria-hidden="true" /><button type="button" className="plain" aria-label={`${remindWords(remind)} Change`} onClick={pickRemind}>{remindWords(remind)}</button><IconButton icon={X} size={12} className="tiny" label="Do not remind me" onClick={() => leaves(() => write({ remind: null }))} /></p>}
+      {hour !== null && <p className="remind-line"><Clock size={13} strokeWidth={1.7} aria-hidden="true" /><button type="button" className="plain" aria-label={`Goes out ${whenIn(hour)}, once you press Send. Change`} onClick={pickTime}>Goes out {whenIn(hour)}, once you press Send.</button><IconButton icon={X} size={12} className="tiny" label="Do not wait until then" onClick={() => leaves(() => setHour(null))} /></p>}
       <div className="composer-foot">
         <Tools marks={marks} run={run} phone={phone} others={[{ id: 'attach', icon: Paperclip, label: 'Attach files', run: () => pick.current!.click() }, { id: 'picture', icon: ImagePlus, label: 'Picture in the text', run: () => pickPicture.current!.click(), wide: true }, { id: 'replies', icon: MessageSquareText, label: 'Saved replies', run: openReplies, wide: true }]} />
         <input ref={pick} type="file" multiple hidden aria-label="Files to attach" onChange={(event) => { attach(event.target.files); event.target.value = ''; }} /><input ref={pickPicture} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden aria-label="Pictures for the text" onChange={(event) => { picture(event.target.files); event.target.value = ''; }} />
