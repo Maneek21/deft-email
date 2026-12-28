@@ -569,7 +569,8 @@ test('two threads are one now, and the card opens for that one', async ({ page }
   await open(page); await typeTask(page, 'ravi');
   await runsOut(page); await turn(page, 'join', 'lena', 'ravi'); await back(page);
   await expect(page.locator('#task-title')).toHaveValue('Ask for a cooler grey');
-  await expect(dialog(page, 'New task')).toContainText('/t/lena');
+  await dialog(page, 'New task').getByRole('button', { name: /^Create task/ }).click();
+  await expect.poll(async () => (await asked(page, /\/lena\/task$/)).map((one) => (one.body as { text: string }).text)).toEqual([expect.stringMatching(/\/t\/lena\b/)]);
 });
 
 test('a window that closes before the form could be there gives the words back too', async ({ page }) => {

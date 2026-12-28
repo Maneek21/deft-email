@@ -1,9 +1,9 @@
 /** "Give to": who may answer in this mailbox, and nobody. Typing narrows it, and one press gives it. */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CircleDashed } from 'lucide-react';
 import { mail, useMail } from '../lib/store.ts';
 import { Avatar, usePhone } from '../ui/bits.tsx';
 import { Menu } from '../ui/Floating.tsx';
+import { NobodyIcon } from '../ui/Shell.tsx';
 import { give, takers } from './give.ts';
 import './team.css';
 
@@ -23,7 +23,7 @@ export function Give({ ids, anchor, onClose }: { ids: string[]; anchor: DOMRect 
     <input className="input" role="combobox" aria-expanded="true" aria-controls="give-list" aria-activedescendant={here >= 0 ? `give-${here}` : undefined} aria-label="A name" placeholder="A name" autoComplete="off" autoCapitalize="off" spellCheck={false} value={text} onChange={(event) => { setText(event.target.value); setAt(null); }}
       onKeyDown={(event) => { if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); if (some.length) setAt(event.key === 'ArrowDown' ? (here + 1) % some.length : (Math.max(here, 0) || some.length) - 1); } if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); run(here); } }} />
     <div ref={list} id="give-list" className="give-list" role="listbox" aria-label="Who can have it" tabIndex={-1}>{some.map((one, i) => <div key={one?.id ?? ''} id={`give-${i}`} role="option" aria-selected={i === here} className="palette-row" onPointerMove={() => { if (!phone && here !== i) setAt(i); }} onClick={() => run(i)}>
-      {one ? <Avatar who={one} size={24} /> : <CircleDashed size={24} strokeWidth={1.25} aria-hidden="true" />}<span className="grow ellipsis">{one?.says ?? 'Nobody'}{one && twice(one.says) && <span className="quiet small-text"> {one.email}</span>}</span>{has(one) && <span className="quiet small-text">{one ? 'Has it' : 'Now'}</span>}</div>)}</div>
+      {one ? <Avatar who={one} size={24} /> : <NobodyIcon size={24} strokeWidth={1.25} aria-hidden="true" />}<span className="grow ellipsis">{one?.says ?? 'Nobody'}{one && twice(one.says) && <span className="quiet small-text"> {one.email}</span>}</span>{has(one) && <span className="quiet small-text">{one ? 'Has it' : 'Now'}</span>}</div>)}</div>
     {!some.length && <p className="quiet small-text" role="status">Nobody of that name may answer {boxes > 1 ? 'in all of these mailboxes' : 'in this mailbox'}.</p>}
   </div> }]} />;
 }
