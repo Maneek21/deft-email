@@ -42,7 +42,7 @@ export const SECOND_STATES: State[] = [
   { name: 's04-sending-and-archiving', go: async (page) => { await answered('Send and archive')(page); await button(page, 'Send and archive').click(); await expect(toasts(page)).toContainText('Sending and archiving'); } },
   { name: 's05-archived-later', go: async (page) => { await alwaysArchive(page); await answered('Send, keep in the inbox')(page); await button(page, /^Tomorrow morning/).click(); await expect(page.locator('.delivery').first()).toContainText('and this thread is archived'); } },
   { name: 's06-muted', go: async (page) => { await mute(page, 'ravi'); await page.evaluate(() => { location.hash = '#/t/ravi'; }); await expect(page.locator('.thread-head')).toContainText('Muted'); } },
-  { name: 's07-muted-found', go: async (page) => { await mute(page, 'ravi'); if (isPhone(page)) await button(page, 'Search').click(); else await page.keyboard.press('/'); await page.keyboard.type('is:muted'); await expect(row(page, 'ravi')).toContainText('Muted'); } },
+  { name: 's07-muted-found', go: async (page) => { await mute(page, 'ravi'); await page.waitForFunction(() => (window.standIn as unknown as { threads: Map<string, { muted?: boolean }> }).threads.get('ravi')?.muted); if (isPhone(page)) await button(page, 'Search').click(); else await page.keyboard.press('/'); await page.keyboard.type('is:muted'); await expect(row(page, 'ravi')).toContainText('Muted'); } },
   { name: 's08-time-typed', go: typed('fri 9') },
   { name: 's09-time-with-the-ready-ones', go: typed('mon') },
   { name: 's10-time-not-understood', go: typed('soon') },

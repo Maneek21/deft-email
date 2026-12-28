@@ -1,7 +1,6 @@
 /** Drafts in several tabs and on several devices: one record for each, nothing written over, never three versions out of two. */
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import type { Draft } from '../../../shared/types.ts';
-import { addFiles, cancelFile } from './upload.ts';
 import { same } from './versions.ts';
 import { Browser, file, inside, settle, texts, until, write, type Tab } from './stand-in/browser.ts';
 import { addFiles, cancelFile } from './upload.ts';
