@@ -134,7 +134,9 @@ Extra probes for addresses typed before the editor is there (its file was held b
 - The same address twice, and the page loaded anew before the editor has come: it stands there twice, and the mail that left was addressed to `ann@far.example, ann@far.example` (3 of 3). When the editor comes, or in the line itself, it stands there once. mail/web/src/write/index.tsx:88-96, the check is only in mail/web/src/write/Writing.tsx:124.
 - A name with an address (`Ann Lee <ann@far.example>`, also `Ann Lee ann@far.example`), and the page loaded anew before the editor has come: opened out of Drafts it stands there whole as "not an email address", and Send stops with these words (3 of 3). Nothing is lost, the person has to press it and finish it again. When the editor comes in the same page it is read as name and address. Same place in the code.
 - A name with a comma in it (`Lee, Ann <ann@far.example>`, also in quotes): becomes two, "Lee" as no address and Ann with hers, in the line itself too. mail/web/src/write/People.tsx (`onKey`, the comma finishes).
-- Another tab adds an address while the editor is not there: both stay when the first tab goes on typing or finishes a half address.
+- Another tab adds an address while the editor is not there: both stay when the first tab goes on typing, finishes a half address, or loads the page anew (3 of 3 each).
+- The same draft open in two tabs with the editor there, an address added in the second while the first has one finished or half typed, in To, Cc and Bcc, normal and slow network: all addresses are kept (36 of 36).
+- All ten ways to write a mail or an answer were run ten more times each, alone, with reload, tab, back and expired (wide, normal): kept 400 of 400.
 
 ## Asked, fine
 
@@ -147,6 +149,7 @@ Extra probes for addresses typed before the editor is there (its file was held b
 
 ## Faults of the test
 
+- twotabs for new-cc and new-bcc at every speed, new-to at the slow network, new-subject at the slow server and the slow network: nothing that the second tab should have typed is on the server afterwards, and the test does not say whether it was typed at all, because it swallows that error. The word of the first tab was kept. mail/test/e2e/hand/typing.e2e.ts:268. For To, Cc and Bcc it was looked at with an extra probe that checks that the address stands in the second tab: kept 36 of 36 (see above). For the subject it was not.
 - defty and defty-says at the slow server (back, reload, tab, expired), away and away-days at the slow network (back, reload, tab): the test presses the key before the page knows that Defty is offered, or does not wait until the window is there. It says "lost" without having looked. These 14 cells are counted below as they were with a repaired copy. mail/test/e2e/hand/typing.e2e.ts:123, :149 and :150.
 - new-to twotabs: the test does not hear the question about the versions, because its words stand in a heading that comes later or begin with a number, and says "twice" or "wrong place". mail/test/e2e/hand/typing.e2e.ts:191.
 - new-text on the phone, all of its cells: the offered person lies over the line Subject after the address was typed, and the test waits in vain to press it. mail/test/e2e/hand/typing.e2e.ts:129.
@@ -155,4 +158,6 @@ Extra probes for addresses typed before the editor is there (its file was held b
 
 ## Not run
 
+- The test looks whether the words are in the mail that left, and how often. It does not look whom the mail goes to.
+- A phone has no keys for typing ahead of the editor, so those probes ran on the wide screen only. The places other than mails and answers (settings, windows, note, Defty) are not asked on the phone by this test.
 - Firefox and WebKit: Playwright could not download them here, the network of this machine does not allow its hosts.
