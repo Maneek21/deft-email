@@ -3,7 +3,8 @@ import { expect, type Page } from '@playwright/test';
 import { newTask } from './deft-states.ts';
 import { ask, asked, NOES, panel, say } from './defty-states.ts';
 import { composer, editor, reply, saved, toasts } from './hand.ts';
-import { drafts, heard, isPhone, lines, open, openRow, put, row, test, turn } from './page.ts';
+import { drafts, heard, isPhone, lines, open, openRow, put, row, standInOnly, test, turn } from './page.ts';
+import { signIn } from './signed-out-states.ts';
 
 const field = (page: Page) => panel(page).getByLabel('What should Defty do?'), button = (page: Page, name: string) => panel(page).getByRole('button', { name, exact: true });
 /** What went to the server with each question. */
@@ -28,12 +29,12 @@ test('nothing is asked before a press, and the press names what is read and wher
   const [one] = await questions(page);
   expect(one).toMatchObject({ want: 'ask', text: 'What does it cost?', to: 'place-1', answers: null, begun: false });
   expect(one!.messages).toHaveLength(12);
-  // The answer goes with the panel.
+  // Closing it asks nothing again: the answer is there, and the field is free for the next question.
   await button(page, 'Close Defty').click();
   await expect(box).toHaveCount(0);
   await page.getByRole('button', { name: 'Ask Defty' }).click();
   await expect(box).toContainText('text goes to');
-  await expect(box).not.toContainText('Thursday at 10');
+  await expect(box).toContainText('Thursday at 10');
   await expect(field(page)).toHaveValue('');
   expect([await asked(page), await drafts(page)]).toEqual([1, before]);
 });
@@ -105,6 +106,11 @@ test('what comes under a pointer that rests after a press says nothing by itself
   await openRow(page, 'home');
   // A draft of Defty opens where the button of the panel was, with buttons of its own. Here one comes where nothing was.
   const here = (await page.locator('.place-title').first().boundingBox())!, x = Math.round(here.x + 30), y = Math.round(here.y + here.height / 2), tip = page.locator('.tooltip');
+  // What shows tips comes when the page is quiet, later on a slow computer. Without it nothing here would say anything.
+  await expect(async () => { await page.mouse.move(x, y); await page.getByRole('button', { name: 'Ask Defty' }).hover(); await page.clock.runFor(2000); await expect(tip).toHaveCount(1, { timeout: 500 }); }).toPass();
+  await page.mouse.move(x, y);
+  await page.clock.runFor(2000);
+  await expect(tip).toHaveCount(0);
   await page.mouse.click(x, y);
   await page.evaluate(([x, y]) => { const one = document.createElement('button'); one.dataset.tip = 'Leave it out'; one.setAttribute('style', `position:fixed;z-index:99;left:${x! - 20}px;top:${y! - 20}px;width:40px;height:40px`); document.body.append(one); }, [x, y]);
   await expect.poll(() => page.evaluate(() => document.querySelector('[data-tip="Leave it out"]')!.matches(':hover'))).toBe(true);
@@ -653,6 +659,79 @@ test('mail that Defty did not read: the text comes without a draft, and begins o
   await button(page, 'Put it into my reply').click();
   await expect(editor(page)).toHaveText('Yes, that works for us. Shall we say Thursday at 10?');
   await expect(composer(page)).not.toContainText('Written by Defty');
+});
+
+test('an answer is there again after the panel was closed, also by mistake, and is asked for once', async ({ page }) => {
+  await open(page, 'defty');
+  await say(page, { says: 'Three samples, by Friday.' });
+  const answer = panel(page).getByText('Three samples, by Friday.'), again = () => page.getByRole('button', { name: 'Ask Defty' }).click();
+  await ask(page);
+  await field(page).fill('Which samples?');
+  await button(page, 'Ask').click();
+  await expect(answer).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel(page)).toHaveCount(0);
+  await again();
+  await expect(answer).toBeVisible();
+  await expect(panel(page).locator('.defty-asked')).toHaveText('Which samples?');
+  // It belongs to this mail, and not to the next one.
+  await openNext(page);
+  await again();
+  await expect(field(page)).toBeVisible();
+  await expect(panel(page).locator('.defty-says')).toHaveCount(0);
+  if (isPhone(page)) await page.getByRole('button', { name: 'Previous thread' }).click(); else await row(page, 'home').locator('[data-main]').click();
+  await expect(page.locator('.thread')).toBeVisible();
+  await again();
+  await expect(answer).toBeVisible();
+  expect(await asked(page)).toBe(1);
+  // Another message has come: what was said before may not be true any more.
+  await page.keyboard.press('Escape');
+  await turn(page, 'arriveOn', 'home', 'Make it five samples.');
+  await expect(page.locator('.mail-frame').last().contentFrame().getByText('Make it five samples.')).toBeVisible();
+  await again();
+  await expect(field(page)).toBeVisible();
+  await expect(panel(page).locator('.defty-says')).toHaveCount(0);
+});
+
+test('an answer that stood there before the newest message had come goes when it comes', async ({ page }) => {
+  standInOnly(page, 'a message that is slow to come');
+  await open(page, 'defty'); await say(page, { says: 'Three samples, by Friday.' });
+  const answer = panel(page).getByText('Three samples, by Friday.');
+  await ask(page); await button(page, 'What was agreed?').click();
+  await expect(answer).toBeVisible();
+  await page.keyboard.press('Escape');
+  // However often it is asked for.
+  await page.evaluate(() => { const { standIn } = window, real = standIn.fetch; let come!: () => void; const comes = new Promise<void>((go) => { come = go; }); standIn.fetch = async (url, init) => { if (/\/threads\/home$/.test(String(url))) { Object.assign(window, { come }); await comes; } return real(url, init); }; });
+  await turn(page, 'arriveOn', 'home', 'Make it five samples.');
+  await page.waitForFunction(() => 'come' in window);
+  await page.getByRole('button', { name: 'Ask Defty' }).click();
+  await expect(answer).toBeVisible();
+  await page.evaluate(() => { (window as unknown as { come(): void }).come(); });
+  await expect(answer).toHaveCount(0);
+  await expect(field(page)).toBeVisible();
+});
+
+test('an answer goes with the sign-in, and when it was put into a reply', async ({ page }) => {
+  await open(page, 'defty');
+  await say(page, { newer: 'Ana', says: 'Friday is fine.' });
+  await ask(page);
+  await button(page, 'What was agreed?').click();
+  await expect(panel(page).getByText('Friday is fine.')).toBeVisible();
+  await button(page, 'Put it into my reply').click();
+  await expect(editor(page)).toContainText('Friday is fine.');
+  await uncover(page);
+  await page.getByRole('button', { name: 'Ask Defty' }).click();
+  await expect(field(page)).toBeVisible();
+  await expect(panel(page).locator('.defty-says')).toHaveCount(0);
+  await button(page, 'What was agreed?').click();
+  await expect(panel(page).getByText('Friday is fine.')).toBeVisible();
+  await turn(page, 'signOutAll', 'ended');
+  await expect(page.getByRole('button', { name: /Sign in with Deft/ })).toBeVisible();
+  await signIn(page);
+  await openRow(page, 'home');
+  await page.getByRole('button', { name: 'Ask Defty' }).click();
+  await expect(field(page)).toBeVisible();
+  await expect(panel(page).locator('.defty-says')).toHaveCount(0);
 });
 
 test('the text can be copied', async ({ page, context }) => {

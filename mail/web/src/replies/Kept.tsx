@@ -6,6 +6,7 @@ import type { Mailbox, Reply } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
 import { dismiss, mail, sends, toast, useMail, type Overlay } from '../lib/store.ts';
 import { why } from '../lib/why.ts';
+import { came, cameLike, useCame } from '../setup/forms.ts';
 import { closeWindow, fields, useLeave, useSaving } from '../setup/unsaved.ts';
 import { IconButton, usePhone } from '../ui/bits.tsx';
 import { Dialog } from '../ui/Dialog.tsx';
@@ -21,7 +22,7 @@ const useManaged = () => { const boxes = useMail((m) => m.me?.mailboxes) ?? NONE
 const show = (change: (all: Reply[]) => Reply[]) => mail.setReplies(change(mail.replies ?? []));
 /** Behind the last one of its list, or in front of `before`. */
 const placed = (all: Reply[], one: Reply, before: string | null) => { const rest = all.filter((x) => x.id !== one.id), at = before === null ? -1 : rest.findIndex((x) => x.id === before), last = rest.findLastIndex((x) => x.mailbox === one.mailbox); return rest.toSpliced(at >= 0 ? at : last >= 0 ? last + 1 : one.mailbox === null ? 0 : rest.length, 0, one); };
-const make = async (one: { name: string; html: string; mailbox: string | null }, before: string | null = null) => { const made = await mail.call('newReply', { in: { key: crypto.randomUUID(), ...one, ...(before === null ? {} : { before }) } }); show((all) => placed(all, made, before)); return made; };
+const make = async (one: { /** The same press once more makes nothing twice, also when a sign-in ran out between the two. */ key?: string; name: string; html: string; mailbox: string | null }, before: string | null = null) => { const made = await mail.call('newReply', { in: { key: crypto.randomUUID(), ...one, ...(before === null ? {} : { before }) } }); show((all) => placed(all, made, before)); return made; };
 /** The one the person was looking at. Not when somebody has changed it since. */
 const drop = async ({ id, version }: Reply) => { await mail.call('dropReply', { at: { id }, in: { seen: version } }); show((all) => all.filter((one) => one.id !== id)); };
 /** With those that are open here and that somebody has deleted meanwhile: what was typed in them stays. Each stands where it stood. */
@@ -34,18 +35,22 @@ function ForWhom({ value, boxes, onChange }: { value: string | null; boxes: Mail
   return boxes.length ? <label>Who can use it<select className="input" value={value ?? ''} onChange={(event) => onChange(event.target.value || null)}><option value="">Only you</option>{boxes.map((one) => <option key={one.id} value={one.id}>Everybody who sends from {one.name}</option>)}</select></label> : null;
 }
 
+/** Whoever manages that mailbox no more keeps it for themselves. */
+const stillFor = (boxes: Mailbox[], was: { who: string | null } | undefined): string | null => boxes.find((one) => one.id === was?.who)?.id ?? null;
+
 /** "Save as reply": it only asks for a name. `box`: the mailbox one writes from. */
 export function SaveReply({ overlay }: { overlay: Extract<Overlay, { kind: 'save-reply' }> }) {
-  const { html, lost, box } = overlay, [name, setName] = useState(''), [who, setWho] = useState<string | null>(null), form = useRef<HTMLFormElement>(null), { busy, setBusy } = useSaving(form), [wrong, setWrong] = useState(() => tooMuch(html)), boxes = useManaged().filter((one) => one.id === box), leave = useLeave(name !== '' || who !== null, () => closeWindow(overlay));
+  const was = useCame<{ name: string; who: string | null; key: string }>('save-reply'), key = useRef(was?.key ?? crypto.randomUUID()), other = () => { key.current = crypto.randomUUID(); };
+  const { html, lost, box } = overlay, [name, setName] = useState(was?.name ?? ''), boxes = useManaged().filter((one) => one.id === box), [who, setWho] = useState(() => stillFor(boxes, was)), form = useRef<HTMLFormElement>(null), { busy, setBusy } = useSaving(form), [wrong, setWrong] = useState(() => tooMuch(html)), leave = useLeave(name !== '' || who !== null, () => closeWindow(overlay), 'save-reply', () => ({ name, who, key: key.current }));
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!name.trim() || busy || tooMuch(html)) return;
     setBusy(true); setWrong('');
-    try { const made = await make({ name: name.trim(), html, mailbox: who }); closeWindow(overlay); toast(`Saved as “${made.name}”.`, { undo: back(() => drop(made)) }); } catch (error) { setWrong(why(error)); } finally { setBusy(false); }
+    try { const made = await make({ key: key.current, name: name.trim(), html, mailbox: who }); closeWindow(overlay); toast(`Saved as “${made.name}”.`, { undo: back(() => drop(made)) }); } catch (error) { setWrong(why(error)); } finally { setBusy(false); }
   };
-  return <Dialog title="Save as reply" onClose={leave} width={440} first="input"><form ref={form} className="card-form" onSubmit={(event) => void save(event)}>
-    <div {...fields(busy)}><label>Name<input className="input" value={name} maxLength={100} autoComplete="off" onChange={(event) => { setName(event.target.value); setWrong(tooMuch(html)); }} /></label>
-    <ForWhom value={who} boxes={boxes} onChange={setWho} /></div>
+  return <Dialog title="Save as reply" onClose={leave} width={440} first="input"><form ref={form} data-form="save-reply" className="card-form" onSubmit={(event) => void save(event)}>
+    <div {...fields(busy)}><label>Name<input className="input" value={name} maxLength={100} autoComplete="off" onChange={(event) => { setName(event.target.value); setWrong(tooMuch(html)); other(); }} /></label>
+    <ForWhom value={who} boxes={boxes} onChange={(box) => { setWho(box); other(); }} /></div>
     <p className="quiet small-text reply-glance">{glance({ html } as Reply)}</p>
     {lost > 0 && <p className="quiet small-text">{lost === 1 ? 'A picture stays out: it is' : `${lost} pictures stay out: they are`} not in this mail itself.</p>}
     {wrong && <p className="wrong" role="alert">{wrong}</p>}
@@ -54,14 +59,14 @@ export function SaveReply({ overlay }: { overlay: Extract<Overlay, { kind: 'save
 
 /** In the settings. Those who can not send from any mailbox have nothing to call them for. */
 export function SavedReplies() {
-  const all = useMail((m) => m.replies), boxes = useMail((m) => m.me?.mailboxes) ?? NONE, writes = boxes.some(sends), [open, setOpen] = useState<string[]>([]), more = useRef<HTMLButtonElement>(null), was = useRef(open), section = useRef<HTMLElement>(null), stood = useRef<Reply[]>([]), shown = stood.current = withOpen(all ?? [], stood.current, open), unknown = all === null, asked = useRef(false), there = (one: Reply) => unknown || all!.some((x) => x.id === one.id);
+  const all = useMail((m) => m.replies), boxes = useMail((m) => m.me?.mailboxes) ?? NONE, writes = boxes.some(sends), [open, setOpen] = useState(() => cameLike('reply ').map((name) => name.slice(6))), more = useRef<HTMLButtonElement>(null), was = useRef(open), section = useRef<HTMLElement>(null), /** One that came back into its form can be deleted by now. */ stood = useRef(open.flatMap((id) => came<Typed>(`reply ${id}`)?.reply ?? [])), shown = stood.current = withOpen(all ?? [], stood.current, open), unknown = all === null, asked = useRef(false), there = (one: Reply) => unknown || all!.some((x) => x.id === one.id);
   // Each has a form of its own, so opening another one takes no words away.
   const begin = (id: string) => setOpen((all) => [...all, id]), end = (id: string) => setOpen((all) => all.filter((one) => one !== id));
   // After a restore nobody knows them any more, and nothing counts as deleted until they are here again.
   useEffect(() => { if (unknown || !asked.current) { asked.current = true; void mail.askReplies(); } }, [unknown]);
   // The keyboard goes back to where the form was opened.
   useLayoutEffect(() => { const closed = was.current.find((id) => !open.includes(id)); if (closed) (closed === 'new' ? more.current : section.current?.querySelector<HTMLElement>(`[data-reply="${CSS.escape(closed)}"] [data-do="change"]`) ?? section.current?.querySelector<HTMLElement>('#set-replies'))?.focus(); was.current = open; }, [open]);
-  if (!writes && !all?.length) return null;
+  if (!writes && !all?.length && !open.length) return null;
   const lists = [{ id: null, name: 'Only you' }, ...boxes.filter(sends).map((one) => ({ id: one.id, name: `Everybody who sends from ${one.name}` }))].map((one) => ({ ...one, replies: shown.filter((reply) => reply.mailbox === one.id) })).filter((one) => one.replies.length);
   return <section ref={section} aria-labelledby="set-replies"><h2 id="set-replies" tabIndex={-1}>Saved replies</h2><p className="quiet small-text">Texts you often write. Call one while you write: type / at the beginning of an empty line.</p>
     {lists.map((list) => <div key={list.id ?? ''} role="group" aria-label={list.name}>{(lists.length > 1 || list.id) && <p className="set-label">{list.name}</p>}
@@ -91,12 +96,15 @@ function One({ reply, list, onOpen, next }: { reply: Reply; list: Reply[]; onOpe
       <IconButton icon={Pencil} size={14} data-do="change" label={`Change ${reply.name}`} tip="Change" onClick={onOpen} /><IconButton icon={Trash2} size={14} data-do="delete" label={`Delete ${reply.name}`} tip="Delete" onClick={() => void away()} /></>}</div>;
 }
 
+type Typed = { /** As it was when somebody began to change it. */ reply: Reply | null; name: string; html: string; who: string | null; seen: number | undefined; key: string };
 /** Written with the same tools as a mail. A picture stands in the reply itself, and has a name only while it is changed here. `gone`: somebody has deleted it meanwhile, so what stands here is kept as a new one. */
 function Form({ reply, gone, onDone }: { reply: Reply | null; gone: boolean; onDone: () => void }) {
-  const pictures = useRef(new Map<string, string>()), named = (data: string) => { const id = `picture-${pictures.current.size + 1}`; pictures.current.set(id, data); return id; };
-  const [start] = useState(() => { const page = pageOf(reply?.html ?? ''); for (const img of page.querySelectorAll('img')) img.setAttribute('src', `mail-file:${named(img.getAttribute('src') ?? '')}`); return page.innerHTML; });
-  const form = useRef<HTMLFormElement>(null), rich = useRef<Rich>(null), pick = useRef<HTMLInputElement>(null), phone = usePhone(), id = useId(), boxes = useManaged(), [name, setName] = useState(reply?.name ?? ''), [first] = useState(name), [who, setWho] = useState<string | null>(null), [marks, setMarks] = useState(''), [link, setLink] = useState<string | null>(null), [busy, setBusy] = useState(false), [wrong, setWrong] = useState(''), [typed, setTyped] = useState(false), [seen, setSeen] = useState(reply?.version);
-  const leave = useLeave(typed || name !== first || who !== null, onDone);
+  const as = `reply ${reply?.id ?? 'new'}`, was = useCame<Typed>(as), key = useRef(was?.key ?? crypto.randomUUID()), pictures = useRef(new Map<string, string>()), named = (data: string) => { const id = `picture-${pictures.current.size + 1}`; pictures.current.set(id, data); return id; };
+  const [start] = useState(() => { const page = pageOf(was?.html ?? reply?.html ?? ''); for (const img of page.querySelectorAll('img')) img.setAttribute('src', `mail-file:${named(img.getAttribute('src') ?? '')}`); return page.innerHTML; });
+  const form = useRef<HTMLFormElement>(null), rich = useRef<Rich>(null), pick = useRef<HTMLInputElement>(null), phone = usePhone(), id = useId(), boxes = useManaged(), [name, setName] = useState(was?.name ?? reply?.name ?? ''), [first] = useState(name), [who, setWho] = useState(() => stillFor(boxes, was)), [marks, setMarks] = useState(''), [link, setLink] = useState<string | null>(null), [busy, setBusy] = useState(false), [wrong, setWrong] = useState(''), [typed, setTyped] = useState(was !== undefined), [seen, setSeen] = useState(was ? was.seen : reply?.version);
+  /** As it goes to the server: each picture stands in it. */
+  const whole = () => { const page = pageOf(rich.current!.html()); for (const img of page.querySelectorAll('img')) img.setAttribute('src', pictures.current.get((img.getAttribute('src') ?? '').replace('mail-file:', '')) ?? ''); return page.innerHTML; };
+  const leave = useLeave(typed || name !== first || who !== null, onDone, as, (): Typed => ({ reply, name, html: whole(), who, seen, key: key.current }), reply?.mailbox), change = () => { setWrong(''); key.current = crypto.randomUUID(); };
   // Escape would close the settings, and with them what a refusal gives back. So it waits for the answer, wherever the cursor is.
   useEffect(() => { if (!busy) return; const hold = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); } }; addEventListener('keydown', hold, true); return () => removeEventListener('keydown', hold, true); }, [busy]);
   const add = async (files: readonly File[]) => {
@@ -105,9 +113,7 @@ function Form({ reply, gone, onDone }: { reply: Reply | null; gone: boolean; onD
   };
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
-    const page = pageOf(rich.current!.html());
-    for (const img of page.querySelectorAll('img')) img.setAttribute('src', pictures.current.get((img.getAttribute('src') ?? '').replace('mail-file:', '')) ?? '');
-    const html = page.innerHTML, words = name.trim(), bad = !html ? 'Write something first.' : tooMuch(html);
+    const html = whole(), words = name.trim(), bad = !html ? 'Write something first.' : tooMuch(html);
     if (bad) return setWrong(bad);
     if (!words || busy) return;
     const at = document.activeElement as HTMLElement | null;
@@ -115,10 +121,10 @@ function Form({ reply, gone, onDone }: { reply: Reply | null; gone: boolean; onD
     form.current!.focus();
     setBusy(true); setWrong('');
     try {
-      if (!reply || gone) { const made = await make({ name: words, html, mailbox: reply ? reply.mailbox : who }); onDone(); toast(`Saved as “${made.name}”.`, { undo: back(() => drop(made)) }); return; }
-      const change = async (to: { name: string; html: string; seen?: number }) => { const now = await mail.call('changeReply', { at: { id: reply.id }, in: to }); show((all) => all.map((one) => (one.id === now.id ? now : one))); return now; };
-      const now = await change({ name: words, html, seen });
-      onDone(); toast('Saved.', { undo: back(() => change({ name: reply.name, html: reply.html, seen: now.version })) });
+      if (!reply || gone) { const made = await make({ key: key.current, name: words, html, mailbox: reply ? reply.mailbox : who }); onDone(); toast(`Saved as “${made.name}”.`, { undo: back(() => drop(made)) }); return; }
+      const put = async (to: { name: string; html: string; seen?: number }) => { const now = await mail.call('changeReply', { at: { id: reply.id }, in: to }); show((all) => all.map((one) => (one.id === now.id ? now : one))); return now; };
+      const now = await put({ name: words, html, seen });
+      onDone(); toast('Saved.', { undo: back(() => put({ name: reply.name, html: reply.html, seen: now.version })) });
     } catch (error) {
       if (!reply || gone || !(error instanceof Trouble) || !['changed-since', 'not-found'].includes(error.code)) return setWrong(why(error));
       // Theirs stands in the list, and the next press is for that one. When there is none any more, the form says so by itself.
@@ -128,12 +134,12 @@ function Form({ reply, gone, onDone }: { reply: Reply | null; gone: boolean; onD
       if (theirs) setWrong(theirs.mayChange ? `${error.text} Save again to put yours in its place, or cancel to see theirs.` : why(error));
     } finally { setBusy(false); /* Where the person was, when it did not work. */ requestAnimationFrame(() => { if ([document.body, form.current].includes(document.activeElement as HTMLElement)) at?.focus(); }); }
   };
-  return <form ref={form} tabIndex={-1} className="card-form kept-form" aria-label={reply ? `Change ${reply.name}` : 'New saved reply'} onSubmit={(event) => void save(event)}
+  return <form ref={form} tabIndex={-1} data-form={as} className="card-form kept-form" aria-label={reply ? `Change ${reply.name}` : 'New saved reply'} onSubmit={(event) => void save(event)}
     onKeyDown={(event) => { if (busy) { event.stopPropagation(); return; } if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); leave(); } }}>
     {/* While it is being saved nothing more is typed: that would be gone with the form. */}
-    <label inert={busy}>Name<input className="input" autoFocus value={name} maxLength={100} autoComplete="off" onChange={(event) => { setName(event.target.value); setWrong(''); }} /></label>
-    {!reply && <ForWhom value={who} boxes={boxes} onChange={setWho} />}
-    <div role="group" aria-labelledby={id} inert={busy}><p id={id} className="set-label">Text</p><div className="signature-field"><RichText start={start} label="Text" placeholder="Hi {first name}," api={rich} onType={() => { setTyped(true); setWrong(''); }} onMarks={setMarks} onPictures={(files) => void add(files)} owns={(file) => pictures.current.has(file)} picture={(file) => Promise.resolve(pictures.current.get(file) ?? null)} />
+    <label inert={busy}>Name<input className="input" autoFocus value={name} maxLength={100} autoComplete="off" onChange={(event) => { setName(event.target.value); change(); }} /></label>
+    {!reply && <ForWhom value={who} boxes={boxes} onChange={(box) => { setWho(box); change(); }} />}
+    <div role="group" aria-labelledby={id} inert={busy}><p id={id} className="set-label">Text</p><div className="signature-field"><RichText start={start} label="Text" placeholder="Hi {first name}," api={rich} onType={() => { setTyped(true); change(); }} onMarks={setMarks} onPictures={(files) => void add(files)} owns={(file) => pictures.current.has(file)} picture={(file) => Promise.resolve(pictures.current.get(file) ?? null)} />
       {link !== null && <LinkForm start={link} onDone={(address) => { setLink(null); if (address === null) rich.current!.focus(); else rich.current!.setLink(address); }} />}
       <div className="composer-foot"><Tools marks={marks} run={(tool) => { if (tool === 'link') setLink(link === null ? rich.current!.link() ?? '' : null); else rich.current!.run(tool); }} phone={phone} others={[{ id: 'picture', icon: ImagePlus, label: 'Picture in the text', run: () => pick.current!.click(), wide: true }]} />
         <input ref={pick} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden aria-label="Pictures for the text" onChange={(event) => { void add([...event.target.files ?? []]); event.target.value = ''; }} /></div></div></div>

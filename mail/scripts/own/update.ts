@@ -11,8 +11,24 @@ import { Ending, inWords, remove, Stop, type Places } from './places.ts';
 import { compare, isNumber, numberOf, versionOf, type Version } from './versions.ts';
 
 const TAG = 'refs/tags/mail-v', MOST = 200_000_000;
-/** All tags whose name begins so, in one answer. Nobody needs an account for it, and GitHub answers one internet connection sixty times an hour. */
-const LIST = 'https://api.github.com/repos/Maneek21/deft-email/git/matching-refs/tags/mail-v';
+/**
+ * The question that git itself asks: all tags whose name begins so (protocol 2, `ls-refs`). One short answer, and nobody needs an account for it.
+ * GitHub's other list (api.github.com) answers one internet connection sixty times an hour. At home and in offices many share a connection, and then nobody has asked too often and hears that they did.
+ */
+const LIST = 'https://github.com/Maneek21/deft-email.git/git-upload-pack', line = (text: string) => `${(text.length + 4).toString(16).padStart(4, '0')}${text}`;
+const ASK = { method: 'POST', headers: { 'Git-Protocol': 'version=2', 'Content-Type': 'application/x-git-upload-pack-request' }, body: `${line('command=ls-refs\n')}0001${line(`ref-prefix ${TAG}\n`)}0000` };
+/** The names in an answer of git: lines with their length before them, and 0000 at the end. Null: it is something else. */
+function namesIn(said: string): string[] | null {
+  const names: string[] = [];
+  for (let at = 0; ;) {
+    const four = said.slice(at, at + 4), size = /^[0-9a-f]{4}$/.test(four) ? parseInt(four, 16) : NaN;
+    if (size === 0) return names;
+    const [, name] = /^[0-9a-f]{40,64} ([^ \n]+)/.exec(said.slice(at + 4, at + size)) ?? [];
+    if (!name || at + size > said.length) return null;
+    names.push(name);
+    at += size;
+  }
+}
 const packed = (number: string) => `https://codeload.github.com/Maneek21/deft-email/tar.gz/${TAG}${number}`;
 
 /** The files in a packed folder as GitHub makes it (tar, with pax for long names). Links and everything else that is no plain file are passed over. */
@@ -31,10 +47,10 @@ const safe = (name: string) => !/[\\:\0]/.test(name) && name.split('/').every((p
 
 const stop = (text: string) => new Stop(`${text} Email stays as it is.`);
 /** Everything that comes from an address, or in words why not. */
-async function take(from: string, signal: AbortSignal, ms: number, most: number): Promise<Buffer> {
+async function take(from: string, signal: AbortSignal, ms: number, most: number, ask: RequestInit = {}): Promise<Buffer> {
   trustThisComputer();
   try {
-    const answer = await fetch(from, { signal: AbortSignal.any([signal, AbortSignal.timeout(ms)]) });
+    const answer = await fetch(from, { ...ask, signal: AbortSignal.any([signal, AbortSignal.timeout(ms)]) });
     // GitHub says 403 to a computer that asks too often, and 0 for what is left. A 403 without that is something else.
     if (answer.status === 429 || (answer.status === 403 && (answer.headers.get('x-ratelimit-remaining') === '0' || answer.headers.has('retry-after')))) throw stop('GitHub was asked too often from this internet connection, and gives no answer for now. Try again in an hour.');
     if (!answer.ok || !answer.body) throw stop('The new version is not there right now. Try again later.');
@@ -48,12 +64,10 @@ async function take(from: string, signal: AbortSignal, ms: number, most: number)
 /** The number of the newest version there is. Null: this computer has a place of its own for new versions (DEFT_EMAIL_UPDATE), and what lies there is known only when it is fetched. */
 export async function newestNumber(signal: AbortSignal): Promise<string | null> {
   if (process.env.DEFT_EMAIL_UPDATE) return null;
-  const said = await take(LIST, signal, 30_000, 10_000_000);
-  let refs: unknown;
-  try { refs = JSON.parse(said.toString('utf8')); } catch { /* A page of a hotel, perhaps, that wants a sign-in first. */ }
-  if (!Array.isArray(refs)) throw stop('The answer about new versions was not one of GitHub. Open any page in your browser: this network may want you to sign in first.');
-  const names = refs.map((one) => (one as { ref?: unknown } | null)?.ref).filter((ref) => typeof ref === 'string' && ref.startsWith(TAG)) as string[];
-  const newest = names.map((ref) => ref.slice(TAG.length)).filter(isNumber).sort(compare).at(-1);
+  const names = namesIn((await take(LIST, signal, 30_000, 10_000_000, ASK)).toString('latin1'));
+  // A page of a hotel, perhaps, that wants a sign-in first.
+  if (!names) throw stop('The answer about new versions was not one of GitHub. Open any page in your browser: this network may want you to sign in first.');
+  const newest = names.filter((name) => name.startsWith(TAG)).map((name) => name.slice(TAG.length)).filter(isNumber).sort(compare).at(-1);
   if (!newest) throw stop('There is no version of Email to fetch yet.');
   return newest;
 }

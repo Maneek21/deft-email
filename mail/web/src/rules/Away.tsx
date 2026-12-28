@@ -10,6 +10,7 @@ import { toField, whenIn } from '../lib/time.ts';
 import { at, dayWhole, fromField, working } from '../lib/dates.ts';
 import { Choice } from '../setup/Choice.tsx';
 import { goThere } from '../setup/going.ts';
+import { cameLike, useCame } from '../setup/forms.ts';
 import { closeWindow, differs, fields, goFor, useSaving, useTyped } from '../setup/unsaved.ts';
 import { Dialog } from '../ui/Dialog.tsx';
 import { isOn, off, say, unsaid, until, useClock, write } from './AwayLine.tsx';
@@ -27,7 +28,7 @@ export function AwaySet() {
 }
 
 export function AwayWindow({ overlay }: { overlay: Extract<Overlay, { kind: 'away' }> }) {
-  const boxes = managed(useMail((m) => m.me?.mailboxes) ?? BOXES), [id, setId] = useState(() => (boxes.find((one) => one.id === (overlay.box ?? get().box)) ?? boxes[0])?.id), [answers, setAnswers] = useState<{ of: string; is: Answers } | null>(null), [wrong, setWrong] = useState(''), box = boxes.find((one) => one.id === id), its = answers?.of === id ? answers!.is : null, /** Something was typed for this mailbox. */ typed = useRef(false);
+  const boxes = managed(useMail((m) => m.me?.mailboxes) ?? BOXES), [id, setId] = useState(() => (boxes.find((one) => one.id === (cameLike('away ')[0]?.slice(5) ?? overlay.box ?? get().box)) ?? boxes[0])?.id), [answers, setAnswers] = useState<{ of: string; is: Answers } | null>(null), [wrong, setWrong] = useState(''), box = boxes.find((one) => one.id === id), its = answers?.of === id ? answers!.is : null, /** Something was typed for this mailbox. */ typed = useRef(false);
   const leave = () => asks(typed.current, () => closeWindow(overlay)) || closeWindow(overlay);
   useEffect(() => {
     if (!id) return;
@@ -49,9 +50,9 @@ const WHO: [Away['who'], string][] = [['everybody', 'Everybody'], ['known', 'Onl
 /** `kept`: what somebody has typed here before their provider allowed it. It lies over what the provider has, which nobody could know until then. */
 function Form({ box, answers, kept, typed: says, leave, close }: { box: Mailbox; answers: Answers; kept: Partial<Away> | null; typed: { current: boolean }; leave: () => void; close: () => void }) {
   // Who has set it elsewhere can have words for the others alone. That stays allowed.
-  const was = answers.away, onlyOthers = answers.two && was !== null && !was.text.trim() && Boolean(was.outside?.trim()), over = !was?.on || (was.until !== null && was.until <= Date.now());
+  const as = `away ${box.id}`, came = useCame<{ own: Partial<Away> }>(as), was = answers.away, onlyOthers = answers.two && was !== null && !was.text.trim() && Boolean(was.outside?.trim()), over = !was?.on || (was.until !== null && was.until <= Date.now());
   // What was set there last time and is over gives its words, and not its days.
-  const [first] = useState<Away>(() => ({ ...(was ?? { text: '', outside: null, who: 'everybody' as const }), on: !over, ...(over ? { from: fromField(toField(Date.now())), until: working(at(7, 9)) } : { from: was!.from, until: was!.until }) })), [own, setOwn] = useState(kept ?? {}), it: Away = { ...first, ...own }, form = useRef<HTMLFormElement>(null), { busy, setBusy, here } = useSaving(form), [wrong, setWrong] = useState(''), [needs, setNeeds] = useState(answers.needs), words = useRef<HTMLTextAreaElement>(null);
+  const [first] = useState<Away>(() => ({ ...(was ?? { text: '', outside: null, who: 'everybody' as const }), on: !over, ...(over ? { from: fromField(toField(Date.now())), until: working(at(7, 9)) } : { from: was!.from, until: was!.until }) })), [own, setOwn] = useState(came?.own ?? kept ?? {}), it: Away = { ...first, ...own }, form = useRef<HTMLFormElement>(null), { busy, setBusy, here } = useSaving(form), [wrong, setWrong] = useState(''), [needs, setNeeds] = useState(answers.needs), words = useRef<HTMLTextAreaElement>(null);
   const change = (more: Partial<Away>) => { setOwn((old) => ({ ...old, ...more })); setWrong(''); }, field = (time: number | null) => (time === null ? '' : toField(time)), typed = (text: string) => (text ? fromField(text) : null);
   const run = async (what: () => Promise<unknown>) => { setBusy(true); setWrong(''); try { const stays = await what() === false; if (!here.current) return; if (stays) setBusy(false); else close(); } catch (error) { setBusy(false); if (error instanceof Trouble && error.code === 'needs-away') setNeeds(true); else setWrong(why(error)); } };
   const save = (event: React.FormEvent) => {
@@ -64,17 +65,17 @@ function Form({ box, answers, kept, typed: says, leave, close }: { box: Mailbox;
     const url = await goThere(box.kind === 'graph' ? 'microsoft' : 'google', answers.provider, box.id, '', AbortSignal.timeout(30_000), { box: box.id, kept: own });
     // They have closed it meanwhile.
     if (!here.current) return true;
-    if (framed) window.open(url, '_blank', 'noopener'); else { await goFor(url, changed); return false; }
+    if (framed) window.open(url, '_blank', 'noopener'); else { await goFor(url, changed ? as : null); return false; }
     // They have stayed after all, and so does what they typed.
     return true;
   });
   const name = answers.provider;
   const changed = differs(own, first);
-  useTyped(changed);
+  useTyped(changed, as, () => ({ own }), box.id);
   useEffect(() => { says.current = changed; return () => { says.current = false; }; }, [says, changed]);
   // The words are what one is here for. Whoever is at another field already stays there.
   useLayoutEffect(() => { if (!document.activeElement?.matches('.dialog select, .dialog input')) words.current!.focus(); }, []);
-  return <form ref={form} className="card-form" onSubmit={save} noValidate>
+  return <form ref={form} data-form={as} className="card-form" onSubmit={save} noValidate>
     <div {...fields(busy)}><div className="away-days"><label>From<input type="datetime-local" className="input" value={field(it.from)} aria-describedby="away-empty" onChange={(event) => change({ from: typed(event.target.value) })} /></label><label>Until<input type="datetime-local" className="input" value={field(it.until)} aria-describedby="away-empty" onChange={(event) => change({ until: typed(event.target.value) })} /></label></div>
     <p id="away-empty" className="quiet small-text away-empty">{[it.from === null && over && 'It begins at once.', it.until === null && 'It goes on until you switch it off.'].filter(Boolean).join(' ')}</p>
     <label>{answers.two ? 'To people in your company' : 'Your words'}<textarea ref={words} className="input" rows={answers.two ? 4 : 6} value={it.text} maxLength={20_000} placeholder={onlyOthers ? 'Empty: there are no words for them' : firstWords(it.until)} onChange={(event) => change({ text: event.target.value })} /></label>

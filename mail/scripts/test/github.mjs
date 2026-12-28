@@ -2,5 +2,5 @@
 const real = globalThis.fetch;
 globalThis.fetch = (to, ...more) => {
   const { hostname, pathname } = new URL(to);
-  return ['api.github.com', 'codeload.github.com'].includes(hostname) ? real(`${process.env.GITHUB_IS}/${hostname}${pathname}`, ...more) : real(to, ...more);
+  return ['github.com', 'codeload.github.com'].includes(hostname) ? real(`${process.env.GITHUB_IS}/${hostname}${pathname}`, ...more) : real(to, ...more);
 };

@@ -59,7 +59,7 @@ export type State = {
   /** Mail that came in above what is seen. */
   above: number; checking: boolean;
   /** Something the person must know, until they say so. */
-  news: { title: string; text: string } | null;
+  news: { title: string; text: string; /** Words of theirs that they can take along. */ copy?: string } | null;
   /** The day it is here. */
   day: number;
 };
