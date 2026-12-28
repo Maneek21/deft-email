@@ -40,6 +40,7 @@ export async function sweep(factory: IDBFactory, mine: Who, now: number) {
 export async function unsent(c: Copy): Promise<{ drafts: string[]; presses: number[]; /** For Deft, and not settled. */ open: number[]; forms: string[] } | null> {
   return c.in(['about', 'writing', 'waiting', 'files'], 'readonly', async (store) => {
     const [forms = [], writing, waiting, files] = await Promise.all([answer(store('about').get('forms')) as Promise<Left[] | undefined>, answer(store('writing').getAll()) as Promise<Writing[]>, answer(store('waiting').getAll()) as Promise<Waiting[]>, answer(store('files').getAll()) as Promise<Upload[]>]), here = new Set(writing.filter((one) => one.thrown === undefined).map((one) => one.id));
-    return { drafts: [...new Set([...writing.filter((one) => one.unsaved && one.thrown === undefined).map((one) => one.id), ...files.filter((one) => here.has(one.draft)).map((one) => one.draft)])], presses: waiting.filter((one) => !one.open).map((one) => one.n), open: waiting.filter((one) => one.open).map((one) => one.n), forms: forms.flatMap((one) => Object.keys(one.forms).map((name) => `${one.id} ${name}`)) };
+    return { drafts: [...new Set([...writing.filter((one) => one.unsaved && one.thrown === undefined).map((one) => one.id), ...files.filter((one) => here.has(one.draft)).map((one) => one.draft)])], presses: waiting.filter((one) => !one.open).map((one) => one.n), open: waiting.filter((one) => one.open).map((one) => one.n), // An address and its servers are one form for whoever types them.
+      forms: forms.flatMap((one) => Object.keys(one.forms).filter((name) => !(name.startsWith('servers ') && 'connect' in one.forms)).map((name) => `${one.id} ${name}`)) };
   });
 }

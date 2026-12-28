@@ -634,6 +634,22 @@ test('a mailbox that came back and was connected over the page of Google is not 
   await expect(email).toHaveCount(0); await expect(page.locator('.row[data-row]').first()).toBeVisible();
 });
 
+test('whoever presses Cancel before the page of Google comes stays here', async ({ page }) => {
+  await open(page, 'state=first-run');
+  await page.getByLabel('Email address').fill('ines@gmail.example');
+  await runsOut(page); await back(page);
+  await page.keyboard.press('Enter');
+  await expect(button(page, 'Continue with Google')).toBeVisible();
+  await page.evaluate(() => { Object.assign(window, { stays: true }); });
+  await slowDisk(page, 1500);
+  await button(page, 'Continue with Google').click();
+  await button(page, 'Cancel').click();
+  await gone(page, 'the address');
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => 'stays' in window)).toBe(true);
+  await expect(button(page, 'Continue with Google')).toBeEnabled();
+});
+
 test('a reply of the team, when only sending is allowed any more', async ({ page }) => {
   await open(page); await openSettings(page);
   await button(page, 'Change Opening hours').click();

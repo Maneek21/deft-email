@@ -79,7 +79,7 @@ function Way({ again }: { again: Mailbox | undefined }) {
     // Their page does not open inside of Deft's.
     if (framed) { window.open(url, '_blank', 'noopener'); setWrong({ text: 'Go on in the new tab.', fix: 'Your mail shows up here when you are done there.' }); }
     // Whoever comes back from there has connected it, or gets the address back from `arriving`.
-    else { seenTo(['connect', serversOf(again, known!.of)]); void goFor(url, null); }
+    else { seenTo(['connect', serversOf(again, known!.of)]); void goFor(url, null, signal); }
     await new Promise((go) => setTimeout(go, 1500));
   });
 

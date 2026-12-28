@@ -50,6 +50,8 @@ test('what is left again takes the place of what was left before, and the press 
   expect(await it.waits(tab)).toEqual([]);
   // The press is a form now, and is counted once.
   expect(await copy.unsent()).toMatchObject({ presses: [], forms: ['a save', 'b task'] });
+  await leaveForms(copy, [left('b', mail.name, 'connect', 'servers ines@own.example')]);
+  expect((await copy.unsent())!.forms).toEqual(['a save', 'b connect']);
   expect((await takeForms(copy, mail.name, null, never)).next).toMatchObject({ id: 'a', forms: { save: 'words of save' } });
 });
 test('it outlives thirty days without the server, and goes with a sign-out by hand', async () => {

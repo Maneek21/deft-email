@@ -26,16 +26,17 @@ addEventListener('beforeunload', (event) => { const along = kept; kept = 0; if (
 /** Goes to another page for a permission. `goes`: the form that it is pressed in, when what was typed there is kept for the way back. So nothing is asked about that one, and it comes back in no other way. It takes until the page has gone, however slow the line is. Whoever was asked by the browser and is still here has stayed.
  * That counts for this one way out: whoever loads the page anew or closes the tab meanwhile is asked. And whoever closes the form does not go.
  * Where nothing goes along, the page can still be used, as the one where a mailbox is connected: whoever types there meanwhile stays.
- * After 20 seconds the form wakes, for whoever has pressed Stop. The page can still come then, but not any more once somebody types on. */
-export const goFor = (url: string, goes: string | null): Promise<void> => new Promise((done) => {
+ * After 20 seconds the form wakes, for whoever has pressed Stop. The page can still come then, but not any more once somebody types on.
+ * `no`: they have pressed Cancel. */
+export const goFor = (url: string, goes: string | null, no?: AbortSignal): Promise<void> => new Promise((done) => {
   let over = false;
-  const end = () => { if (over) return; over = true; kept = 0; halt = before = () => {}; removeEventListener('input', stay); done(); }, stay = () => { window.stop(); end(); }, wake = () => { if (over) return; addEventListener('input', stay); done(); };
+  const end = () => { if (over) return; over = true; kept = 0; halt = before = () => {}; removeEventListener('input', stay); done(); }, stay = () => { if (over) return; window.stop(); end(); }, wake = () => { if (over) return; addEventListener('input', stay); done(); };
   before(); before = end;
-  kept = Number(goes !== null); asked = false; halt = stay;
+  asked = false; halt = stay; no?.addEventListener('abort', stay);
   if (goes) seenTo([goes]);
   if (!goes) addEventListener('input', stay);
   addEventListener('pageshow', end, { once: true });
-  void written().then(() => { if (!over) location.assign(url); });
+  void written().then(() => { if (over) return; kept = Number(goes !== null); location.assign(url); });
   setTimeout(() => { if (asked) wake(); }, 1500); setTimeout(wake, 20_000);
 });
 /** Whether the person has made something else of what stood there first. */
