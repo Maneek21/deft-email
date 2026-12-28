@@ -3,7 +3,8 @@ import { closeSync, copyFileSync, existsSync, fsyncSync, linkSync, mkdirSync, op
 import { basename, dirname, join } from 'node:path';
 import { isHeld, move, patiently, remove, type Places } from './places.ts';
 
-const WORKSPACE = 'workspace.db', FILES = 'files';
+export const WORKSPACE = 'workspace.db';
+const FILES = 'files';
 /** Every folder in the data, also one that holds nothing yet or can not be read right now. */
 export const foldersIn = (data: string): string[] => (existsSync(data) ? readdirSync(data, { withFileTypes: true }).filter((one) => one.isDirectory() || one.isSymbolicLink()).map((one) => one.name) : []);
 /** Whether there is data of a Deft in this folder. Null: nobody can say, because the folder is not there or can not be read. */
