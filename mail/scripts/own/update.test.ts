@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { failing } from '../../test/help/disk.ts';
+import { line, refs } from '../test/github.ts';
 import { Ending, placesIn } from './places.ts';
 import { fetchVersion, newestNumber, unpack } from './update.ts';
 
@@ -93,21 +94,26 @@ test('when nothing can be had, the words say so and nothing is left behind', asy
 describe('at GitHub', () => {
   const real = globalThis.fetch;
   /** What was asked for, and what GitHub answers: to the question for the tags, and to the one for a packed folder. */
-  let asked: string[], tags: () => Response, folder: () => Response;
-  const refs = (...names: string[]) => () => Response.json(names.map((name) => ({ ref: `refs/tags/${name}`, object: { type: 'commit' } })));
-  const LIST = 'https://api.github.com/repos/Maneek21/deft-email/git/matching-refs/tags/mail-v', FOLDER = 'https://codeload.github.com/Maneek21/deft-email/tar.gz/refs/tags/mail-v';
+  let asked: string[], how: RequestInit | undefined, tags: () => Response, folder: () => Response;
+  const tagged = (...names: string[]) => () => new Response(refs(...names.map((name) => `refs/tags/${name}`)));
+  const LIST = 'https://github.com/Maneek21/deft-email.git/git-upload-pack', FOLDER = 'https://codeload.github.com/Maneek21/deft-email/tar.gz/refs/tags/mail-v';
   beforeEach(() => {
     delete process.env.DEFT_EMAIL_UPDATE;
-    asked = []; tags = refs('mail-v0.2.0'); folder = () => new Response('', { status: 404 });
-    globalThis.fetch = (async (to: string) => { asked.push(to); return to === LIST ? tags() : folder(); }) as typeof fetch;
+    asked = []; tags = tagged('mail-v0.2.0'); folder = () => new Response('', { status: 404 });
+    globalThis.fetch = (async (to: string, more?: RequestInit) => { asked.push(to); if (to !== LIST) return folder(); how = more; return tags(); }) as typeof fetch;
   });
   afterEach(() => { globalThis.fetch = real; });
   const program = (number: string) => { for (const one of ['server', 'shared', 'web', 'scripts']) put(`mail/${one}/a.ts`, one); put('mail/package.json', JSON.stringify({ version: number })); return new Uint8Array(gzipSync(pack(`deft-email-mail-v${number}/`))); };
 
   test('the highest number is the newest, whatever stands first. A tag of the earlier app is none, and neither is anything that is not a plain number', async () => {
-    tags = refs('mail-v0.10.0', 'mail-v0.2.0', 'mail-v0.9.12', 'v1.9.0-preview.35', 'mail-v1.0.0-try', 'mail-v2', 'mail-v3.0', 'mail-v04.0.0', 'mail-v9.9.9/../../heads/main', 'mail-vmain', 'mail-v5.0.0\n', 'mail-v');
+    tags = tagged('mail-v0.10.0', 'mail-v0.2.0', 'mail-v0.9.12', 'v1.9.0-preview.35', 'mail-v1.0.0-try', 'mail-v2', 'mail-v3.0', 'mail-v04.0.0', 'mail-v9.9.9/../../heads/main', 'mail-vmain', 'mail-v0.2.0^{}', 'mail-v');
     expect(await newestNumber(never)).toBe('0.10.0');
     expect(asked).toEqual([LIST]);
+    // As git asks: only for these tags. Where many share a connection, GitHub's other list says "too often" to somebody who has asked once.
+    expect([how!.method, new Headers(how!.headers).get('git-protocol'), how!.body]).toEqual(['POST', 'version=2', '0014command=ls-refs\n00010020ref-prefix refs/tags/mail-v\n0000']);
+    // GitHub says more about a tag that has words of its own, and may send tags that nobody asked for.
+    tags = () => new Response(`${refs('refs/heads/main', 'refs/tags/mail-v0.3.0').slice(0, -4)}${line(`${'a'.repeat(40)} refs/tags/mail-v0.4.0 peeled:${'b'.repeat(40)}\n`)}0000`);
+    expect(await newestNumber(never)).toBe('0.4.0');
   });
   test('exactly the folder of that tag is asked for, and it is taken when it says the same number', async () => {
     const bytes = program('0.2.0'), places = placesIn(join(path, 'home'));
@@ -121,16 +127,17 @@ describe('at GitHub', () => {
   test('no version yet, a limit, another answer than one of GitHub: each has words of its own', async () => {
     const no = async (answer: () => Response, words: string) => { tags = answer; await expect(newestNumber(never)).rejects.toThrow(`${words} Email stays as it is.`); };
     const LIMIT = 'GitHub was asked too often from this internet connection, and gives no answer for now. Try again in an hour.', AWAY = 'The new version is not there right now. Try again later.';
-    await no(refs(), 'There is no version of Email to fetch yet.');
-    await no(refs('v1.9.0-preview.35'), 'There is no version of Email to fetch yet.');
-    await no(() => Response.json({ message: 'API rate limit exceeded' }, { status: 403, headers: { 'x-ratelimit-remaining': '0' } }), LIMIT);
+    await no(tagged(), 'There is no version of Email to fetch yet.');
+    await no(tagged('v1.9.0-preview.35'), 'There is no version of Email to fetch yet.');
+    await no(() => new Response('', { status: 403, headers: { 'x-ratelimit-remaining': '0' } }), LIMIT);
     await no(() => new Response('', { status: 403, headers: { 'retry-after': '60' } }), LIMIT);
     await no(() => new Response('', { status: 429 }), LIMIT);
     await no(() => new Response('', { status: 403 }), AWAY);
     await no(() => new Response('', { status: 503 }), AWAY);
-    for (const odd of ['<html>Sign in to this network</html>', '{"message":"?"}', 'null', '']) await no(() => new Response(odd), 'The answer about new versions was not one of GitHub. Open any page in your browser: this network may want you to sign in first.');
+    // Something else, and an answer that was cut: a list that is not whole could hide the newest one.
+    const whole = refs('refs/tags/mail-v0.1.0', 'refs/tags/mail-v0.2.0');
+    for (const odd of ['<html>Sign in to this network</html>', '{"message":"?"}', 'null', '', '0000'.slice(1), whole.slice(0, -4), whole.slice(0, -20), whole.slice(4), `0001${whole}`, `0004${whole}`, 'fff0x', line('ERR access denied\n')]) await no(() => new Response(odd), 'The answer about new versions was not one of GitHub. Open any page in your browser: this network may want you to sign in first.');
     await no(() => { throw new TypeError('fetch failed'); }, 'The new version could not be fetched. Is this computer on the internet?');
-    await no(() => Response.json([null, 5, {}, { ref: 7 }]), 'There is no version of Email to fetch yet.');
   });
   test('half a folder is no version, wherever it was cut', async () => {
     const bytes = program('0.2.0'), places = placesIn(join(path, 'home'));

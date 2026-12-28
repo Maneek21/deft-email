@@ -6,7 +6,7 @@ import { ask } from '../lib/deeds.ts';
 import { framed, get, mail, set, toast } from '../lib/store.ts';
 import { toField } from '../lib/time.ts';
 import { goFor } from '../setup/unsaved.ts';
-import { remember, type Over, type Place } from './place.ts';
+import { remember, whenHere, type Over, type Place } from './place.ts';
 
 /** One sentence, at the moment it is needed. */
 export const WHY: Record<More, string> = {
@@ -22,7 +22,7 @@ export async function allow(need: More, over: Over | null, thread: string, wante
   if (!url || !wanted()) return;
   remember(url, over, thread);
   // Only a card is typed in, and it goes along.
-  if (framed) window.open(url, '_blank', 'noopener'); else await goFor(url, over?.is === 'event' && over.kept.typed === true);
+  if (framed) window.open(url, '_blank', 'noopener'); else await goFor(url, over?.is === 'event' && over.kept.typed ? 'event' : null);
 }
 /** Deft took the permission back, or never gave it, and said so after the press: the wish goes along as it was. Where nobody knows whether it was saved, it stands above the mail all the while, and goes on from there. */
 export function allowFor(need: More, { name, in: wish }: Making, thread: string): void {
@@ -47,14 +47,8 @@ export function comeBack(state: string | null, problem: { text: string; fix: str
   if (over.is === 'event') { set({ overlay: { kind: 'event', id: thread, kept: over.kept, ...told } }); return; }
   void mail.open(thread).then(() => {
     const message = mail.threads.get(thread)?.messages.find((one) => one.id === over.message), files = message?.files.filter((one) => !one.inline || one.id === over.file) ?? [], at = files.findIndex((one) => one.id === over.file);
-    if (message && at >= 0 && get().current === thread) set({ overlay: { kind: 'files', files, at, message: message.id, thread, ...told } }); else say();
+    if (message && at >= 0 && get().current === thread && !get().overlay) set({ overlay: { kind: 'files', files, at, message: message.id, thread, ...told } }); else say();
   });
-}
-/** Opens the editor again. The draft is on this device, or it comes with the first answers of the server. */
-function whenHere(id: string, thread: string | null): void {
-  const open = () => { const one = mail.drafts.all.get(id); if (!one || get().current !== thread || get().writing) return Boolean(one); set({ writing: id, opened: true }); return true; };
-  if (open()) return;
-  const stop = mail.subscribe(() => { if (open()) end(); }), clock = setTimeout(() => end(), 10_000), end = () => { stop(); clearTimeout(clock); };
 }
 
 /** Nothing of Defty is offered on this page, and somebody can have turned it on in Deft since it was asked. `back`: the person has just come back to this page. While they go from mail to mail it is asked once a minute. */

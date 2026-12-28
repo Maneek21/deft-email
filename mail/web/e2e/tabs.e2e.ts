@@ -1,5 +1,6 @@
 /** Two tabs of one browser, a tab that dies, an answer that gets lost: what was written stays, and a mail goes once, as it was seen. On the real server, which has the last word on what truly happened. */
 import { expect, type Page } from '@playwright/test';
+import { newTask } from './deft-states.ts';
 import { asked, composer, editor, file, fresh, goTo, later, reply, saved, send, stop, toasts } from './hand.ts';
 import { agree, isPhone, open, openRow, row, settled, tab, test, turn } from './page.ts';
 import type { RealSite } from './real.ts';
@@ -341,4 +342,19 @@ test('both tabs are locked when the session ends, and signing in again in one op
   await two.getByRole('button', { name: 'Sign in with Deft' }).click();
   await agree(two);
   for (const one of [two, page]) await expect(one.locator('.row[data-row]').first()).toBeVisible();
+});
+
+test('each tab has its own form back after the sign-in ran out, and each task is in Deft once', async ({ page, behind }) => {
+  await open(page);
+  const two = await tab(page), typed = [[page, 'proof', 'Ask for a cooler grey'], [two, 'ravi', 'Send her the drawings']] as const;
+  for (const [one, id, words] of typed) { await openRow(one, id); await newTask(one); await one.locator('#task-title').fill(words); }
+  await turn(page, 'signOutAll', 'ended');
+  for (const one of [page, two]) await expect(one.getByRole('heading', { name: 'Welcome back, Ines' })).toBeVisible();
+  await two.getByRole('button', { name: 'Sign in with Deft' }).click();
+  await agree(two);
+  for (const [one, , words] of typed) await expect(one.locator('#task-title')).toHaveValue(words);
+  const given = () => behind!.heard.filter((one) => /POST .*\/task$/.test(one.line)).map((one) => one.body?.title).sort();
+  expect(given()).toEqual([]);
+  for (const [one] of typed) { await one.getByRole('button', { name: /^Create task/ }).click(); await expect(one.locator('a.chip')).toHaveCount(1); }
+  expect(given()).toEqual(['Ask for a cooler grey', 'Send her the drawings']);
 });

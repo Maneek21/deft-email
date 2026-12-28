@@ -6,7 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import type { Page } from '../../test/help/server.ts';
 import { install, later, NOW, numbered, putTogether, root, signIn, until, type Computer } from '../test/computer.ts';
 import { desk, OPEN } from '../test/desk.ts';
-import { packed, standIn } from '../test/github.ts';
+import { LIST as TAGS, packed, refs, standIn } from '../test/github.ts';
 import { readSettings } from './settings.ts';
 
 const at = desk(), NEXT = later(1), FORM = later(2);
@@ -27,7 +27,7 @@ const reaches = (it: Computer) => { Object.assign(it.env, github.env, { NODE_OPT
 const versionAt = async (base: string) => (await (await signIn(base, 'u_hanne')).ask('server')).body.version as string;
 const write = async (page: Page, mailbox: string, subject = 'Not finished yet') => { expect((await page.ask('newDraft', { in: { key: crypto.randomUUID(), mode: 'new', mailbox, to: [{ name: '', email: 'bea@lanternbooks.example' }], subject, html: '<p>Dear Bea,</p>' } })).status).toBe(200); };
 const drafts = async (page: Page) => ((await page.ask('drafts')).body.drafts as { subject: string; html: string }[]).map((one) => `${one.subject}: ${one.html}`).sort();
-const DRAFT = 'Not finished yet: <p>Dear Bea,</p>', LIST = 'api.github.com/repos/Maneek21/deft-email/git/matching-refs/tags/mail-v', FOLDER = 'codeload.github.com/Maneek21/deft-email/tar.gz/refs/tags/mail-v';
+const DRAFT = 'Not finished yet: <p>Dear Bea,</p>', LIST = `github.com${TAGS}`, FOLDER = 'codeload.github.com/Maneek21/deft-email/tar.gz/refs/tags/mail-v';
 /** This version, started and in use, with a draft in it. */
 const inUse = async (...programs: string[]) => {
   const it = reaches(await at.computer()), one = at.start(it), base = (await one.shows(OPEN))[1]!, { page, mailbox } = await at.connect(base);
@@ -108,15 +108,15 @@ test('nothing that u finds takes the place of this version unless it is a whole,
   const cases: Case[] = [
     ['no version yet', 'There is no version of Email to fetch yet.', () => {}],
     ['only the earlier app', 'There is no version of Email to fetch yet.', () => { github.tags = { [OLD]: whole, 'v9.9.9': whole }; }],
-    ['the earlier app, whatever was asked', 'There is no version of Email to fetch yet.', () => { github.instead = (path, to) => { if (!path.startsWith('/repos')) return false; to.end(JSON.stringify([{ ref: `refs/tags/${OLD}` }, { ref: 'refs/heads/main' }])); return true; }; }],
+    ['the earlier app, whatever was asked', 'There is no version of Email to fetch yet.', () => { github.instead = (path, to) => { if (path !== TAGS) return false; to.end(refs(`refs/tags/${OLD}`, 'refs/heads/main')); return true; }; }],
     ['a lower one', `You have version ${NOW}, and the newest one to be had is ${LOWER}. That is an older one, so Email stays as it is.`, () => { github.tags = { [`mail-v${LOWER}`]: whole, [OLD]: whole }; }],
     ['the same one', `You have the newest version. It is ${NOW}.`, () => { github.tags = { [`mail-v${NOW}`]: whole, [`mail-v${LOWER}`]: whole }; }],
     ['a limit', 'GitHub was asked too often from this internet connection, and gives no answer for now. Try again in an hour. Email stays as it is.', () => { github.instead = (_, to) => no(to, 403, { 'x-ratelimit-remaining': '0' }); }],
-    ['a limit at the folder', 'GitHub was asked too often from this internet connection', () => { github.tags = { [`mail-v${NEXT}`]: whole }; github.instead = (path, to) => !path.startsWith('/repos') && no(to, 429); }],
+    ['a limit at the folder', 'GitHub was asked too often from this internet connection', () => { github.tags = { [`mail-v${NEXT}`]: whole }; github.instead = (path, to) => path !== TAGS && no(to, 429); }],
     ['GitHub is ill', 'The new version is not there right now. Try again later. Email stays as it is.', () => { github.instead = (_, to) => no(to, 500); }],
     ['the line is cut before an answer', 'The new version could not be fetched. Is this computer on the internet? Email stays as it is.', () => { github.instead = (_, to) => { to.destroy(); return true; }; }],
     ['a tag without a folder', 'The new version is not there right now.', () => { github.tags = { [`mail-v${NEXT}`]: null }; }],
-    ['the line is cut in the middle', 'The new version could not be fetched.', () => { github.tags = { [`mail-v${NEXT}`]: whole }; github.instead = (path, to) => { if (path.startsWith('/repos')) return false; to.writeHead(200, { 'Content-Length': whole.length }).write(whole.subarray(0, 50_000), () => to.destroy()); return true; }; }],
+    ['the line is cut in the middle', 'The new version could not be fetched.', () => { github.tags = { [`mail-v${NEXT}`]: whole }; github.instead = (path, to) => { if (path === TAGS) return false; to.writeHead(200, { 'Content-Length': whole.length }).write(whole.subarray(0, 50_000), () => to.destroy()); return true; }; }],
     ['half of it', 'The new version could not be fetched whole. Try again later. Email stays as it is.', () => { github.tags = { [`mail-v${NEXT}`]: whole.subarray(0, whole.length / 2) }; }],
     ['something else', 'The new version could not be fetched whole.', () => { github.tags = { [`mail-v${NEXT}`]: Buffer.from('<html>Sign in</html>') }; }],
     ['another version under its name', 'What came in is no version of Email. Email stays as it is.', () => { github.tags = { [`mail-v${NEXT}`]: folders[FORM]! }; }],
