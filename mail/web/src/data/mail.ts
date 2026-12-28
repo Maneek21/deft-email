@@ -458,7 +458,7 @@ export class Mail {
     const { life } = this;
     if (why === 'ended') void kept?.then((all) => {
       if (!all || life !== this.life || !locked) return;
-      for (const one of [...all.drafts, ...all.presses.map(String)]) mine!.add(one);
+      for (const one of [...all.drafts, ...all.presses.map(String), ...all.forms]) mine!.add(one);
       const now = { ...locked, unsent: mine!.size };
       if (!theirs) this.keeper.lock(now);
       this.out = { ...this.out, locked: now }; this.changed();
@@ -518,6 +518,7 @@ export class Mail {
   /** The mail may not be shown when the server was silent for 30 days. What the person wrote is kept, and locked with it. */
   checkAge() {
     if (this.phase !== 'in' || !this.copy?.tooOld(this.world.now())) return;
+    this.lastWords();
     void this.copy.forgetMail();
     const life = ++this.life;
     this.visit++;

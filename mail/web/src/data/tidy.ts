@@ -1,6 +1,7 @@
 /** Keeping the copy on this device in order. It belongs to `Copy` and works on its fields; none of it is needed for the first picture. */
 import type { Reply, ThreadRow } from '../../../shared/types.ts';
 import { answer, Copy, DAYS, NAME, nameOf, type RowKept, type TextKept, type Who } from './copy.ts';
+import type { Left } from './forms.ts';
 import type { Upload } from './uploads.ts';
 import type { Writing } from './versions.ts';
 import type { Waiting } from './waiting.ts';
@@ -35,10 +36,11 @@ export async function sweep(factory: IDBFactory, mine: Who, now: number) {
     copy.close();
   }
 }
-/** What no tab has brought to the server yet: drafts, presses, and drafts whose files still go up. */
-export async function unsent(c: Copy): Promise<{ drafts: string[]; presses: number[]; /** For Deft, and not settled. */ open: number[] } | null> {
-  return c.in(['writing', 'waiting', 'files'], 'readonly', async (store) => {
-    const [writing, waiting, files] = await Promise.all([answer(store('writing').getAll()) as Promise<Writing[]>, answer(store('waiting').getAll()) as Promise<Waiting[]>, answer(store('files').getAll()) as Promise<Upload[]>]), here = new Set(writing.filter((one) => one.thrown === undefined).map((one) => one.id));
-    return { drafts: [...new Set([...writing.filter((one) => one.unsaved && one.thrown === undefined).map((one) => one.id), ...files.filter((one) => here.has(one.draft)).map((one) => one.draft)])], presses: waiting.filter((one) => !one.open).map((one) => one.n), open: waiting.filter((one) => one.open).map((one) => one.n) };
+/** What no tab has brought to the server yet: drafts, presses, drafts whose files still go up, and what was typed in forms when a sign-in ran out. */
+export async function unsent(c: Copy): Promise<{ drafts: string[]; presses: number[]; /** For Deft, and not settled. */ open: number[]; forms: string[] } | null> {
+  return c.in(['about', 'writing', 'waiting', 'files'], 'readonly', async (store) => {
+    const [forms = [], writing, waiting, files] = await Promise.all([answer(store('about').get('forms')) as Promise<Left[] | undefined>, answer(store('writing').getAll()) as Promise<Writing[]>, answer(store('waiting').getAll()) as Promise<Waiting[]>, answer(store('files').getAll()) as Promise<Upload[]>]), here = new Set(writing.filter((one) => one.thrown === undefined).map((one) => one.id));
+    return { drafts: [...new Set([...writing.filter((one) => one.unsaved && one.thrown === undefined).map((one) => one.id), ...files.filter((one) => here.has(one.draft)).map((one) => one.draft)])], presses: waiting.filter((one) => !one.open).map((one) => one.n), open: waiting.filter((one) => one.open).map((one) => one.n), // An address and its servers are one form for whoever types them.
+      forms: forms.flatMap((one) => Object.keys(one.forms).filter((name) => !(name.startsWith('servers ') && 'connect' in one.forms)).map((name) => `${one.id} ${name}`)) };
   });
 }

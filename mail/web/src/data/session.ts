@@ -86,7 +86,7 @@ export class Keeper {
   }
   forgetWords(who: string) { this.keepNotes(who, null); const all = this.words_(), left = all.filter(([, one]) => one.who !== who); if (left.length < all.length) this.write(WORDS, left.length ? Object.fromEntries(left) : null); }
   /** Where somebody was when they went to Deft, by the state they went with. */
-  private places(now: number): Record<string, { at: number; place: unknown }> { return Object.fromEntries(Object.entries(this.read<Record<string, { at: number; place: unknown }>>(PLACES) ?? {}).filter(([, one]) => now - one.at < 3_600_000)); }
+  places(now: number): Record<string, { at: number; place: unknown }> { return Object.fromEntries(Object.entries(this.read<Record<string, { at: number; place: unknown }>>(PLACES) ?? {}).filter(([, one]) => now - one.at < 3_600_000)); }
   leaveAt(state: string, now: number, place: unknown) { this.write(PLACES, { ...this.places(now), [state]: { at: now, place } }); }
   /** Given back once. */
   backAt<T>(state: string, now: number): T | null { const { [state]: mine, ...others } = this.places(now); this.write(PLACES, Object.keys(others).length ? others : null); return (mine?.place as T | undefined) ?? null; }

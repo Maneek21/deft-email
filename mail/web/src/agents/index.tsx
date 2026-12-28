@@ -11,13 +11,14 @@ import { many } from '../lib/text.ts';
 import { whenIn as whenIs } from '../lib/time.ts';
 import { openDraft } from '../write/index.tsx';
 import { Add } from './Add.tsx';
+import { came } from '../setup/forms.ts';
 import { linesOf, rightsOf, saysOf, type Agent, type Did, type Line } from './words.ts';
 import './agents.css';
 
 const NONE: Mailbox[] = [];
 const whenIn = (at: number) => whenIs(at).replace(/^./, (letter) => letter.toUpperCase());
 export function Agents() {
-  const boxes = useMail((m) => m.me?.mailboxes) ?? NONE, managed = boxes.filter((one) => one.may === 'manage'), up = useMail((m) => m.line.up), [all, setAll] = useState<Agent[] | null>(null), [adding, setAdding] = useState(false), [wrong, setWrong] = useState(''), [did, setDid] = useState(false), top = useRef<HTMLHeadingElement>(null);
+  const boxes = useMail((m) => m.me?.mailboxes) ?? NONE, managed = boxes.filter((one) => one.may === 'manage'), up = useMail((m) => m.line.up), [all, setAll] = useState<Agent[] | null>(null), [adding, setAdding] = useState(() => came('agent') !== undefined), [wrong, setWrong] = useState(''), [did, setDid] = useState(false), top = useRef<HTMLHeadingElement>(null);
   useEffect(() => { let mine = true; mail.call('agents').then(({ agents }) => { if (mine) { setAll(agents); setWrong(''); } }, (error: unknown) => { if (!(error instanceof Trouble)) throw error; if (mine) setWrong(error.text); }); return () => { mine = false; }; }, [up]);
   const end = async (one: Agent) => { if (!await ask(mail.call('dropAgent', { at: { id: one.id } }))) return; setAll((now) => now?.filter((other) => other.id !== one.id) ?? null); top.current?.focus(); toast(`The key of ${one.name} has ended.`, { ms: 4000 }); };
   // Without a mailbox of their own there is nothing to give away. What was done stands there all the same, with its undo.

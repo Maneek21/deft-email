@@ -6,14 +6,17 @@ import { Trouble } from '../data/client.ts';
 import type { Out } from '../data/routes.ts';
 import { mail, toast } from '../lib/store.ts';
 import { Choice } from '../setup/Choice.tsx';
+import { useCame, useKept } from '../setup/forms.ts';
 import { fields, useSaving, useUnsaved } from '../setup/unsaved.ts';
 import { Dialog } from '../ui/Dialog.tsx';
 import { Terms } from './Terms.tsx';
 import { chosen, onlyHere, RIGHTS, waysOf, type Agent, type May } from './words.ts';
 
 export function Add({ boxes, onMade, onClose }: { boxes: Mailbox[]; onMade: (agent: Agent) => void; onClose: () => void }) {
-  const [name, setName] = useState(''), [some, setSome] = useState<ReadonlySet<string>>(() => new Set(boxes.length === 1 ? [boxes[0]!.id] : [])), [may, setMay] = useState<ReadonlySet<May>>(() => new Set<May>(['read'])), form = useRef<HTMLFormElement>(null), { busy, setBusy, here } = useSaving(form), [wrong, setWrong] = useState(''), [made, setMade] = useState<Out<'newAgent'> | null>(null), [asked, setAsked] = useState(0), id = useId();
+  const was = useCame<{ name: string; some: ReadonlySet<string>; may: ReadonlySet<May> }>('agent'), [name, setName] = useState(was?.name ?? ''), [first] = useState<ReadonlySet<string>>(() => new Set(boxes.length === 1 ? [boxes[0]!.id] : [])), [some, setSome] = useState(() => (was ? new Set([...was.some].filter((id) => boxes.some((one) => one.id === id))) : first)), [may, setMay] = useState<ReadonlySet<May>>(() => was?.may ?? new Set<May>(['read'])), form = useRef<HTMLFormElement>(null), { busy, setBusy, here } = useSaving(form), [wrong, setWrong] = useState(''), [made, setMade] = useState<Out<'newAgent'> | null>(null), [asked, setAsked] = useState(0), id = useId();
   useUnsaved(busy);
+  // Its key is shown once and lies nowhere.
+  useKept(!made && (was !== undefined || name !== '' || some !== first || [...may].join() !== 'read'), 'agent', () => ({ name, some, may }));
   if (made) return <Key made={made} onClose={onClose} />;
   const missing = !name.trim() ? 'Give it a name.' : !some.size ? 'Choose a mailbox.' : !may.size ? 'Choose what it may do.' : '';
   const save = async (event: React.FormEvent) => {
@@ -31,7 +34,7 @@ export function Add({ boxes, onMade, onClose }: { boxes: Mailbox[]; onMade: (age
   };
   // While the key is made the window stays, because it is shown only once. Drawn anew it is on top again, see below.
   const close = () => { if (busy) setAsked(asked + 1); else onClose(); };
-  return <Dialog key={asked} title="Add an agent" onClose={close} width={480} first="input" className={asked ? 'agent-asked' : ''}><form ref={form} className="card-form agent-form" onSubmit={(event) => void save(event)} noValidate>
+  return <Dialog key={asked} title="Add an agent" onClose={close} width={480} first="input" className={asked ? 'agent-asked' : ''}><form ref={form} data-form="agent" className="card-form agent-form" onSubmit={(event) => void save(event)} noValidate>
     <p>An agent never sends. When a mail is ready it asks you, and you press Send.</p>
     <div {...fields(busy)}><label>Name<input className="input" value={name} maxLength={60} autoComplete="off" placeholder="Claude Code" onChange={(event) => { setName(event.target.value); setWrong(''); }} /></label>
     <fieldset><legend>Mailboxes</legend>{boxes.map((one) => <div key={one.id}><label className="agent-choice"><input type="checkbox" checked={some.has(one.id)} aria-describedby={one.kind === 'gmail' ? `${id}-${one.id}` : undefined} onChange={(event) => { const next = new Set(some); if (event.target.checked) next.add(one.id); else next.delete(one.id); setSome(next); setWrong(''); }} /><span>{one.name}<span className="quiet small-text">{one.email}{one.shared ? ', shared' : ''}</span></span></label>

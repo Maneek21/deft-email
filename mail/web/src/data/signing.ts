@@ -2,6 +2,7 @@
 import { call, Trouble } from './client.ts';
 import { Copy, nameOf, type Me } from './copy.ts';
 import { door, forgetDoor } from './door.ts';
+import { lyingForms } from './forms.ts';
 import type { Mail } from './mail.ts';
 import type { Place } from './start.ts';
 import { LEAVING, secret, type More } from './session.ts';
@@ -106,10 +107,12 @@ export async function comeBack(mail: Mail, place: Place): Promise<void> {
   await mail.enter();
 }
 
-export async function unsentAll(m: Mail): Promise<{ drafts: number; presses: number; open: number; /** Forms with something typed, in other tabs. */ forms: number }> {
+export async function unsentAll(m: Mail): Promise<{ drafts: number; presses: number; open: number; /** Forms with something typed, in other tabs or in none. */ forms: number }> {
   const { visit } = m, who = m.session?.who, kept = await m.copy?.unsent(), held = who ? await m.world.tabs?.held().catch(() => []) ?? [] : [];
+  // What came back after a sign-in and waits for its turn, or can not stand in its form any more.
+  const lying = m.copy ? await lyingForms(m.copy, await m.open_()) : 0;
   if (visit !== m.visit) return { drafts: 0, presses: 0, open: 0, forms: 0 };
-  const forms = held.reduce((sum, one) => { const [, tab, n, whose] = /^typed (\S+) (\d+) (.*)$/s.exec(one) ?? []; return tab && tab !== m.name && whose === nameOf(who!) ? sum + Number(n) : sum; }, 0);
+  const forms = held.reduce((sum, one) => { const [, tab, n, whose] = /^typed (\S+) (\d+) (.*)$/s.exec(one) ?? []; return tab && tab !== m.name && whose === nameOf(who!) ? sum + Number(n) : sum; }, lying);
   const risky = new Set<string>([m.name]), others = held.reduce((sum, one) => { const [, tab, n, whose] = /^risk (\S+) (\d+) (.*)$/s.exec(one) ?? []; if (!tab || tab === m.name || whose !== nameOf(who!)) return sum; risky.add(tab); return sum + Number(n); }, 0);
   // What another tab is still bringing into the store: it left a copy of its words (`leaveWords`), and that goes with the sign-out too. What is saved with the very same words is not at risk.
   const coming = who ? m.keeper.words<Writing>(nameOf(who)).flatMap(([tab, all]) => (risky.has(tab) ? [] : all.filter((one) => { const here = m.drafts.all.get(m.drafts.all.now(one.id)); return !here || here.unsaved || !same(here.body, one.body); }).map((one) => one.id))) : [];
