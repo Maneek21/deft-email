@@ -74,6 +74,10 @@ In Email itself you may not find these at once:
 - **Defty.** When your workspace has turned it on, **Ask Defty** stands above an open mail (key `D`). Defty, the assistant of your Deft, drafts a reply or tells you what was agreed. The panel says first what it reads and which AI provider gets the text. A draft never goes by itself: read it, then press **Send**. What you have typed for Defty and not asked yet stays with that mail, like a private note.
 - **This device.** There, also in the settings, you see how Email becomes an app with a window of its own. It can tell you about new mail, and about a mail that comes back, while its page is closed. It can also open the email addresses you press on other pages.
 
+## When you are signed out
+
+You stay signed in for 30 days from the last use. When that runs out while you write, sign in again: your drafts and notes are there, and so is what you were typing in a form, not saved yet. Only a password is typed once more. Whoever signs out by hand leaves none of it in the browser, and is asked first.
+
 ## Your key
 
 What Email keeps on your computer is locked, and one small file opens it: your key. Without it nobody can open your data or a backup, and nobody can make a new one for you. Whoever has it and your data can read everything. So keep a copy, but not beside the backup. Type `k` to see where the key lies, and to get a copy of it.

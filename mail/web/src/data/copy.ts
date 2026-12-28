@@ -294,7 +294,7 @@ export class Copy {
     await this.in(['about', 'rows', 'threads', 'pictures', 'writing'], 'readwrite', async (store) => {
       const about = store('about');
       for (const name of ['rows', 'threads', 'pictures'] as const) store(name).clear();
-      for (const name of ['me', 'event', 'seenAt', 'texts', 'replies']) about.delete(name);
+      for (const name of ['event', 'me', 'replies', 'seenAt', 'texts']) about.delete(name);
       about.put(true, 'old');
       for (const one of await answer(store('writing').getAll()) as Writing[]) if (!one.unsaved) store('writing').delete(one.id);
     });

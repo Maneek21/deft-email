@@ -26,7 +26,7 @@ import { LinkForm, RichText, Tools, type Rich } from '../write/RichText.tsx';
 import '../write/write.css';
 import { Choice } from './Choice.tsx';
 import { ThisDevice } from './ThisDevice.tsx';
-import { cameLike, useCame } from './forms.ts';
+import { came, useCame } from './forms.ts';
 import { fields, useLeave, useSaving, useTyped } from './unsaved.ts';
 import { FAR } from './words.ts';
 import './setup.css';
@@ -71,7 +71,7 @@ function Notifications({ value, onChange }: { value: Choices['notify']; onChange
 
 const HEALTH = (box: Mailbox): { text: string; tone?: 'review' } => (box.health.state === 'signed-out' ? { text: 'Signed out', tone: 'review' } : box.health.state === 'trouble' ? { text: box.health.text, tone: 'review' } : box.health.state === 'filling' ? { text: 'Your mail is coming in' } : { text: `Checked ${whenIn(box.health.checkedAt)}` });
 function Box({ box, open: first }: { box: Mailbox; open: boolean }) {
-  const [open, setOpen] = useState(() => first || ['name', 'signature', 'address'].some((one) => cameLike(`${one} ${box.id}`).length > 0)), [asking, setAsking] = useState(false), [lost, setLost] = useState<string | null>(null), { text, tone } = HEALTH(box), id = useId(), /** Something was typed when it was folded. It stays under it. */ holds = useRef(false);
+  const [open, setOpen] = useState(() => first || ['name', 'signature', 'address'].some((one) => came(`${one} ${box.id}`) !== undefined)), [asking, setAsking] = useState(false), [lost, setLost] = useState<string | null>(null), { text, tone } = HEALTH(box), id = useId(), /** Something was typed when it was folded. It stays under it. */ holds = useRef(false);
   const remove = async () => {
     byHand.add(box.id);
     // What was written here goes with it, so the server says first how much that is.

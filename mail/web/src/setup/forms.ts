@@ -8,8 +8,7 @@ import { Trouble } from '../data/client.ts';
 import { Copy } from '../data/copy.ts';
 import { dropForms, leaveForms, openForms, takeForms, type Left } from '../data/forms.ts';
 import { backTo, type Spot } from '../deft/place.ts';
-import { into } from '../lib/commands.ts';
-import { get, isPhone, mail, set, subscribe, toast, useApp, type Overlay, type State } from '../lib/store.ts';
+import { get, isPhone, mail, sends, set, subscribe, toast, useApp, type Overlay, type State } from '../lib/store.ts';
 
 /** `box`: the mailbox that it is about. */
 type One = { is: unknown; box: string | null };
@@ -20,13 +19,15 @@ type Mine = Left<One> & { spot: Spot; overlay: Overlay | null; setup: State['set
 const WINDOWS = ['task', 'save', 'event', 'save-reply', 'away', 'rule', 'labels'], windowOf = (name: string) => name.split(' ')[0]!, inWindow = (name: string) => WINDOWS.includes(windowOf(name));
 /** Forms in which something is typed now. */
 const typed = new Map<string, { now: () => unknown; box: string | null }>();
-/** What came back and stands in no form yet, and what it lies under until all of it is seen to. */
-const given = new Map<string, One>();
-let mine: { id: string; names: Set<string> } | null = null, cursor: Cursor | null = null, turns = 0;
+/** What came back and stands in no form yet, and what can stand in none any more. */
+const given = new Map<string, One>(), stray = new Map<string, One>();
+/** What it lies under in the copy, until all of it is seen to. `names`: those that have a form. */
+let mine: { left: Mine; names: Set<string> } | null = null, cursor: Cursor | null = null, turns = 0;
 
 // ── In a form ───────────────────────────────────────────────────
 /** What came back under this name. Whoever opens the form asks for it too. */
 export const came = <T>(name: string): T | undefined => given.get(name)?.is as T | undefined;
+/** The names that begin like this. */
 export const cameLike = (begin: string): string[] => [...given.keys()].filter((name) => name.startsWith(begin));
 /** The same for the form itself. It stays for as long as the form is open. */
 export const useCame = <T>(name: string): T | undefined => useState(() => came<T>(name))[0];
@@ -72,8 +73,8 @@ export function useCursor(name: string): void {
     if (!field) return;
     cursor = null;
     field.focus();
-    // Some fields have a cursor of which a page knows nothing.
-    if (!field.isContentEditable) { try { field.setSelectionRange(from, to); } catch { /* it stands in the field */ } return; }
+    // The cursor of some fields a page can not set. In an address it goes to the end when the words are put in anew, and nobody hears of that.
+    if (!field.isContentEditable) { try { field.setSelectionRange(from, to); } catch { if (field.type === 'email') { const { value } = field; field.value = ''; field.value = value; } } return; }
     const range = document.createRange(), walk = document.createTreeWalker(field, NodeFilter.SHOW_TEXT);
     range.selectNodeContents(field); range.collapse(false);
     let start: number | null = from, end = to;
@@ -89,11 +90,11 @@ export function useCursor(name: string): void {
 // ── When the sign-in runs out ───────────────────────────────────
 /** The name of this page, for the one that this tab loads next. It says nothing of what lies there. */
 const page = (now?: string): string | null => { const { second } = mail.world; try { if (now) second?.setItem('deft-email:page', now); return second?.getItem('deft-email:page') ?? null; } catch { return null; } };
-/** Only the windows in which something is typed. */
+/** Only the windows with a form in which something is typed, or that is still on its way. */
 const windows = (one: Overlay | null | undefined): Overlay | null => {
   if (!one) return null;
   const { under, ...top } = one, rest = windows(under);
-  return [...typed.keys()].some((name) => windowOf(name) === one.kind) ? { ...top, ...(rest ? { under: rest } : {}) } as Overlay : rest;
+  return [...typed.keys(), ...given.keys()].some((name) => windowOf(name) === one.kind) ? { ...top, ...(rest ? { under: rest } : {}) } as Overlay : rest;
 };
 /** A task, a page or an event was given to Deft, and that press was the one that found the sign-in gone. Its card is closed by now, and opens again with the same key. */
 function pressed(): { n: number; name: string; is: unknown; overlay: Overlay } | null {
@@ -103,10 +104,12 @@ function pressed(): { n: number; name: string; is: unknown; overlay: Overlay } |
 function take(): void {
   const who = mail.session?.who, s = get(), names = [...typed.keys()], press = pressed(), all: Mine[] = [];
   const what = { tab: mail.name, at: Date.now(), spot: { where: s.where, box: s.box, label: s.label, thread: s.current, opened: s.opened, writing: s.writing && mail.drafts.all.now(s.writing) } };
-  if (names.length) all.push({ ...what, id: mine?.id ?? crypto.randomUUID(), overlay: windows(s.overlay), cursor: where(), forms: Object.fromEntries([...given, ...[...typed].map(([name, { now, box }]): [string, One] => [name, { is: now(), box }])]),
+  if (names.length) all.push({ ...what, id: mine && !stray.size ? mine.left.id : crypto.randomUUID(), overlay: windows(s.overlay), cursor: where(), forms: Object.fromEntries([...given, ...[...typed].map(([name, { now, box }]): [string, One] => [name, { is: now(), box }])]),
     // Without a mailbox the place to connect one stands there by itself.
     setup: s.setup ?? (names.every(inWindow) ? null : 'connect') });
   if (press) all.push({ ...what, id: crypto.randomUUID(), overlay: press.overlay, cursor: first(press.name), forms: { [press.name]: { is: press.is, box: null } }, setup: null });
+  // What has no form stays as it was, and comes last. Another one with the same name can be open by now.
+  if (mine && stray.size) { const { open: _, ...left } = mine.left; all.push({ ...left, forms: Object.fromEntries(names.length ? stray : [...stray, ...given]) }); }
   typed.clear(); letGo(); last = null;
   if (!who || !all.length) return;
   page(mail.name);
@@ -120,53 +123,66 @@ mail.field(take);
 /** So long somebody may take on the page of Deft before their tab counts as gone. */
 const WAY = 600_000;
 /** `wants`: something can lie there. `over`: a sign-in had run out. The mail can also have been put away for a moment, while it was not clear whose it is. */
-let wants = false, looking = false, over = true;
+let wants = false, looking = false, over = true, /** They stand where something was typed. */ moved = false;
 /** Why it can not stand in its form again. */
-const GONE = { mail: 'its mail is not here any more', mailbox: 'its mailbox is not here any more', label: 'its label is not here any more', other: 'it can not be opened again' };
+const GONE = { mail: 'its mail is not here any more', mailbox: 'its mailbox is not here any more', may: 'you may not change its mailbox any more', label: 'its label is not here any more', other: 'it can not be opened again' };
 const why = new Map<string, keyof typeof GONE>();
 let said: { news: State['news']; names: string[] } | null = null;
-function letGo(): void { mine = cursor = said = null; given.clear(); why.clear(); }
+function letGo(): void { mine = cursor = said = null; given.clear(); stray.clear(); why.clear(); }
 
 /** These are saved, thrown away or closed. When nothing is left the next one comes. */
 export function seenTo(names: string[]): void {
   if (!mine || !names.some((name) => mine!.names.has(name))) return;
   for (const name of names) { mine.names.delete(name); given.delete(name); }
-  if (mail.copy) void dropForms(mail.copy, mine.id, names);
-  if (!mine.names.size) { letGo(); wants = true; void look(); }
+  drop(names);
+}
+function drop(names: string[]): void {
+  if (mail.copy) void dropForms(mail.copy, mine!.left.id, names);
+  if (!mine!.names.size && !stray.size) { letGo(); wants = true; void look(); }
 }
 /** Nothing is opened over something that somebody is in the middle of. */
 const free = () => { const { overlay, setup, unsaved, writing } = get(); return !(overlay || setup || unsaved || writing || typed.size); };
+/** The name that this tab had before, as long as no page has it: a tab that was copied knows the name of the first one. The page before this one can still be on its way out. */
+async function before(): Promise<{ was: string | null; open: ReadonlySet<string> | null }> {
+  const was = page(), open = await mail.open_();
+  if (!was || was === mail.name || !open?.has(was)) return { was, open };
+  await new Promise((go) => setTimeout(go, 1000));
+  const now = await mail.open_();
+  return { was: now?.has(was) ? null : was, open: now };
+}
 /** One window at a time. */
 async function look(): Promise<void> {
   const { copy } = mail;
   if (!wants || looking || !copy || !mail.is('in') || mine || !free()) return;
   wants = false; looking = true;
   try {
-    const now = Date.now(), open = await mail.open_(), way = Object.values(mail.keeper.places(now)).flatMap(({ at, place }) => (now - at < WAY ? (place as { page?: string }).page ?? [] : []));
-    const { next, own } = await takeForms<Mine>(copy, mail.name, page(), ({ tab, at }) => (open ? !open.has(tab) && !way.includes(tab) : now - at > WAY));
+    const now = Date.now(), { was, open } = await before(), way = Object.values(mail.keeper.places(now)).flatMap(({ at, place }) => (now - at < WAY ? (place as { page?: string }).page ?? [] : []));
+    const { next, own } = await takeForms<Mine>(copy, mail.name, was, ({ tab, at }) => (open ? !open.has(tab) && !way.includes(tab) : now - at > WAY));
     if (!next || mail.copy !== copy) return;
     page(mail.name);
-    mine = { id: next.id, names: new Set(Object.keys(next.forms)) };
+    mine = { left: next, names: new Set() };
     await bring(next, own, copy);
   } finally { looking = false; }
-  lost(); void look();
+  tell(); void look();
 }
 async function bring({ id, forms, spot, overlay, setup, cursor: at }: Mine, own: boolean, copy: Copy): Promise<void> {
   // A thread can be gone, or be one with another by now. Without an answer it is taken for there.
-  const there = (thread: string) => Promise.race([mail.call('thread', { at: { id: thread } }).then((one) => one.id, (error: unknown) => (error instanceof Trouble && error.status === 404 ? null : thread)), new Promise<string>((go) => setTimeout(go, 4000, thread))]);
-  const about = overlay && 'id' in overlay ? [overlay.id] : overlay?.kind === 'labels' ? overlay.chosen ?? [] : [], [thread, ...its] = await Promise.all([spot.thread, ...about].map((one) => one && there(one))), some = its.flatMap((one) => one ?? []);
-  if (mail.copy !== copy || mine?.id !== id) return;
+  const still = (thread: string) => Promise.race([mail.call('thread', { at: { id: thread } }).then((one) => one.id, (error: unknown) => (error instanceof Trouble && error.status === 404 ? null : thread)), new Promise<string>((go) => setTimeout(go, 4000, thread))]);
+  const about = overlay && 'id' in overlay ? [overlay.id] : overlay?.kind === 'labels' ? overlay.chosen ?? [] : [], [thread, ...its] = await Promise.all([spot.thread, ...about].map((one) => one && still(one))), some = its.flatMap((one) => one ?? []);
+  if (mail.copy !== copy || mine?.left.id !== id) return;
   // Somebody was quicker, and has begun something else.
   if (!free()) { letGo(); wants = true; return; }
   const names = Object.keys(forms);
   for (const name of names) {
-    const { box } = forms[name]!, label = /^labels name (.*)/s.exec(name)?.[1];
-    if (about.length && !some.length && inWindow(name)) why.set(name, 'mail'); else if (box && !mail.mailbox(box)) why.set(name, 'mailbox'); else if (label && !mail.me?.labels.some((one) => one.id === label)) why.set(name, 'label');
+    const { box } = forms[name]!, there = box ? mail.mailbox(box) : null, may = !there || (/^labels new /.test(name) ? there.may !== 'read' : /^reply /.test(name) ? sends(there) : there.may === 'manage'), label = /^labels name (.*)/s.exec(name)?.[1];
+    const no = about.length && !some.length && inWindow(name) ? 'mail' : there === undefined ? 'mailbox' : !may ? 'may' : label && !mail.me?.labels.some((one) => one.id === label) ? 'label' : null;
+    if (no) why.set(name, no);
   }
   const left = names.filter((name) => !why.has(name)), opens = left.some(inWindow);
-  // Whoever has followed a link to a thread stays there, when it is what another page has left. What is said about those that are gone stands over the list.
-  if (own || !into.named || into.named !== get().current) backTo({ ...spot, thread: why.size && isPhone() ? null : thread ?? null });
-  for (const name of names) given.set(name, forms[name]!);
+  // Whoever has followed a link to a thread stays there, when this is what another page has left. What is said about those that are gone stands over the list, and on a phone only there.
+  if (!get().current || (left.length ? own || moved : isPhone())) { moved = true; backTo({ ...spot, thread: why.size && isPhone() ? null : thread ?? null }); }
+  for (const name of names) (why.has(name) ? stray : given).set(name, forms[name]!);
+  mine.names = new Set(left);
   void openForms(copy, id, left);
   if (!left.length) return;
   cursor = at; turns++;
@@ -174,14 +190,21 @@ async function bring({ id, forms, spot, overlay, setup, cursor: at }: Mine, own:
   toast(`${over ? 'Your sign-in had run out. ' : ''}What you were typing is here.`, { ms: 8000 });
 }
 /** What has no form to stand in is not thrown away without a word, and stays until they have seen to it: what it was about is gone, or its window was closed before the form was there, for instance while a provider did not answer. */
-function lost(): void {
+function tell(): void {
   const { overlay, setup, news } = get();
   if (!mine || looking || !mail.is('in')) return;
-  if (said) { if (said.news === news) return; const { names } = said; said = null; if (!news) return seenTo(names); }
-  const names = [...given.keys()].filter((name) => why.has(name) || !(inWindow(name) ? overlay : setup));
-  if (!names.length || news) return;
-  void openForms(mail.copy!, mine.id, [...mine.names].filter((name) => !names.includes(name)));
-  const now = { title: 'What you were typing is kept.', text: `${over ? 'Your sign-in had run out, and ' : 'But '}${GONE[why.get(names[0]!) ?? 'other']}.`, copy: names.map((name) => words(given.get(name)!.is)).filter(Boolean).join('\n\n') };
+  if (said) {
+    if (said.news === news) return;
+    const { names } = said;
+    said = null;
+    // They have read it. Other news in its place would say nothing of that.
+    if (!news) { for (const name of names) stray.delete(name); return drop(names); }
+  }
+  const closed = [...given].filter(([name]) => !(inWindow(name) ? overlay : setup));
+  for (const [name, one] of closed) { given.delete(name); mine.names.delete(name); stray.set(name, one); }
+  if (closed.length) void openForms(mail.copy!, mine.left.id, [...mine.names]);
+  if (!stray.size || news) return;
+  const names = [...stray.keys()], now = { title: 'What you were typing is kept.', text: `${over ? 'Your sign-in had run out, and ' : 'But '}${GONE[why.get(names[0]!) ?? 'other']}.`, copy: [...stray.values()].map((one) => words(one.is)).filter(Boolean).join('\n\n') };
   said = { names, news: now };
   set({ news: now });
 }
@@ -193,12 +216,12 @@ function words(is: unknown, all = false): string {
   return Object.entries(is ?? {}).sort(([a], [b]) => at(a) - at(b)).flatMap(([name, one]: [string, unknown]) => (typeof one === 'string' ? (all || at(name) >= 0 ? (name === 'html' ? plain(one) : one.trim()) || [] : []) : INSIDE.includes(name) ? words(one, name === 'half') || [] : [])).join('\n');
 }
 
-subscribe(() => { lost(); void look(); });
+subscribe(() => { tell(); void look(); });
 let phase = '';
 const follow = () => {
   if (mail.phase === phase) return;
   if (mail.phase === 'signed-out') over = true; else if (phase === 'in') over = false;
   phase = mail.phase;
-  if (phase === 'in') { wants = true; void look(); } else letGo();
+  if (phase === 'in') { wants = true; void look(); } else { letGo(); moved = false; }
 };
 mail.subscribe(follow); follow();

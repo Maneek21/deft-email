@@ -1,25 +1,16 @@
 /** The sign-in runs out while somebody types in a form. After the next one they stand where they were, with every word, and nothing was saved by itself. */
 import { expect, type Locator, type Page } from '@playwright/test';
 import { adding } from './agent-states.ts';
-import { newTask } from './deft-states.ts';
+import { mayOnly, newTask } from './deft-states.ts';
 import { openReplies } from './habit-states.ts';
 import { asked, editor, goTo, html, openSettings, paste, reply, toasts } from './hand.ts';
+import { back, LINE, locked, news, runsOut, signIn, typeTask, without } from './signed-out-states.ts';
 import { fromThread, openAway, ruleWindow, tried } from './rule-states.ts';
 import { current, isPhone, open, openRow, row, settled, standInOnly, test, turn } from './page.ts';
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
 const more = async (page: Page, name: string) => { await button(page, 'More').last().click(); await page.getByRole('menuitem', { name }).click(); };
-const LINE = 'Your sign-in had run out. What you were typing is here.', dialog = (page: Page, name: string) => page.getByRole('dialog', { name });
-const locked = (page: Page) => expect(page.getByRole('heading', { name: 'Welcome back, Ines' })).toBeVisible();
-export const runsOut = async (page: Page) => { await turn(page, 'signOutAll', 'ended'); await locked(page); };
-/** Over the page of Deft, so this one is loaded anew. */
-export const signIn = async (page: Page) => {
-  await page.evaluate(() => { Object.assign(window, { before: true }); });
-  await button(page, 'Sign in with Deft').click();
-  await page.waitForFunction(() => !('before' in window) && document.querySelector('.app'));
-};
-/** And what was typed is here, said once. */
-const back = async (page: Page) => { await signIn(page); await expect(toasts(page)).toContainText(LINE); };
+const dialog = (page: Page, name: string) => page.getByRole('dialog', { name });
 /** Everything that this browser keeps for this page, whole. The made-up server of the tests has a place of its own there. */
 const everything = (page: Page) => page.evaluate(async () => {
   const all: string[] = [document.cookie, location.href, JSON.stringify(history.state)], whole = (one: unknown): unknown => (one instanceof Map ? [...one].map(whole) : one instanceof Set ? [...one].map(whole) : Array.isArray(one) ? one.map(whole) : one && typeof one === 'object' && !(one instanceof Blob) ? Object.fromEntries(Object.entries(one).map(([name, value]) => [name, whole(value)])) : one);
@@ -291,6 +282,7 @@ test('a mailbox that is being connected comes back with its servers, and its pas
   await email.fill('ines@own.example');
   await runsOut(page); await back(page);
   await expect(email).toHaveValue('ines@own.example'); await expect(email).toBeFocused();
+  await page.keyboard.type('s'); await expect(email).toHaveValue('ines@own.examples'); await page.keyboard.press('Backspace');
   await page.keyboard.press('Enter');
   const password = page.locator('#connect-password');
   await expect(password).toBeVisible();
@@ -346,8 +338,6 @@ test('a label for a thread', async ({ page }) => {
 });
 
 // ── Every other way ─────────────────────────────────────────────
-const typeTask = async (page: Page, id = 'proof', words = 'Ask for a cooler grey') => { await openRow(page, id); await newTask(page); await page.locator('#task-title').fill(words); };
-
 test('by the clock of the sign-in, and by the clock of a computer that slept for a month', async ({ page }) => {
   standInOnly(page, 'the clock');
   await open(page); await typeTask(page);
@@ -410,16 +400,10 @@ test('a browser that keeps nothing: it is gone as before, and nothing says other
   expect(await lies(page, 'cooler grey')).toBe(false);
 });
 
-const news = (page: Page) => page.locator('.notice', { hasText: 'What you were typing is kept.' });
 const copied = async (page: Page, words: string) => { await page.context().grantPermissions(['clipboard-read', 'clipboard-write']); await news(page).getByRole('button', { name: 'Copy it' }).click(); await expect(news(page).getByRole('button', { name: 'Copied' })).toBeVisible(); expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(words); };
-/** The mail of this thread is not here any more, and nobody says a word about it. */
-const without = (page: Page, id: string) => page.evaluate((id) => { sessionStorage.setItem('without', JSON.stringify([...JSON.parse(sessionStorage.getItem('without') ?? '[]') as string[], id])); }, id);
-/** What this browser remembers as gone is gone on the made-up server from the first moment on. */
-const forgets = (page: Page) => page.addInitScript(() => { let mine: unknown; Object.defineProperty(window, 'standIn', { configurable: true, get: () => mine, set: (one: { threads: Map<string, { mailbox: string }>; boxes: { id: string }[] }) => { mine = one; for (const id of JSON.parse(sessionStorage.getItem('without') ?? '[]') as string[]) { one.threads.delete(id); if (one.boxes.some((box) => box.id === id)) { one.boxes = one.boxes.filter((box) => box.id !== id); for (const [name, held] of one.threads) if (held.mailbox === id) one.threads.delete(name); } } } }); });
-
 test('its thread is gone: what was typed is said in one line and can be copied, until somebody has seen to it', async ({ page }) => {
   standInOnly(page, 'a thread that is gone meanwhile');
-  await forgets(page); await open(page); await typeTask(page);
+  await open(page); await typeTask(page);
   await page.getByRole('checkbox', { name: 'Quote the mail' }).check(); await page.locator('.dialog textarea').fill('Not the warm one.');
   await page.getByLabel('Due').fill('2026-12-18');
   await runsOut(page); await without(page, 'proof'); await signIn(page);
@@ -430,7 +414,20 @@ test('its thread is gone: what was typed is said in one line and can be copied, 
   await signOut(page);
   await expect(dialog(page, 'Sign out of Email?').getByRole('alert')).toContainText('There is 1 form that is not saved.');
   await button(page, 'Stay signed in').click();
-  await page.reload();
+  await page.reload(); await expect(news(page)).toBeVisible();
+  // A new card has nothing to do with it, and takes nothing of it along.
+  await openRow(page, 'home'); await newTask(page);
+  await expect(page.locator('#task-title')).not.toHaveValue('Ask for a cooler grey');
+  await button(page, /^Create task/).click(); await expect(page.locator('a.chip')).toHaveCount(1);
+  expect(await lies(page, 'Not the warm one.')).toBe(true);
+  if (isPhone(page)) await button(page, 'Back to the list').click();
+  // Neither does one that is open when the sign-in runs out once more.
+  await typeTask(page, 'ravi', 'Send her the drawings');
+  await runsOut(page); await back(page);
+  await expect(page.locator('#task-title')).toHaveValue('Send her the drawings'); await expect(news(page)).toHaveCount(0);
+  await button(page, /^Create task/).click();
+  await expect(news(page)).toContainText('its mail is not here any more');
+  if (!isPhone(page)) expect(await current(page)).toBe('ravi');
   await news(page).getByRole('button', { name: 'Got it' }).click();
   await expect(news(page)).toHaveCount(0);
   await gone(page, 'the task of a thread that is gone');
@@ -441,7 +438,7 @@ test('its thread is gone: what was typed is said in one line and can be copied, 
 test('its mailbox is gone: the forms of the others are there, and where nothing may be copied the words stand there', async ({ page }) => {
   standInOnly(page, 'a mailbox that is gone meanwhile');
   await page.addInitScript(() => { Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('no')) } }); });
-  await forgets(page); await open(page); await openSettings(page);
+  await open(page); await openSettings(page);
   const boxes = page.locator('.set-box'), signature = (at: Locator) => at.getByRole('textbox', { name: 'Signature' });
   for (const [i, words] of [[0, 'Ines, on Fridays'], [1, 'Hello from all of us']] as const) { await boxes.nth(i).getByRole('button').first().click(); await signature(boxes.nth(i)).click(); await page.keyboard.press('Control+a'); await page.keyboard.type(words); }
   const gone_ = await boxes.nth(1).locator('.set-box-head strong').innerText();
@@ -457,6 +454,15 @@ test('its mailbox is gone: the forms of the others are there, and where nothing 
   await expect(words).toHaveValue('Hello from all of us'); await expect(words).toBeFocused();
   await news(page).getByRole('button', { name: 'Got it' }).click();
   await gone(page, 'both signatures');
+});
+
+test('its mailbox may not be changed any more', async ({ page }) => {
+  await open(page); await openSettings(page);
+  const box = page.locator('.set-box').filter({ hasText: 'Hello' });
+  await box.getByRole('button').first().click(); await box.getByRole('textbox', { name: /^Name in the menu/ }).fill('Front desk');
+  await runsOut(page); await mayOnly(page, 'hello', 'read'); await signIn(page);
+  await expect(news(page)).toContainText('you may not change its mailbox any more');
+  await copied(page, 'Front desk');
 });
 
 test('two threads are one now, and the card opens for that one', async ({ page }) => {
@@ -510,6 +516,7 @@ test('what a closed window has left comes to the next one that signs in, one win
   await typeTask(page); await typeTask(two, 'ravi', 'Send her the drawings'); await typeTask(three, 'home', 'Pay the printer');
   for (const one of [page, two, three]) await turn(one, 'signOutAll', 'ended');
   for (const one of [page, two, three]) await locked(one);
+  await expect.poll(() => lies(page, 'Send her the drawings')).toBe(true);
   await two.close();
   // The third one stands on the page of Deft.
   await three.route(/[?&]code=/, (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Deft</h1>' }));
@@ -526,6 +533,38 @@ test('what a closed window has left comes to the next one that signs in, one win
   await expect(page.locator('a.chip')).toHaveCount(1); await page.waitForTimeout(500);
   await expect(cards(page)).toHaveCount(0);
   expect(await lies(page, 'Pay the printer')).toBe(true);
+});
+
+test('whoever has followed a link stays at its thread, with the window that a closed page has left over it', async ({ page }) => {
+  standInOnly(page, 'the second window opens on the same made-up server');
+  test.skip(isPhone(page), 'one window at a time there');
+  await open(page);
+  const two = await window2(page);
+  await typeTask(page);
+  for (const one of [page, two]) await turn(one, 'signOutAll', 'ended');
+  for (const one of [page, two]) await locked(one);
+  // Nobody closes a page in the few milliseconds that it takes to write this down.
+  await expect.poll(() => lies(two, 'cooler grey')).toBe(true);
+  await page.close();
+  await two.evaluate(() => { location.hash = '#/t/ravi'; });
+  await back(two);
+  await expect(two.locator('#task-title')).toHaveValue('Ask for a cooler grey');
+  expect(await current(two)).toBe('ravi');
+});
+
+test('a window that was copied takes nothing from the first one', async ({ page }) => {
+  standInOnly(page, 'the second window opens on the same made-up server');
+  test.skip(isPhone(page), 'one window at a time there');
+  await open(page); await typeTask(page);
+  await runsOut(page); await back(page);
+  // It has everything that this tab keeps for itself.
+  const two = await window2(page);
+  await two.waitForTimeout(1800);
+  await expect(cards(two)).toHaveCount(0);
+  await expect(page.locator('#task-title')).toHaveValue('Ask for a cooler grey');
+  await page.close();
+  await two.reload();
+  await expect(two.locator('#task-title')).toHaveValue('Ask for a cooler grey');
 });
 
 test('the answer that was being written and the place stand there as well', async ({ page }) => {
