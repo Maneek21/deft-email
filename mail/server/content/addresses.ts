@@ -36,7 +36,7 @@ const localOrName = (text: string): [string, string] => /^[a-z0-9._+-]+$/i.test(
 
 function* pieces(raw: string): Generator<Piece> {
   // What is far away is looked for once and remembered. `open`: the words end without a space. `named`: they hold an @.
-  let words = '', open = false, named = false, comment = '', angle: string | null = null, quotedName = false, at = 0, comma = -1, semicolon = -1, unclosed = false;
+  let words = '', open = false, named = false, comment = '', angle: string | null = null, quotedName = false, at = 0, comma = -1, semicolon = -1, unclosed = false, looked = 0;
   const lastAngle = raw.lastIndexOf('>');
   const say = (text: string) => { if (text) { words += text; open = !/\s/.test(text.at(-1)!); named ||= text.includes('@'); } };
   const silence = () => { words = ''; open = named = false; };
@@ -78,8 +78,11 @@ function* pieces(raw: string): Generator<Piece> {
       if (comma < at) comma = next(',', at);
       if (semicolon < at) semicolon = next(';', at);
       const mark = Math.min(comma, semicolon);
+      // The first > can stand in quotation marks or in a remark, and the address goes on behind it.
+      const whole = end !== -1 && /["(]/.test(raw.slice(at + 1, Math.min(end, at + LONGEST))) && looked++ < LIMITS.addresses ? inBrackets(raw.slice(at + 1, at + LONGEST)) : null;
+      if (whole) end = at + 1 + whole.length;
       if (end === -1) end = Math.min(mark, raw.length);
-      const inside = raw.slice(at + 1, end).replace(/^[<\s]+/, '');
+      const inside = whole?.email ?? raw.slice(at + 1, end).replace(/^[<\s]+/, '');
       if (inside.includes('@') || angle === null) angle = inside;
       at = end + 1;
       while (raw[at] === '>') at++;
@@ -97,6 +100,30 @@ function* pieces(raw: string): Generator<Piece> {
   }
   const piece = take();
   if (piece) yield piece;
+}
+
+/** Longer than any address with a remark in it. */
+const LONGEST = 1000;
+/** What stands behind a <, up to the > that belongs to it. Null: it is no whole address, and is read as well as it goes. */
+function inBrackets(text: string): { email: string; length: number } | null {
+  // What is in quotation marks waits here, and only its number stands in `email` meanwhile: "0".
+  const quoted: string[] = [];
+  let email = '';
+  for (let i = 0; i < text.length; i++) {
+    const letter = text[i]!;
+    if (letter === '>') {
+      email = email.replace(/\s*([.@])\s*/g, '$1').trim();
+      return /^(?:"\d+"|[^\s"@])+@[^\s"@]+$/.test(email) ? { email: email.replace(/"(\d+)"/g, (_all, n) => quoted[n]!), length: i } : null;
+    }
+    if (letter === '<' || letter === ',' || letter === ';') return null;
+    if (letter !== '"' && letter !== '(') { email += letter; continue; }
+    const end = closing(text, i, letter === '"' ? '"' : ')');
+    if (end === -1) return null;
+    // A remark goes. Between two words it leaves a space, so that they never become one.
+    email += letter === '"' ? `"${quoted.push(text.slice(i, end + 1)) - 1}"` : ' ';
+    i = end;
+  }
+  return null;
 }
 
 function closing(text: string, at: number, mark: string): number {

@@ -1,7 +1,7 @@
 /** Who wrote a mail, and where its links lead: what a person is told. */
 import { describe, expect, test } from 'vitest';
 import { mailtoOf } from '../../shared/message-page.ts';
-import { looksLikeEmail, readAddresses, siteOf } from './addresses.ts';
+import { domainOf, looksLikeEmail, readAddresses, siteOf } from './addresses.ts';
 import { elsewhere } from './html.ts';
 import { readMail } from './read.ts';
 import { readMailto } from './unsubscribe.ts';
@@ -19,6 +19,21 @@ test('a sender with a comma in the name, and more than one sender', () => {
   expect(mail('From: Pat <pat@a.example>\r\nFrom: Sam <sam@b.example>').warning).toContain('more than one sender: pat@a.example and sam@b.example.');
   expect(mail(`From: ${Array.from({ length: 30 }, (_one, i) => `p${i}@a.example`).join(', ')}`).warning).toBe('This mail names more than one sender: p0@a.example, p1@a.example, p2@a.example and 27 more.');
   for (const from of ['Pat <pat@a.example>', 'Pat <pat@a.example>, <PAT@a.example>', 'Friends, all of them']) expect([from, mail(`From: ${from}`).warning]).toEqual([from, null]);
+});
+
+test('an address ends at the > that belongs to it, and not at one in quotation marks or in a remark', () => {
+  const email = (from: string) => mail(`From: ${from}`).from;
+  expect(email('Pat <"pat@b.example>"@a.example>')).toEqual({ name: 'Pat', email: '"pat@b.example>"@a.example' });
+  expect(email('Pat <"pat@b.example>".x@a.example>')).toEqual({ name: 'Pat', email: '"pat@b.example>".x@a.example' });
+  expect(email('Pat <"a \\" > b" @ A.example>')).toEqual({ name: 'Pat', email: '"a \\" > b"@a.example' });
+  for (const from of ['Pat <pat(@b.example>)@a.example>', 'Pat <pat(one (two) @b.example>) @a.example>', '(<x@b.example>) Pat <(y@b.example>)pat@a.example(>)>', 'Pat (x(y) <x@b.example>) <pat@a.example>', 'G: Pat <pat(;)@a.example>;']) expect([from, email(from)]).toEqual([from, { name: 'Pat', email: 'pat@a.example' }]);
+  // Two words with a remark between them never become one, and the address is nobody else's.
+  expect(email('Pat <pat@b.example(x).a.example>').email).toBe('pat@b.example.a.example');
+  expect(domainOf(email('Pat <pat@b.example(x)a.example>').email)).toBe('');
+  // What is broken is read as before: a quotation mark or a bracket too many takes nobody along.
+  expect(readAddresses('Pat <pat"@a.example>, "Sam" <sam@b.example>').map((one) => one.email)).toEqual(['pat"@a.example', 'sam@b.example']);
+  expect(readAddresses('Pat <pat(@a.example>, Sam (x) <sam@b.example>').map((one) => one.email)).toEqual(['pat(@a.example', 'sam@b.example']);
+  expect(readAddresses('Pat <(pat@a.example>, Sam <sam@b.example>').map((one) => one.email).at(-1)).toBe('sam@b.example');
 });
 
 test('a failed check counts wherever it stands in the line of our own server', () => {
