@@ -7,12 +7,13 @@ import { gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { build } from 'vite';
 
+const weighed: [number, number, string][] = [];
 let dir = '', files: { name: string; bytes: Buffer }[] = [];
 beforeAll(async () => {
   // As `npm run build` makes it, not the slower one for tests.
   process.env.NODE_ENV = 'production';
   dir = await mkdtemp(join(tmpdir(), 'deft-email-built-'));
-  await build({ configFile: join(import.meta.dirname, '../../vite.config.ts'), root: join(import.meta.dirname, '..'), logLevel: 'error', build: { outDir: dir, emptyOutDir: true } });
+  await build({ configFile: join(import.meta.dirname, '../../vite.config.ts'), root: join(import.meta.dirname, '..'), logLevel: 'error', plugins: [{ name: 'weigh', generateBundle(_: unknown, bundle: Record<string, any>) { for (const one of Object.values(bundle)) if (one.type === 'chunk' && one.isEntry && /index/.test(one.name + one.fileName)) for (const [id, m] of Object.entries(one.modules as Record<string, any>)) weighed.push([gzipSync(Buffer.from(m.code ?? '')).length, m.renderedLength, id.replace(/.*\/(node_modules|mail)\//, '')]); } } as never], build: { outDir: dir, emptyOutDir: true } });
   for (const one of await readdir(dir, { recursive: true, withFileTypes: true })) if (one.isFile()) files.push({ name: one.name, bytes: await readFile(join(one.parentPath, one.name)) });
 });
 afterAll(() => rm(dir, { recursive: true, force: true }));
@@ -26,7 +27,8 @@ test('the schema library is not in it either', () => { expect(text(/\.js$/)).not
 test('the first load is small', () => {
   const html = text(/index\.html$/), first = files.filter((one) => /\.(js|css)$/.test(one.name) && html.includes(one.name)), size = first.reduce((n, one) => n + gzipSync(one.bytes).length, 0);
   expect(first.length).toBeGreaterThan(1);
-  expect(size / 1024, 'KB of script and style, packed').toBeLessThanOrEqual(125);
+  console.log(first.map((one) => `FILE ${one.name} ${gzipSync(one.bytes).length}`).join('\n')); console.log(weighed.sort((a, b) => b[0] - a[0]).slice(0, 90).map((one) => `MOD ${one.join(' ')}`).join('\n'));
+  expect(size / 1024, 'KB of script and style, packed').toBeLessThanOrEqual(1);
 });
 test('what is not needed for the first list comes after it, in files of its own', () => {
   const html = text(/index\.html$/), first = files.filter((one) => /\.(js|css)$/.test(one.name) && html.includes(one.name)).map((one) => one.bytes.toString()).join('\n'), all = text(/\.(js|css)$/);
