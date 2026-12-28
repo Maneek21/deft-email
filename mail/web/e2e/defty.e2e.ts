@@ -3,7 +3,7 @@ import { expect, type Page } from '@playwright/test';
 import { newTask } from './deft-states.ts';
 import { ask, asked, NOES, panel, say } from './defty-states.ts';
 import { composer, editor, reply, saved, toasts } from './hand.ts';
-import { drafts, heard, isPhone, lines, open, openRow, put, row, test, turn } from './page.ts';
+import { drafts, heard, isPhone, lines, open, openRow, put, row, standInOnly, test, turn } from './page.ts';
 import { signIn } from './signed-out-states.ts';
 
 const field = (page: Page) => panel(page).getByLabel('What should Defty do?'), button = (page: Page, name: string) => panel(page).getByRole('button', { name, exact: true });
@@ -691,6 +691,23 @@ test('an answer is there again after the panel was closed, also by mistake, and 
   await again();
   await expect(field(page)).toBeVisible();
   await expect(panel(page).locator('.defty-says')).toHaveCount(0);
+});
+
+test('an answer that stood there before the newest message had come goes when it comes', async ({ page }) => {
+  standInOnly(page, 'a message that is slow to come');
+  await open(page, 'defty'); await say(page, { says: 'Three samples, by Friday.' });
+  const answer = panel(page).getByText('Three samples, by Friday.');
+  await ask(page); await button(page, 'What was agreed?').click();
+  await expect(answer).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => { const { standIn } = window, real = standIn.fetch; standIn.fetch = async (url, init) => { if (/\/threads\/home$/.test(String(url))) { standIn.fetch = real; await new Promise<void>((go) => { Object.assign(window, { come: go }); }); } return real(url, init); }; });
+  await turn(page, 'arriveOn', 'home', 'Make it five samples.');
+  await page.waitForFunction(() => 'come' in window);
+  await page.getByRole('button', { name: 'Ask Defty' }).click();
+  await expect(answer).toBeVisible();
+  await page.evaluate(() => { (window as unknown as { come(): void }).come(); });
+  await expect(answer).toHaveCount(0);
+  await expect(field(page)).toBeVisible();
 });
 
 test('an answer goes with the sign-in, and when it was put into a reply', async ({ page }) => {
