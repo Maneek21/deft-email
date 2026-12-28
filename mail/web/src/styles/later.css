@@ -294,6 +294,7 @@ textarea.input { display: block; padding-block: 7px; resize: none; }
 .notice.warning { margin: 0 0 12px; align-items: flex-start; flex-wrap: nowrap; }
 .notice.warning > svg { margin-top: 1px; }
 .notice.unsent { margin: 0; }
+.news-words { flex: 1 1 100%; }
 .notice.missing { margin: 8px 0; max-width: 480px; }
 .only-read { justify-content: center; padding: 10px 0; color: var(--on-surface-variant); }
 .thread-wait { display: grid; gap: 14px; padding: 18px 0; max-width: 47.5rem; border-top: 1px solid var(--ghost-border); }

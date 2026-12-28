@@ -107,8 +107,9 @@ jobs:
           # Every journey with the mouse, with the keyboard alone and with a finger, and what everybody does every day once more with Dovecot and Postfix.
           - { name: every way, tests: test/e2e/ways --project=mouse --project=keys --project=touch }
           - { name: 'every way, real mail servers', servers: true, tests: --project=servers-mouse --project=servers-keys --project=servers-touch }
-          - { name: 'page, first half', half: 1/2, tests: web/e2e --project=desk --project=phone --shard=1/2 }
-          - { name: 'page, second half', half: 2/2, tests: web/e2e --project=desk --project=phone --shard=2/2 }
+          - { name: 'page, first part', tests: web/e2e --project=desk --project=phone --shard=1/3 }
+          - { name: 'page, second part', tests: web/e2e --project=desk --project=phone --shard=2/3 }
+          - { name: 'page, third part', hostile: true, tests: web/e2e --project=desk --project=phone --shard=3/3 }
           - { name: page on the server, tests: web/e2e --project=real-desk --project=real-phone }
           - { name: other browsers, all: true, tests: --project=firefox --project=webkit }
     steps:
@@ -128,7 +129,7 @@ jobs:
         env:
           REAL_SERVERS: 1
       - name: Show hostile mail in the frame, in every browser
-        if: matrix.part.half == '2/2'
+        if: matrix.part.hostile
         run: npx vitest run server/content/frame.test.ts
         env:
           ALL_BROWSERS: 1

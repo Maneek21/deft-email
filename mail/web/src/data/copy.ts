@@ -191,7 +191,7 @@ export class Copy {
   // How the copy is kept in order is in tidy.ts, which is loaded right after the first picture.
   async trim(now: number): Promise<void> { await (await tidy())?.trim(this, now); }
   async forgetMailbox(id: string): Promise<void> { await (await tidy())?.forgetMailbox(this, id); }
-  async unsent(): Promise<{ drafts: string[]; presses: number[]; open: number[] } | null> { return await (await tidy())?.unsent(this) ?? null; }
+  async unsent(): Promise<{ drafts: string[]; presses: number[]; open: number[]; forms: string[] } | null> { return await (await tidy())?.unsent(this) ?? null; }
 
   async thread(id: string): Promise<Thread | null> { return (await this.in(['threads'], 'readonly', (store) => answer(store('threads').get(id)) as Promise<TextKept | undefined>))?.thread ?? null; }
   /** Texts for threads whose rows are kept. */
@@ -292,9 +292,10 @@ export class Copy {
   async forgetMail() {
     this.opened.clear(); this.texts.clear(); this.seenAt = 0;
     await this.in(['about', 'rows', 'threads', 'pictures', 'writing'], 'readwrite', async (store) => {
-      const shows = await answer(store('about').get('shows')) as string[] | undefined;
-      for (const name of ['about', 'rows', 'threads', 'pictures'] as const) store(name).clear();
-      store('about').put(true, 'old'); if (shows) store('about').put(shows, 'shows');
+      const about = store('about');
+      for (const name of ['rows', 'threads', 'pictures'] as const) store(name).clear();
+      for (const name of ['event', 'me', 'replies', 'seenAt', 'texts']) about.delete(name);
+      about.put(true, 'old');
       for (const one of await answer(store('writing').getAll()) as Writing[]) if (!one.unsaved) store('writing').delete(one.id);
     });
   }

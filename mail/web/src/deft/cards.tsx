@@ -10,6 +10,7 @@ import { bare, guessEvent, guessTask, lastFrom, quoteOf } from './guess.ts';
 import { now, toField } from '../lib/time.ts';
 import { dateHere, fromField } from '../lib/dates.ts';
 import { Kbd } from '../ui/bits.tsx';
+import { useCame } from '../setup/forms.ts';
 import { differs, fields, useLeave, useSaving } from '../setup/unsaved.ts';
 import { Dialog } from '../ui/Dialog.tsx';
 import { allow, askPlaces, WHY } from './allow.ts';
@@ -50,28 +51,28 @@ function useProjects(kept: Project[]) {
 }
 
 export function TaskCard({ id, kept }: { id: string; kept?: TaskDraft }) {
-  const row = mail.book.row(id), places = useMail((m) => m.deft), me = useMail((m) => m.me?.person), messages = mail.threads.get(id)?.messages ?? [];
+  const was = useCame<TaskDraft>('task'), row = mail.book.row(id), places = useMail((m) => m.deft), me = useMail((m) => m.me?.person), messages = mail.threads.get(id)?.messages ?? [];
   const [guess] = useState(() => (row && me ? guessTask({ row, messages, me: me.id, people: places?.people ?? [], projects: places?.projects ?? [], labels: row.labels.flatMap((one) => mail.book.labels.get(one)?.name ?? []), now: now() }) : null));
-  const [it, setIt] = useState<TaskDraft>(() => kept ?? { key: uuid(), title: guess?.title ?? '', who: guess?.who ?? me?.id ?? '', due: guess?.due ? toField(guess.due.day).slice(0, 10) : '', project: guess?.project ?? '', text: '', quote: false, found: [] }), [first] = useState(it);
+  const [it, setIt] = useState<TaskDraft>(() => was ?? kept ?? { key: uuid(), title: guess?.title ?? '', who: guess?.who ?? me?.id ?? '', due: guess?.due ? toField(guess.due.day).slice(0, 10) : '', project: guess?.project ?? '', text: '', quote: false, found: [] }), [first] = useState(it);
   const change = (more: Partial<TaskDraft>) => setIt((old) => ({ ...old, ...more })), choice = useProjects(it.found), project = choice.all.find((one) => one.id === it.project) ?? places?.projects[0], mine = lastFrom(messages), link = lastLine(id, it.key);
   usePlaces();
   const people = places?.people.some((one) => one.id === me?.id) || !me ? places?.people ?? [] : [me, ...places?.people ?? []];
   // What is shown is what is sent. Somebody who is not in the list can not be chosen, and is not sent without a word either.
   const who = people.find((one) => one.id === it.who) ?? people.find((one) => one.id === me?.id);
   /** The words of the mail as the tick has put them there. They are nobody's typing. */
-  const quoted = useRef(''), own = (one: TaskDraft) => ({ ...one, text: one.text === quoted.current ? '' : one.text }), leave = useLeave(differs(own(it), own(first)), close);
+  const quoted = useRef(''), own = (one: TaskDraft) => ({ ...one, text: one.text === quoted.current ? '' : one.text }), leave = useLeave(was !== undefined || differs(own(it), own(first)), close, 'task', () => card);
   // What was edited waits for the tick to come back. Without any words the mail's own stand there.
   const quote = (on: boolean) => { if (on && mine && !it.text.trim()) change({ quote: on, text: quoted.current = quoteOf(mine, DATE.format(mine.at)) }); else change({ quote: on }); };
-  const ready = it.title.trim() !== '' && project !== undefined;
+  const ready = it.title.trim() !== '' && project !== undefined, card: TaskDraft = { ...it, project: project?.id ?? it.project, found: choice.found };
   const save = () => {
     if (!ready) return;
     const [y, m, d] = it.due.split('-').map(Number), title = it.title.trim();
-    give({ name: 'makeTask', at: { id }, in: { key: it.key, title, text: `${it.quote ? it.text.trim() : ''}\n\n${link}`.trim(), project: project.id, who: who?.id ?? null, due: it.due ? Date.UTC(y!, m! - 1, d!, 12) : null } }, id, title, 'The task is in Deft.', 'Open task', { kind: 'task', kept: { ...it, project: project.id, found: choice.found } });
+    give({ name: 'makeTask', at: { id }, in: { key: it.key, title, text: `${it.quote ? it.text.trim() : ''}\n\n${link}`.trim(), project: project.id, who: who?.id ?? null, due: it.due ? Date.UTC(y!, m! - 1, d!, 12) : null } }, id, title, 'The task is in Deft.', 'Open task', { kind: 'task', kept: card });
   };
   // The one that is chosen stays in the list, also when it does not fit what is typed.
   const options = project && !choice.fits.some((one) => one.id === project.id) ? [project, ...choice.fits] : choice.fits;
   return <Dialog title="New task" onClose={leave} width={460} first="#task-title">
-    <form className="card-form" onSubmit={(event) => { event.preventDefault(); save(); }}>
+    <form data-form="task" className="card-form" onSubmit={(event) => { event.preventDefault(); save(); }}>
       <label className="sr-only" htmlFor="task-title">Title</label><input id="task-title" className="input big-input" value={it.title} maxLength={500} onChange={(event) => change({ title: event.target.value })} onFocus={(event) => event.target.select()} />
       <div className="three"><label>Person<select className="input" value={who?.id ?? ''} onChange={(event) => change({ who: event.target.value })}>{people.map((one) => <option key={one.id} value={one.id}>{one.name}{one.id === me?.id ? ' (me)' : ''}</option>)}</select></label>
         <label>Due<input type="date" className="input" value={it.due} onChange={(event) => change({ due: event.target.value })} /></label>
@@ -92,12 +93,13 @@ export function TaskCard({ id, kept }: { id: string; kept?: TaskDraft }) {
 
 export function SaveCard({ id, picked, kept }: { id: string; picked?: { text: string; message: string | null }; kept?: PageDraft }) {
   const row = mail.book.row(id), pages = useMail((m) => m.deft?.pages), workspace = useMail((m) => m.me?.workspace.name);
-  const [it, setIt] = useState<PageDraft>(() => {
-    if (kept) return kept;
+  const was = useCame<PageDraft>('save'), [it, setIt] = useState<PageDraft>(() => {
+    const old = was ?? kept;
+    if (old) return old;
     // Who wrote it and when stands first: on a page of its own nobody could tell any more.
     const messages = mail.threads.get(id)?.messages ?? [], from = messages.find((one) => one.id === picked?.message) ?? lastFrom(messages), text = picked?.text ?? from?.text.trim() ?? '';
     return { key: uuid(), title: bare(row?.subject ?? ''), text: from ? `${nameOf(from.from)} wrote on ${DATE.format(from.at)}:\n\n${text}` : text, audience: 'me' };
-  }), [first] = useState(it), leave = useLeave(differs(it, first), close);
+  }), [first] = useState(it), leave = useLeave(was !== undefined || differs(it, first), close, 'save', () => it);
   const change = (more: Partial<PageDraft>) => setIt((old) => ({ ...old, ...more })), ready = it.title.trim() !== '' && it.text.trim() !== '', link = lastLine(id, it.key);
   const save = () => { const title = it.title.trim(); if (ready) give({ name: 'makePage', at: { id }, in: { key: it.key, title, text: `${it.text.trim()}\n\n${link}`, audience } }, id, title, 'Saved in Knowledge.', 'Open page', { kind: 'save', kept: { ...it, audience } }); };
   // What is shown is what is sent. Before Deft has said what there is, a page that was meant for the team still says so. Where Deft has no such choice for this person, it is for them alone.
@@ -105,7 +107,7 @@ export function SaveCard({ id, picked, kept }: { id: string; picked?: { text: st
   const { audience, seenBy } = choices.find((one) => one.audience === it.audience) ?? choices[0]!;
   usePlaces();
   return <Dialog title="Save to Knowledge" onClose={leave} width={500} first="#save-title">
-    <form className="card-form" onSubmit={(event) => { event.preventDefault(); save(); }}>
+    <form data-form="save" className="card-form" onSubmit={(event) => { event.preventDefault(); save(); }}>
       <label className="sr-only" htmlFor="save-title">Title</label><input id="save-title" className="input big-input" value={it.title} maxLength={500} onChange={(event) => change({ title: event.target.value })} onFocus={(event) => event.target.select()} />
       <div className="goes"><label>What to keep<textarea className="input" rows={7} value={it.text} maxLength={190_000} onChange={(event) => change({ text: event.target.value })} onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); save(); } }} /></label>
         <p className="goes-text"><span className="sr-only">At its end stands: </span>{link}</p></div>
@@ -117,11 +119,12 @@ export function SaveCard({ id, picked, kept }: { id: string; picked?: { text: st
 
 export function EventCard({ id, invite, kept, told }: { id: string; invite?: Invite; kept?: EventDraft; told?: string }) {
   const row = mail.book.row(id), asks = useMail((m) => m.deft?.eventsAsk ?? told !== undefined);
-  const [it, setIt] = useState<EventDraft>(() => {
-    if (kept) return kept;
+  const was = useCame<EventDraft>('event'), [it, setIt] = useState<EventDraft>(() => {
+    const old = was ?? kept;
+    if (old) return old;
     const from = invite ? (invite.allDay ? { ...invite, start: dateHere(invite.start), end: dateHere(invite.end) } : invite) : (row ? guessEvent(row, mail.threads.get(id)?.messages ?? [], now()) : { title: '', start: now(), end: now() + 3_600_000, place: '' });
     return { key: uuid(), title: from.title, start: toField(from.start), end: toField(from.end), place: from.place };
-  }), [first] = useState(it), typed = it.typed || differs(it, first), leave = useLeave(typed, close), form = useRef<HTMLFormElement>(null), { busy, setBusy, here } = useSaving(form);
+  }), [first] = useState(it), typed = was !== undefined || it.typed || differs(it, first), leave = useLeave(typed, close, 'event', () => it), form = useRef<HTMLFormElement>(null), { busy, setBusy, here } = useSaving(form);
   const start = fromField(it.start), end = fromField(it.end), wrong = !(end > start), ready = it.title.trim() !== '' && !wrong;
   // The end goes along when the beginning is moved.
   const change = (more: Partial<EventDraft>) => setIt((old) => ({ ...old, ...more, ...(more.start && fromField(more.start) && fromField(old.end) > fromField(old.start) ? { end: toField(fromField(more.start) + fromField(old.end) - fromField(old.start)) } : {}) }));
@@ -134,7 +137,7 @@ export function EventCard({ id, invite, kept, told }: { id: string; invite?: Inv
     give({ name: 'makeEvent', at: { id }, in: { key: it.key, title, start, end, place: it.place.trim() } }, id, title, 'The event is in your calendar.', 'Open calendar', { kind: 'event', kept });
   };
   return <Dialog title="New event" onClose={leave} width={460} first="#event-title">
-    <form ref={form} className="card-form" onSubmit={(event) => { event.preventDefault(); save(); }}><div {...fields(busy)}>
+    <form ref={form} data-form="event" className="card-form" onSubmit={(event) => { event.preventDefault(); save(); }}><div {...fields(busy)}>
       <label className="sr-only" htmlFor="event-title">Title</label><input id="event-title" className="input big-input" value={it.title} maxLength={500} onChange={(event) => change({ title: event.target.value })} onFocus={(event) => event.target.select()} />
       <div className="two"><label>Begins<input type="datetime-local" className="input" value={it.start} onChange={(event) => change({ start: event.target.value })} /></label><label>Ends<input type="datetime-local" className="input" value={it.end} aria-invalid={wrong || undefined} onChange={(event) => change({ end: event.target.value })} /></label></div>
       <label>Place<input className="input" value={it.place} maxLength={500} onChange={(event) => change({ place: event.target.value })} /></label>
