@@ -66,7 +66,7 @@ export function SavedReplies() {
   useEffect(() => { if (unknown || !asked.current) { asked.current = true; void mail.askReplies(); } }, [unknown]);
   // The keyboard goes back to where the form was opened.
   useLayoutEffect(() => { const closed = was.current.find((id) => !open.includes(id)); if (closed) (closed === 'new' ? more.current : section.current?.querySelector<HTMLElement>(`[data-reply="${CSS.escape(closed)}"] [data-do="change"]`) ?? section.current?.querySelector<HTMLElement>('#set-replies'))?.focus(); was.current = open; }, [open]);
-  if (!writes && !all?.length) return null;
+  if (!writes && !all?.length && !open.length) return null;
   const lists = [{ id: null, name: 'Only you' }, ...boxes.filter(sends).map((one) => ({ id: one.id, name: `Everybody who sends from ${one.name}` }))].map((one) => ({ ...one, replies: shown.filter((reply) => reply.mailbox === one.id) })).filter((one) => one.replies.length);
   return <section ref={section} aria-labelledby="set-replies"><h2 id="set-replies" tabIndex={-1}>Saved replies</h2><p className="quiet small-text">Texts you often write. Call one while you write: type / at the beginning of an empty line.</p>
     {lists.map((list) => <div key={list.id ?? ''} role="group" aria-label={list.name}>{(lists.length > 1 || list.id) && <p className="set-label">{list.name}</p>}

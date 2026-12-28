@@ -19,7 +19,7 @@ export const leaveForms = async (c: Copy, left: Left[], press?: number): Promise
 export const takeForms = async <L extends Left>(c: Copy, tab: string, was: string | null, gone: (one: L) => boolean): Promise<{ next: L | null; own: boolean }> => await c.words(['about'], async (store) => {
   const now = (await all<L>(store)).map((one) => (one.tab === was ? { ...one, tab } : one)), i = now.findIndex((one) => one.tab === tab), at = i >= 0 ? i : now.findIndex(gone);
   if (at < 0) return { next: null, own: false };
-  const next = now[at] = { ...now[at]!, tab };
+  const next = now[at] = { ...now[at]!, tab, open: [] };
   put(store, now);
   return { next, own: i >= 0 };
 }) ?? { next: null, own: false };

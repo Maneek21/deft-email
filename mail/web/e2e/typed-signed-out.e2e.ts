@@ -26,6 +26,8 @@ const everything = (page: Page) => page.evaluate(async () => {
 const lies = async (page: Page, words: string) => (await everything(page)).includes(words);
 /** Saved, thrown away or closed, it is gone here: the page is loaded anew, and nothing comes back. */
 const gone = async (page: Page, words: string) => { await settled(page); await expect.poll(async () => page.evaluate(() => new Promise((go) => { void indexedDB.databases().then(([one]) => { const ask = indexedDB.open(one!.name!); ask.onsuccess = () => { const get = ask.result.transaction('about').objectStore('about').get('forms'); get.onsuccess = () => { ask.result.close(); go(JSON.stringify(get.result ?? null)); }; }; }); })), { message: words }).toBe('null'); };
+/** What came back and is counted where it stands. A sign-out by hand asks for everything else that lies here too. */
+const standing = (page: Page) => page.evaluate(() => new Promise<string[]>((go) => { void indexedDB.databases().then(([one]) => { const ask = indexedDB.open(one!.name!); ask.onsuccess = () => { const get = ask.result.transaction('about').objectStore('about').get('forms'); get.onsuccess = () => { ask.result.close(); go(((get.result ?? []) as { open?: string[] }[]).flatMap(({ open }) => open ?? [])); }; }; }); }));
 /** The sign-in is over from the next press of this kind on, and nobody has told the page. */
 const overAt = (page: Page, what: string) => page.evaluate((what) => { const { standIn } = window, real = standIn.fetch, sessions = (standIn as unknown as { sessions: Map<string, { over: string | null }> }).sessions; standIn.fetch = (url, init) => { if (init?.method !== 'GET' && new RegExp(`/${what}$`).test(String(url))) { standIn.fetch = real; for (const one of sessions.values()) one.over = 'ended'; } return real(url, init); }; }, what);
 const cards = (page: Page) => page.locator('.dialog');
@@ -373,6 +375,7 @@ test('a sign-out by hand asks for what came back and takes it along', async ({ p
   await box.getByRole('button').first().click(); await box.getByRole('textbox', { name: /^Name in the menu/ }).fill('Studio Marlow');
   await runsOut(page); await back(page);
   await expect(box.getByRole('textbox', { name: /^Name in the menu/ })).toHaveValue('Studio Marlow');
+  await expect.poll(() => standing(page)).toHaveLength(1);
   await page.locator('#set-you').scrollIntoViewIfNeeded(); await button(page, 'Sign out').click();
   const asks = dialog(page, 'Sign out of Email?');
   await expect(asks.getByRole('alert')).toHaveText('There is 1 form that is not saved. If you sign out now, it is lost.');
@@ -391,9 +394,15 @@ test('it asks for one that is closed without a question, too', async ({ page }) 
   await runsOut(page); await back(page);
   await button(page, 'Back').click(); await gone(page, 'closed by hand');
   await button(page, 'Connect a mailbox').click();
-  await page.getByLabel('Email address').fill('studio@own.example');
+  await page.getByLabel('Email address').fill('studio@own.example'); await page.keyboard.press('Enter');
+  const host = page.locator('#imap-server');
+  await expect(page.locator('#connect-password')).toBeVisible();
+  if (!(await host.count())) await button(page, 'Use other servers').click();
+  await host.fill('in.own.example');
   await runsOut(page); await back(page);
-  await expect(page.getByLabel('Email address')).toHaveValue('studio@own.example');
+  await expect(host).toHaveValue('in.own.example');
+  // An address and its servers are one form for whoever sees them.
+  await expect.poll(() => standing(page)).toHaveLength(1);
   await signOut(page);
   await expect(dialog(page, 'Sign out of Email?').getByRole('alert')).toHaveText('There is 1 form that is not saved. If you sign out now, it is lost.');
 });
@@ -495,6 +504,7 @@ test('a window that closes before the form could be there gives the words back t
   await page.addInitScript(() => { let mine: unknown; Object.defineProperty(window, 'standIn', { configurable: true, get: () => mine, set: (one: { fetch: typeof fetch }) => { mine = one; const real = one.fetch; one.fetch = (url, init) => (/\/away$/.test(String(url)) ? Promise.resolve(Response.json({ error: { code: 'provider', text: 'Your provider does not answer.', fix: null } }, { status: 409 })) : real(url, init)); } }); });
   await runsOut(page); await back(page);
   await expect(dialog(page, 'Out of office')).toContainText('Your provider does not answer.');
+  await settled(page); expect(await standing(page)).toEqual([]);
   await dialog(page, 'Out of office').locator('.card-foot button').click();
   await expect(news(page)).toContainText('it can not be opened again');
   await copied(page, 'I am away until Monday.');
@@ -609,8 +619,14 @@ test('the other window signs in, and meanwhile somebody may not change that mail
   for (const one of [page, two]) await turn(one, 'signOutAll', 'ended');
   for (const one of [page, two]) await locked(one);
   await knows(two); await mayOnly(two, 'hello', 'reply');
+  // It is a while until that window hears who it is by now.
+  await two.evaluate(() => { const { standIn } = window, real = standIn.fetch; standIn.fetch = async (url, init) => { if (/\/api\/me$/.test(String(url))) { standIn.fetch = real; await new Promise<void>((go) => { Object.assign(window, { heard: go }); }); } return real(url, init); }; });
   await signIn(page);
+  await expect(name).toHaveValue('Front desk');
+  await name.press('End'); await name.pressSequentially(' two');
+  await two.evaluate(() => { (window as unknown as { heard(): void }).heard(); });
   await expect(news(two)).toContainText('you may not change its mailbox any more');
+  await copied(two, 'Front desk two');
 });
 
 test('what a closed window has left comes to the next one that signs in, one window at a time, and not from one that is on its way', async ({ page }) => {

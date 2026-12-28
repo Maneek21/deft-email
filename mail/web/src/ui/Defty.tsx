@@ -71,6 +71,9 @@ export function Defty({ id }: { id: string }) {
   // What was said when nothing was offered is not true any more as soon as something is.
   const none = offer === null;
   useEffect(() => { if (!none) setNow((old) => (old?.is === 'no' && NONE.has(old.why ?? '') ? null : old)); }, [none]);
+  // One that stood here before the newest message had come goes with it.
+  const [stood] = useState(now), newest = messages?.at(-1)?.id;
+  useEffect(() => { if (stood?.is === 'says') setNow((old) => (old === stood ? answerTo(id, messages) : old)); }, [newest]); // eslint-disable-line react-hooks/exhaustive-deps
   // On a phone the keyboard would cover what stands here. The field has it as soon as it is pressed. The same when the settings go that lay over it.
   useEffect(() => { if (!under) aim(); }, [under]);
   // The panel takes its room from the end of the mail, when it opens and again when an answer makes it higher. What stood there moves up with it. Whoever reads further up stays where they are.
