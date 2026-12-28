@@ -40,7 +40,8 @@ test('a new task: title, person, day, project and text, with the cursor in it, a
   await who.selectOption(person!); await project.selectOption(place!); await window_.getByLabel('Due').fill('2026-12-18');
   await window_.getByRole('checkbox', { name: 'Quote the mail' }).check();
   await text.fill('He wrote <felix@northgatecycles.example>:\nNot the warm one.');
-  await text.press('Control+Home'); await page.keyboard.press('End'); await page.keyboard.press('ArrowLeft');
+  // Not with End: on a phone that is the end of a part of the line.
+  await text.evaluate((field: HTMLTextAreaElement) => field.setSelectionRange(40, 40));
   await runsOut(page);
   await expect(window_).toHaveCount(0);
   await back(page);
@@ -483,6 +484,51 @@ test('a window that closes before the form could be there gives the words back t
   await dialog(page, 'Out of office').locator('.card-foot button').click();
   await expect(news(page)).toContainText('it can not be opened again');
   await copied(page, 'I am away until Monday.');
+});
+
+test('the servers of one mailbox never stand in the form of another', async ({ page }) => {
+  standInOnly(page, 'a provider that is found late');
+  await open(page, 'state=expired'); await openSettings(page);
+  const box = page.locator('.set-box').filter({ hasText: 'Accounts' }), again = box.getByRole('button', { name: 'Sign in again' });
+  if (!(await again.isVisible())) await box.getByRole('button').first().click();
+  await again.click();
+  const host = page.locator('#imap-server'), password = page.locator('#connect-password');
+  await expect(password).toBeVisible();
+  await button(page, 'Use other servers').click(); await host.fill('in.accounts.example');
+  // From now on it takes a while until it is known whose mail this is.
+  await page.addInitScript(() => { let mine: unknown; Object.defineProperty(window, 'standIn', { configurable: true, get: () => mine, set: (one: { fetch: typeof fetch }) => { mine = one; const real = one.fetch; one.fetch = async (url, init) => { if (/\/guess$/.test(String(url))) await new Promise<void>((go) => { Object.assign(window, { found: go }); }); return real(url, init); }; } }); });
+  await runsOut(page); await signIn(page);
+  await page.waitForFunction(() => 'found' in window);
+  await button(page, 'Back').click();
+  await button(page, 'Connect a mailbox').click();
+  await page.getByLabel('Email address').fill('ines@own.example'); await page.keyboard.press('Enter');
+  await page.waitForTimeout(100); await page.evaluate(() => { (window as unknown as { found(): void }).found(); });
+  await expect(password).toBeVisible();
+  if (!(await host.count())) await button(page, 'Use other servers').click();
+  await expect(host).not.toHaveValue('in.accounts.example');
+});
+
+test('a reply of the team, when only sending is allowed any more', async ({ page }) => {
+  await open(page); await openSettings(page);
+  await button(page, 'Change Opening hours').click();
+  await page.getByRole('form', { name: /^Change / }).getByRole('textbox', { name: 'Name', exact: true }).fill('Open hours');
+  await runsOut(page); await mayOnly(page, 'hello', 'reply'); await signIn(page);
+  await expect(news(page)).toContainText('you may not change its mailbox any more');
+  await expect(page.getByRole('form', { name: /^Change / })).toHaveCount(0);
+});
+
+test('a label for threads that the list has not come to after the sign-in', async ({ page }) => {
+  test.skip(isPhone(page), 'chosen by key');
+  await open(page); await page.keyboard.press('/'); await page.keyboard.type('notes');
+  await expect(row(page, 'arch1')).toBeVisible();
+  await row(page, 'arch1').locator('[data-main]').click({ modifiers: ['ControlOrMeta'] });
+  await expect(page.locator('.chosen-bar')).toContainText('1');
+  await page.keyboard.press('l'); await page.getByRole('menuitem', { name: 'New label' }).click();
+  await dialog(page, 'New label').getByLabel('Name').fill('Travel');
+  await runsOut(page); await back(page);
+  await dialog(page, 'New label').getByLabel('Name').press('Enter');
+  await expect(toasts(page)).toContainText('Label Travel added.');
+  await expect.poll(async () => (await asked(page, /\/actions$/)).filter((one) => one.body?.do === 'label').map((one) => (one.body!.threads as { id: string }[]).map((x) => x.id))).toEqual([['arch1']]);
 });
 
 /** One more window of the same browser, on the same made-up server as it was then. */

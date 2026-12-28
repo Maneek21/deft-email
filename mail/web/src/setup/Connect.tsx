@@ -98,14 +98,14 @@ const Wrong = ({ said: one }: { said: Said | null }) => <p id="connect-wrong" cl
 const BRAND = { google: 'Google', microsoft: 'Microsoft' };
 /** How one signs in there, with the steps of that provider. */
 function How({ email, known, again, busy, wrong, top, onBack, onCancel, onPassword, onAway, onClear }: { email: string; known: Guess; again: Mailbox | undefined; busy: boolean; wrong: Said | null; top: React.RefObject<HTMLHeadingElement | null>; onBack: () => void; onCancel: () => void; onPassword: (given: Extract<In<'connect'>, { kind: 'password' }>) => void; onAway: (kind: 'google' | 'microsoft') => void; onClear: () => void }) {
-  const was = useCame<{ byPassword: boolean; byHand: boolean; user: string; imap: Door; smtp: Door }>('servers'), page = known.way === 'google' || known.way === 'microsoft' ? known.way : null, [byPassword, setByPassword] = useState(was?.byPassword ?? !page), [byHand, setByHand] = useState(was?.byHand ?? (known.way === 'servers' && !again));
+  const as = `servers ${again?.id ?? ''}`, was = useCame<{ byPassword: boolean; byHand: boolean; user: string; imap: Door; smtp: Door }>(as), page = known.way === 'google' || known.way === 'microsoft' ? known.way : null, [byPassword, setByPassword] = useState(was?.byPassword ?? !page), [byHand, setByHand] = useState(was?.byHand ?? (known.way === 'servers' && !again));
   const [password, setPassword] = useState(''), [seen, setSeen] = useState(false), [user, setUser] = useState(was?.user ?? ''), [missing, setMissing] = useState<{ text: string; at: 'imap' | 'smtp' | 'password' } | null>(null), field = useRef<HTMLInputElement>(null);
   // What was found stands in the fields already: the person looks at it and presses Connect.
   const start = (kind: 'imap' | 'smtp'): Door => { if (was) return was[kind]; const one = known.servers?.[kind]; return one ? { ...one, port: String(one.port) } : { host: '', port: PORTS[kind].tls, tls: 'tls' }; };
   const [imap, setImap] = useState<Door>(() => start('imap')), [smtp, setSmtp] = useState<Door>(() => start('smtp'));
   const its = JSON.stringify([byPassword, byHand, user, imap, smtp]), [first] = useState(its);
   // The password is typed once more: it is kept nowhere.
-  useKept(was !== undefined || its !== first || password !== '', 'servers', () => ({ byPassword, byHand, user, imap, smtp }), again?.id);
+  useKept(was !== undefined || its !== first || password !== '', as, () => ({ byPassword, byHand, user, imap, smtp }), again?.id);
   const change = <T,>(put: (value: T) => void) => (value: T) => { put(value); setMissing(null); onClear(); };
   const go = (event: React.FormEvent) => {
     event.preventDefault();
@@ -120,7 +120,7 @@ function How({ email, known, again, busy, wrong, top, onBack, onCancel, onPasswo
   useLayoutEffect(() => { if (wrong && byPassword) field.current?.focus(); }, [wrong]); // eslint-disable-line react-hooks/exhaustive-deps
   const problem = missing ? { text: missing.text, fix: null } : wrong, steps = again && known.way === 'servers' && !byHand ? [] : byPassword || known.way === 'microsoft' ? known.steps : [];
   const cannot = page === 'microsoft' && known.steps.length > 0;
-  return <div className="first-run"><form data-form="servers" className="first-box" onSubmit={go} noValidate aria-label={`Sign in at ${known.provider}`}>
+  return <div className="first-run"><form data-form={as} className="first-box" onSubmit={go} noValidate aria-label={`Sign in at ${known.provider}`}>
     <button type="button" className="btn ghost back" onClick={onBack}><ArrowLeft size={14} aria-hidden="true" />Back</button>
     <div className="first-words"><h1 className="page-title" ref={top} tabIndex={-1}>{again ? `Sign in to ${again.name} again` : byHand ? 'Connect your mailbox' : `Connect ${known.provider}`}</h1><p className="lede address">{email}</p></div>
     {again && again.health.state === 'signed-out' && <p>{again.health.text} {page ? '' : again.health.fix}</p>}

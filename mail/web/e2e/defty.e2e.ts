@@ -4,6 +4,7 @@ import { newTask } from './deft-states.ts';
 import { ask, asked, NOES, panel, say } from './defty-states.ts';
 import { composer, editor, reply, saved, toasts } from './hand.ts';
 import { drafts, heard, isPhone, lines, open, openRow, put, row, test, turn } from './page.ts';
+import { signIn } from './signed-out-states.ts';
 
 const field = (page: Page) => panel(page).getByLabel('What should Defty do?'), button = (page: Page, name: string) => panel(page).getByRole('button', { name, exact: true });
 /** What went to the server with each question. */
@@ -708,7 +709,7 @@ test('an answer goes with the sign-in, and when it was put into a reply', async 
   await expect(panel(page).getByText('Friday is fine.')).toBeVisible();
   await turn(page, 'signOutAll', 'ended');
   await expect(page.getByRole('button', { name: /Sign in with Deft/ })).toBeVisible();
-  await page.getByRole('button', { name: /Sign in with Deft/ }).click();
+  await signIn(page);
   await openRow(page, 'home');
   await page.getByRole('button', { name: 'Ask Defty' }).click();
   await expect(field(page)).toBeVisible();

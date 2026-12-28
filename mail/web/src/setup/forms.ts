@@ -8,7 +8,7 @@ import { Trouble } from '../data/client.ts';
 import { Copy } from '../data/copy.ts';
 import { dropForms, leaveForms, openForms, takeForms, type Left } from '../data/forms.ts';
 import { backTo, type Spot } from '../deft/place.ts';
-import { get, isPhone, mail, sends, set, subscribe, toast, useApp, type Overlay, type State } from '../lib/store.ts';
+import { get, isPhone, mail, set, subscribe, toast, useApp, type Overlay, type State } from '../lib/store.ts';
 
 /** `box`: the mailbox that it is about. */
 type One = { is: unknown; box: string | null };
@@ -106,7 +106,7 @@ function take(): void {
   // One that is being closed in this moment can have lost its field already. That is no reason for the sign-in not to end.
   const forms = [...typed].flatMap(([name, { now, box }]): [string, One][] => { try { return [[name, { is: now(), box }]]; } catch { return []; } }), names = forms.map(([name]) => name);
   const what = { tab: mail.name, at: Date.now(), spot: { where: s.where, box: s.box, label: s.label, thread: s.current, opened: s.opened, writing: s.writing && mail.drafts.all.now(s.writing) } };
-  if (names.length) all.push({ ...what, id: mine && !stray.size ? mine.left.id : crypto.randomUUID(), overlay: windows(s.overlay), cursor: where(), forms: Object.fromEntries([...given, ...forms]),
+  if (names.length) all.push({ ...what, id: mine?.names.size && !stray.size ? mine.left.id : crypto.randomUUID(), overlay: windows(s.overlay), cursor: where(), forms: Object.fromEntries([...given, ...forms]),
     // Without a mailbox the place to connect one stands there by itself.
     setup: s.setup ?? (names.every(inWindow) ? null : 'connect') });
   if (press) all.push({ ...what, id: crypto.randomUUID(), overlay: press.overlay, cursor: first(press.name), forms: { [press.name]: { is: press.is, box: null } }, setup: null });
@@ -168,15 +168,15 @@ async function look(): Promise<void> {
   tell(); void look();
 }
 async function bring({ id, forms, spot, overlay, setup, cursor: at }: Mine, own: boolean, copy: Copy): Promise<void> {
-  // A thread can be gone, or be one with another by now. Without an answer it is taken for there.
-  const still = (thread: string) => Promise.race([mail.call('thread', { at: { id: thread } }).then((one) => one.id, (error: unknown) => (error instanceof Trouble && error.status === 404 ? null : thread)), new Promise<string>((go) => setTimeout(go, 4000, thread))]);
+  // A thread can be gone, or be one with another by now. Without an answer it is taken for there. The list may not have come to it yet, and what is pressed counts only for those that are known.
+  const still = (thread: string) => Promise.race([mail.call('thread', { at: { id: thread } }).then(({ messages: _, ...row }) => { mail.book.show([row]); return row.id; }, (error: unknown) => (error instanceof Trouble && error.status === 404 ? null : thread)), new Promise<string>((go) => setTimeout(go, 4000, thread))]);
   const about = overlay && 'id' in overlay ? [overlay.id] : overlay?.kind === 'labels' ? overlay.chosen ?? [] : [], [thread, ...its] = await Promise.all([spot.thread, ...about].map((one) => one && still(one))), some = its.flatMap((one) => one ?? []);
   if (mail.copy !== copy || mine?.left.id !== id) return;
   // Somebody was quicker, and has begun something else.
   if (!free()) { letGo(); wants = true; return; }
   const names = Object.keys(forms);
   for (const name of names) {
-    const { box } = forms[name]!, there = box ? mail.mailbox(box) : null, may = !there || (/^labels new /.test(name) ? there.may !== 'read' : /^reply /.test(name) ? sends(there) : there.may === 'manage'), label = /^labels name (.*)/s.exec(name)?.[1];
+    const { box } = forms[name]!, there = box ? mail.mailbox(box) : null, may = !there || (/^labels new /.test(name) ? there.may !== 'read' : there.may === 'manage'), label = /^labels name (.*)/s.exec(name)?.[1];
     const no = about.length && !some.length && inWindow(name) ? 'mail' : there === undefined ? 'mailbox' : !may ? 'may' : label && !mail.me?.labels.some((one) => one.id === label) ? 'label' : null;
     if (no) why.set(name, no);
   }
