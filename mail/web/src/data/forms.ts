@@ -23,8 +23,8 @@ export const takeForms = async <L extends Left>(c: Copy, tab: string, was: strin
   put(store, now);
   return { next, own: i >= 0 };
 }) ?? { next: null, own: false };
-/** These stand in their forms now, and are as good as typed there. */
-export const openForms = (c: Copy, id: string, open: string[]) => c.in(['about'], 'readwrite', async (store) => put(store, (await all(store)).map((one) => (one.id === id ? { ...one, open } : one))));
+/** These stand in their forms now, and are as good as typed there. `now`: what was typed since in one that has lost its form. */
+export const openForms = (c: Copy, id: string, open: string[], now: Record<string, unknown> = {}) => c.words(['about'], async (store) => put(store, (await all(store)).map((one) => (one.id === id ? { ...one, open, forms: { ...one.forms, ...now } } : one))));
 /** Saved, thrown away or closed. */
 export const dropForms = (c: Copy, id: string, names: string[]) => c.in(['about'], 'readwrite', async (store) => put(store, (await all(store)).flatMap((one) => {
   if (one.id !== id) return [one];
