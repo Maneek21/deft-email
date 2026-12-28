@@ -33,6 +33,8 @@ const overAt = (page: Page, what: string) => page.evaluate((what) => { const { s
 const cards = (page: Page) => page.locator('.dialog');
 /** What the page says where one signs in. */
 const counts = (page: Page, what: string) => expect(page.getByText(`You were signed out, so your mail is locked here. ${what} kept on this device and come`)).toBeVisible();
+/** That a mail was read is a press too, and is counted until the server has it. */
+const isRead = async (page: Page) => { await expect.poll(async () => (await asked(page, /\/actions$/)).length).toBe(1); await settled(page); };
 /** Nothing is written in this browser for so long. */
 const slowDisk = (page: Page, ms: number) => page.evaluate((ms) => new Promise<void>((go) => { void indexedDB.databases().then(([one]) => { const ask = indexedDB.open(one!.name!); ask.onsuccess = () => { const store = ask.result.transaction('about', 'readwrite').objectStore('about'), end = performance.now() + ms, again = () => { if (performance.now() < end) store.get('forms').onsuccess = again; }; again(); go(); }; }); }), ms);
 const labelsOpen = async (page: Page) => {
@@ -53,6 +55,7 @@ test('a new task: title, person, day, project and text, with the cursor in it, a
   await who.selectOption(person!); await project.selectOption(place!); await window_.getByLabel('Due').fill('2026-12-18');
   await window_.getByRole('checkbox', { name: 'Quote the mail' }).check();
   await text.fill('He wrote <felix@northgatecycles.example>:\nNot the warm one.');
+  await isRead(page);
   // Not with End: on a phone that is the end of a part of the line.
   await text.evaluate((field: HTMLTextAreaElement) => field.setSelectionRange(40, 40));
   await runsOut(page);
@@ -117,6 +120,7 @@ for (const made of [false, true]) test(`the press that finds the sign-in gone go
   await open(page); await openRow(page, 'proof');
   await newTask(page);
   await page.locator('#task-title').fill('Ask for a cooler grey');
+  await isRead(page);
   // Nobody tells the page of it.
   if (made) await page.evaluate(() => { const { standIn } = window, real = standIn.fetch; standIn.fetch = async (url, init) => { const answer = await real(url, init); if (/\/task$/.test(String(url))) { standIn.fetch = real; standIn.turn('signOutAll', 'ended'); await new Promise(() => {}); } return answer; }; });
   else await overAt(page, 'task');
