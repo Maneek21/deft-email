@@ -108,7 +108,7 @@ export async function comeBack(mail: Mail, place: Place): Promise<void> {
 }
 
 export async function unsentAll(m: Mail): Promise<{ drafts: number; presses: number; open: number; /** Forms with something typed, in other tabs or in none. */ forms: number }> {
-  const { visit } = m, who = m.session?.who, kept = await m.copy?.unsent(), held = who ? await m.world.tabs?.held().catch(() => []) ?? [] : []
+  const { visit } = m, who = m.session?.who, kept = await m.copy?.unsent(), held = who ? await m.world.tabs?.held().catch(() => []) ?? [] : [];
   // What came back after a sign-in and waits for its turn, or can not stand in its form any more.
   const lying = m.copy ? await lyingForms(m.copy, await m.open_()) : 0;
   if (visit !== m.visit) return { drafts: 0, presses: 0, open: 0, forms: 0 };
