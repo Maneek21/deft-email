@@ -1,6 +1,0 @@
-{
-  "extends": "./tsconfig.json",
-  "compilerOptions": { "module": "ESNext", "moduleResolution": "bundler", "lib": ["ES2024", "WebWorker"], "types": [] },
-  "include": ["web/worker.ts"],
-  "exclude": []
-}

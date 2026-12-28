@@ -1,0 +1,65 @@
+name: Sample packages
+on:
+  push:
+    branches: ['check/sample-packages']
+permissions:
+  contents: read
+concurrency:
+  group: sample-packages
+  cancel-in-progress: true
+jobs:
+  sample:
+    name: ${{ matrix.packages }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        packages: [old, new]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: Maneek21/Deft
+          ref: b5b292e2744edd2bc91d0f44b2eaaa9683394c6b
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22
+      - run: npm install -g pnpm@11.10.0
+      - run: pnpm install --frozen-lockfile --filter "@deft/app-kit..."
+      - run: pnpm --filter "@deft/app-kit..." --if-present build
+      - name: Newer packages
+        if: matrix.packages == 'new'
+        working-directory: examples/apps/email
+        run: |
+          node -e '
+            const fs = require("fs"); let t = fs.readFileSync("package.json", "utf8");
+            const at = "  \"packageManager\": \"pnpm@10.33.1\",\n"; if (!t.includes(at)) throw new Error("no place");
+            t = t.replace(at, at + "  \"pnpm\": {\n    \"overrides\": {\n      \"domutils\": \"4.1.2\",\n      \"ip-address\": \"10.7.8\",\n      \"nodemailer\": \"10.1.4\"\n    }\n  },\n");
+            JSON.parse(t); fs.writeFileSync("package.json", t);'
+          npm exec --yes --package=pnpm@10.33.1 -- pnpm install --ignore-workspace --lockfile-only
+          git diff --stat; git diff pnpm-lock.yaml
+      - working-directory: examples/apps/email
+        run: npm exec --yes --package=pnpm@10.33.1 -- pnpm install --ignore-workspace --frozen-lockfile
+      - name: What is there now
+        working-directory: examples/apps/email
+        run: ls node_modules/.pnpm | grep -E '^(domutils|nodemailer|ip-address|zod|htmlparser2|domhandler|dom-serializer|entities|html-to-text|mailparser)@'
+      - name: All tests
+        working-directory: examples/apps/email
+        run: |
+          find . -name '*.test.mjs' -not -path './node_modules/*' | sort > /tmp/files; wc -l < /tmp/files
+          timeout 900 node --test --test-concurrency=4 --test-reporter=tap $(cat /tmp/files) > /tmp/all.tap 2>&1 || true
+          grep -E '^# (tests|pass|fail|skipped|cancelled) ' /tmp/all.tap
+          echo "== not ok"; grep -E '^ *not ok ' /tmp/all.tap | sed 's/ not ok [0-9]* - / /; s/^ *//' | sort -u | head -150
+      - name: The script of the sample
+        if: always()
+        working-directory: examples/apps/email
+        run: npm test 2>&1 | grep -E '^(# |ℹ )(tests|pass|fail|skipped) ' || true
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sample-${{ matrix.packages }}
+          path: |
+            examples/apps/email/package.json
+            examples/apps/email/pnpm-lock.yaml
+            /tmp/all.tap
