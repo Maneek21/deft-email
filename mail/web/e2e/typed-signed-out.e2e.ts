@@ -384,6 +384,20 @@ test('a sign-out by hand asks for what came back and takes it along', async ({ p
   await expect(page.locator('.settings')).toHaveCount(0); await expect(toasts(page)).not.toContainText('typing');
 });
 
+test('it asks for one that is closed without a question, too', async ({ page }) => {
+  test.skip(isPhone(page), 'the settings lie over the way to it there');
+  await open(page); await openSettings(page); await button(page, 'Connect a mailbox').click();
+  await page.getByLabel('Email address').fill('ines@own.example');
+  await runsOut(page); await back(page);
+  await button(page, 'Back').click(); await gone(page, 'closed by hand');
+  await button(page, 'Connect a mailbox').click();
+  await page.getByLabel('Email address').fill('studio@own.example');
+  await runsOut(page); await back(page);
+  await expect(page.getByLabel('Email address')).toHaveValue('studio@own.example');
+  await signOut(page);
+  await expect(dialog(page, 'Sign out of Email?').getByRole('alert')).toHaveText('There is 1 form that is not saved. If you sign out now, it is lost.');
+});
+
 test('a person whom Deft lets in no more leaves nothing of it here', async ({ page }) => {
   await open(page); await typeTask(page);
   await turn(page, 'signOutAll', 'refused');
@@ -508,6 +522,35 @@ test('the servers of one mailbox never stand in the form of another', async ({ p
   await expect(host).not.toHaveValue('in.accounts.example');
 });
 
+test('the servers for one new address never stand in the form of another one', async ({ page }) => {
+  standInOnly(page, 'a provider that is found late');
+  await open(page); await openSettings(page); await button(page, 'Connect a mailbox').click();
+  const email = page.getByLabel('Email address'), host = page.locator('#imap-server'), password = page.locator('#connect-password');
+  await email.fill('ines@own.example'); await page.keyboard.press('Enter'); await expect(password).toBeVisible();
+  if (!(await host.count())) await button(page, 'Use other servers').click();
+  await host.fill('in.own.example');
+  await runsOut(page); await back(page);
+  await expect(host).toHaveValue('in.own.example');
+  await button(page, 'Back').click();
+  await email.fill('office@other.example'); await page.keyboard.press('Enter'); await expect(password).toBeVisible();
+  if (!(await host.count())) await button(page, 'Use other servers').click();
+  await expect(host).not.toHaveValue('in.own.example');
+});
+
+test('a mailbox that came back and was connected over the page of Google is not asked for again', async ({ page }) => {
+  await open(page, 'state=first-run');
+  const email = page.getByLabel('Email address');
+  await email.fill('ines@gmail.example');
+  await runsOut(page); await back(page);
+  await expect(email).toHaveValue('ines@gmail.example');
+  await page.keyboard.press('Enter');
+  await button(page, 'Continue with Google').click();
+  await page.waitForURL((url) => !url.search.includes('code='));
+  await expect(page.locator('.row[data-row]').first()).toBeVisible();
+  await gone(page, 'the mailbox');
+  await expect(email).toHaveCount(0); await expect(page.locator('.row[data-row]').first()).toBeVisible();
+});
+
 test('a reply of the team, when only sending is allowed any more', async ({ page }) => {
   await open(page); await openSettings(page);
   await button(page, 'Change Opening hours').click();
@@ -552,6 +595,22 @@ test('two windows: each gets its own back, whichever signs in', async ({ page })
   await expect(toasts(two)).toContainText(LINE);
   for (const one of [page, two]) { await button(one, /^Create task/).click(); await expect(one.locator('a.chip')).toHaveCount(1); await expect(cards(one)).toHaveCount(0); }
   await gone(page, 'both');
+});
+
+test('the other window signs in, and meanwhile somebody may not change that mailbox any more: the words are said', async ({ page }) => {
+  standInOnly(page, 'the second window opens on the same made-up server');
+  test.skip(isPhone(page), 'one window at a time there');
+  await open(page);
+  const two = await window2(page);
+  await openSettings(two);
+  const box = two.locator('.set-box').filter({ hasText: 'Hello' }), name = box.getByRole('textbox', { name: /^Name in the menu/ });
+  if (!(await name.isVisible())) await box.getByRole('button').first().click();
+  await name.fill('Front desk');
+  for (const one of [page, two]) await turn(one, 'signOutAll', 'ended');
+  for (const one of [page, two]) await locked(one);
+  await knows(two); await mayOnly(two, 'hello', 'reply');
+  await signIn(page);
+  await expect(news(two)).toContainText('you may not change its mailbox any more');
 });
 
 test('what a closed window has left comes to the next one that signs in, one window at a time, and not from one that is on its way', async ({ page }) => {

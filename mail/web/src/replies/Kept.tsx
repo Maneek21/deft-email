@@ -35,10 +35,13 @@ function ForWhom({ value, boxes, onChange }: { value: string | null; boxes: Mail
   return boxes.length ? <label>Who can use it<select className="input" value={value ?? ''} onChange={(event) => onChange(event.target.value || null)}><option value="">Only you</option>{boxes.map((one) => <option key={one.id} value={one.id}>Everybody who sends from {one.name}</option>)}</select></label> : null;
 }
 
+/** Whoever manages that mailbox no more keeps it for themselves. */
+const stillFor = (boxes: Mailbox[], was: { who: string | null } | undefined): string | null => boxes.find((one) => one.id === was?.who)?.id ?? null;
+
 /** "Save as reply": it only asks for a name. `box`: the mailbox one writes from. */
 export function SaveReply({ overlay }: { overlay: Extract<Overlay, { kind: 'save-reply' }> }) {
   const was = useCame<{ name: string; who: string | null; key: string }>('save-reply'), key = useRef(was?.key ?? crypto.randomUUID()), other = () => { key.current = crypto.randomUUID(); };
-  const { html, lost, box } = overlay, [name, setName] = useState(was?.name ?? ''), [who, setWho] = useState<string | null>(was?.who ?? null), form = useRef<HTMLFormElement>(null), { busy, setBusy } = useSaving(form), [wrong, setWrong] = useState(() => tooMuch(html)), boxes = useManaged().filter((one) => one.id === box), leave = useLeave(name !== '' || who !== null, () => closeWindow(overlay), 'save-reply', () => ({ name, who, key: key.current }));
+  const { html, lost, box } = overlay, [name, setName] = useState(was?.name ?? ''), boxes = useManaged().filter((one) => one.id === box), [who, setWho] = useState(() => stillFor(boxes, was)), form = useRef<HTMLFormElement>(null), { busy, setBusy } = useSaving(form), [wrong, setWrong] = useState(() => tooMuch(html)), leave = useLeave(name !== '' || who !== null, () => closeWindow(overlay), 'save-reply', () => ({ name, who, key: key.current }));
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!name.trim() || busy || tooMuch(html)) return;
@@ -98,7 +101,7 @@ type Typed = { /** As it was when somebody began to change it. */ reply: Reply |
 function Form({ reply, gone, onDone }: { reply: Reply | null; gone: boolean; onDone: () => void }) {
   const as = `reply ${reply?.id ?? 'new'}`, was = useCame<Typed>(as), key = useRef(was?.key ?? crypto.randomUUID()), pictures = useRef(new Map<string, string>()), named = (data: string) => { const id = `picture-${pictures.current.size + 1}`; pictures.current.set(id, data); return id; };
   const [start] = useState(() => { const page = pageOf(was?.html ?? reply?.html ?? ''); for (const img of page.querySelectorAll('img')) img.setAttribute('src', `mail-file:${named(img.getAttribute('src') ?? '')}`); return page.innerHTML; });
-  const form = useRef<HTMLFormElement>(null), rich = useRef<Rich>(null), pick = useRef<HTMLInputElement>(null), phone = usePhone(), id = useId(), boxes = useManaged(), [name, setName] = useState(was?.name ?? reply?.name ?? ''), [first] = useState(name), [who, setWho] = useState<string | null>(was?.who ?? null), [marks, setMarks] = useState(''), [link, setLink] = useState<string | null>(null), [busy, setBusy] = useState(false), [wrong, setWrong] = useState(''), [typed, setTyped] = useState(was !== undefined), [seen, setSeen] = useState(was ? was.seen : reply?.version);
+  const form = useRef<HTMLFormElement>(null), rich = useRef<Rich>(null), pick = useRef<HTMLInputElement>(null), phone = usePhone(), id = useId(), boxes = useManaged(), [name, setName] = useState(was?.name ?? reply?.name ?? ''), [first] = useState(name), [who, setWho] = useState(() => stillFor(boxes, was)), [marks, setMarks] = useState(''), [link, setLink] = useState<string | null>(null), [busy, setBusy] = useState(false), [wrong, setWrong] = useState(''), [typed, setTyped] = useState(was !== undefined), [seen, setSeen] = useState(was ? was.seen : reply?.version);
   /** As it goes to the server: each picture stands in it. */
   const whole = () => { const page = pageOf(rich.current!.html()); for (const img of page.querySelectorAll('img')) img.setAttribute('src', pictures.current.get((img.getAttribute('src') ?? '').replace('mail-file:', '')) ?? ''); return page.innerHTML; };
   const leave = useLeave(typed || name !== first || who !== null, onDone, as, (): Typed => ({ reply, name, html: whole(), who, seen, key: key.current }), reply?.mailbox), change = () => { setWrong(''); key.current = crypto.randomUUID(); };

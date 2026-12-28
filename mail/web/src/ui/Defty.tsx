@@ -32,8 +32,7 @@ type Now = null | Asked & ({ is: 'asks' } | { is: 'says'; text: string; notes: s
 
 /** It has cost something, so closing the panel or a look at another mail does not throw it away. It is written down nowhere, and goes with the page and with the sign-in. `last`: the newest message then. After another one it may not be true any more. */
 const answers = new Map<string, { now: Now; last: string | undefined }>();
-let theirs = mail.session?.session;
-mail.subscribe(() => { if (mail.session?.session !== theirs) { theirs = mail.session?.session; answers.clear(); } });
+mail.onForget(() => answers.clear());
 const answerTo = (id: string, messages: Message[] | undefined): Now => { const one = answers.get(id); return one && (!messages || messages.at(-1)?.id === one.last) ? one.now : null; };
 
 const whose = ({ from, mine }: Message) => (mine ? 'your own' : `${firstName(from)}'s`);

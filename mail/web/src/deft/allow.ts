@@ -47,7 +47,7 @@ export function comeBack(state: string | null, problem: { text: string; fix: str
   if (over.is === 'event') { set({ overlay: { kind: 'event', id: thread, kept: over.kept, ...told } }); return; }
   void mail.open(thread).then(() => {
     const message = mail.threads.get(thread)?.messages.find((one) => one.id === over.message), files = message?.files.filter((one) => !one.inline || one.id === over.file) ?? [], at = files.findIndex((one) => one.id === over.file);
-    if (message && at >= 0 && get().current === thread) set({ overlay: { kind: 'files', files, at, message: message.id, thread, ...told } }); else say();
+    if (message && at >= 0 && get().current === thread && !get().overlay) set({ overlay: { kind: 'files', files, at, message: message.id, thread, ...told } }); else say();
   });
 }
 

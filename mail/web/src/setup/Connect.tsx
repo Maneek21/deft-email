@@ -12,7 +12,7 @@ import { usePhone } from '../ui/bits.tsx';
 import { isAddress } from '../write/address.ts';
 import { arriving } from './arrive.ts';
 import { goThere, handIn, notTheOneTyped } from './going.ts';
-import { useCame, useKept, useTurn } from './forms.ts';
+import { seenTo, useCame, useKept, useTurn } from './forms.ts';
 import { goFor } from './unsaved.ts';
 import './setup.css';
 
@@ -22,6 +22,8 @@ type Said = { text: string; fix: string | null };
 const PORTS = { imap: { tls: '993', starttls: '143' }, smtp: { tls: '465', starttls: '587' } };
 const said = (error: unknown): Said => { if (!(error instanceof Trouble)) throw error; return error; };
 
+/** Servers are typed for one mailbox, and stand in the form of no other. */
+const serversOf = (again: Mailbox | undefined, email: string) => `servers ${again?.id ?? email}`;
 /** `again`: a mailbox that was signed out. Its address is known. */
 export function Connect({ again }: { again?: Mailbox }) { return <Way key={useTurn()} again={again} />; }
 function Way({ again }: { again: Mailbox | undefined }) {
@@ -75,7 +77,9 @@ function Way({ again }: { again: Mailbox | undefined }) {
   const away = (kind: 'google' | 'microsoft') => run('signing', async (signal) => {
     const url = await goThere(kind, known!.provider, again?.id ?? null, email.trim(), signal);
     // Their page does not open inside of Deft's.
-    if (framed) { window.open(url, '_blank', 'noopener'); setWrong({ text: 'Go on in the new tab.', fix: 'Your mail shows up here when you are done there.' }); } else void goFor(url, null);
+    if (framed) { window.open(url, '_blank', 'noopener'); setWrong({ text: 'Go on in the new tab.', fix: 'Your mail shows up here when you are done there.' }); }
+    // Whoever comes back from there has connected it, or gets the address back from `arriving`.
+    else { seenTo(['connect', serversOf(again, known!.of)]); void goFor(url, null); }
     await new Promise((go) => setTimeout(go, 1500));
   });
 
@@ -98,7 +102,7 @@ const Wrong = ({ said: one }: { said: Said | null }) => <p id="connect-wrong" cl
 const BRAND = { google: 'Google', microsoft: 'Microsoft' };
 /** How one signs in there, with the steps of that provider. */
 function How({ email, known, again, busy, wrong, top, onBack, onCancel, onPassword, onAway, onClear }: { email: string; known: Guess; again: Mailbox | undefined; busy: boolean; wrong: Said | null; top: React.RefObject<HTMLHeadingElement | null>; onBack: () => void; onCancel: () => void; onPassword: (given: Extract<In<'connect'>, { kind: 'password' }>) => void; onAway: (kind: 'google' | 'microsoft') => void; onClear: () => void }) {
-  const as = `servers ${again?.id ?? ''}`, was = useCame<{ byPassword: boolean; byHand: boolean; user: string; imap: Door; smtp: Door }>(as), page = known.way === 'google' || known.way === 'microsoft' ? known.way : null, [byPassword, setByPassword] = useState(was?.byPassword ?? !page), [byHand, setByHand] = useState(was?.byHand ?? (known.way === 'servers' && !again));
+  const as = serversOf(again, email), was = useCame<{ byPassword: boolean; byHand: boolean; user: string; imap: Door; smtp: Door }>(as), page = known.way === 'google' || known.way === 'microsoft' ? known.way : null, [byPassword, setByPassword] = useState(was?.byPassword ?? !page), [byHand, setByHand] = useState(was?.byHand ?? (known.way === 'servers' && !again));
   const [password, setPassword] = useState(''), [seen, setSeen] = useState(false), [user, setUser] = useState(was?.user ?? ''), [missing, setMissing] = useState<{ text: string; at: 'imap' | 'smtp' | 'password' } | null>(null), field = useRef<HTMLInputElement>(null);
   // What was found stands in the fields already: the person looks at it and presses Connect.
   const start = (kind: 'imap' | 'smtp'): Door => { if (was) return was[kind]; const one = known.servers?.[kind]; return one ? { ...one, port: String(one.port) } : { host: '', port: PORTS[kind].tls, tls: 'tls' }; };
