@@ -102,9 +102,11 @@ function pressed(): { n: number; name: string; is: unknown; overlay: Overlay } |
   return one?.what.is === 'ask' ? { n: one.n, name: one.what.card!.kind, is: one.what.card!.kept, overlay: { kind: one.what.card!.kind, id: one.what.thread! } as Overlay } : null;
 }
 function take(): void {
-  const who = mail.session?.who, s = get(), names = [...typed.keys()], press = pressed(), all: Mine[] = [];
+  const who = mail.session?.who, s = get(), press = pressed(), all: Mine[] = [];
+  // One that is being closed in this moment can have lost its field already. That is no reason for the sign-in not to end.
+  const forms = [...typed].flatMap(([name, { now, box }]): [string, One][] => { try { return [[name, { is: now(), box }]]; } catch { return []; } }), names = forms.map(([name]) => name);
   const what = { tab: mail.name, at: Date.now(), spot: { where: s.where, box: s.box, label: s.label, thread: s.current, opened: s.opened, writing: s.writing && mail.drafts.all.now(s.writing) } };
-  if (names.length) all.push({ ...what, id: mine && !stray.size ? mine.left.id : crypto.randomUUID(), overlay: windows(s.overlay), cursor: where(), forms: Object.fromEntries([...given, ...[...typed].map(([name, { now, box }]): [string, One] => [name, { is: now(), box }])]),
+  if (names.length) all.push({ ...what, id: mine && !stray.size ? mine.left.id : crypto.randomUUID(), overlay: windows(s.overlay), cursor: where(), forms: Object.fromEntries([...given, ...forms]),
     // Without a mailbox the place to connect one stands there by itself.
     setup: s.setup ?? (names.every(inWindow) ? null : 'connect') });
   if (press) all.push({ ...what, id: crypto.randomUUID(), overlay: press.overlay, cursor: first(press.name), forms: { [press.name]: { is: press.is, box: null } }, setup: null });
