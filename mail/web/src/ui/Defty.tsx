@@ -1,6 +1,6 @@
 /**
  * Asking Defty about the open thread: what is read and where the words go, one field, three buttons, and the answer. It stands above whatever is written in the thread and closes nothing.
- * One press is one question. Only this panel has the answer, and it goes with it. What was typed and not asked stays with the thread, like a private note. A reply becomes a draft of the person, unless they have one here already.
+ * One press is one question. The last answer about a thread is there again when the panel is opened again, as long as the page is. What was typed and not asked stays with the thread, like a private note. A reply becomes a draft of the person, unless they have one here already.
  */
 import { useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -30,6 +30,12 @@ const NAMES: Record<Want, string> = { reply: 'Draft a reply', agreed: 'What was 
 type Asked = { want: Want; words: string };
 type Now = null | Asked & ({ is: 'asks' } | { is: 'says'; text: string; notes: string[]; /** It lies in the editor below as a draft. */ below: boolean } | { is: 'no'; text: string; /** What is pressed to ask the same once more. */ again: string | null; why?: string });
 
+/** It has cost something, so closing the panel or a look at another mail does not throw it away. It is written down nowhere, and goes with the page and with the sign-in. `last`: the newest message then. After another one it may not be true any more. */
+const answers = new Map<string, { now: Now; last: string | undefined }>();
+let theirs = mail.session?.session;
+mail.subscribe(() => { if (mail.session?.session !== theirs) { theirs = mail.session?.session; answers.clear(); } });
+const answerTo = (id: string, messages: Message[] | undefined): Now => { const one = answers.get(id); return one && (!messages || messages.at(-1)?.id === one.last) ? one.now : null; };
+
 const whose = ({ from, mine }: Message) => (mine ? 'your own' : `${firstName(from)}'s`);
 /** The messages that one question names, and among them the one that a reply is for. */
 function given(messages: Message[]) {
@@ -54,7 +60,7 @@ const atEnd = (mails: HTMLElement | null, near: number) => Boolean(mails?.queryS
 
 export function Defty({ id }: { id: string }) {
   const offer = useMail((m) => (m.deft ? m.deft.defty : undefined)), messages = useMail((m) => m.threads.get(id)?.messages), up = useMail((m) => m.line.up), away = useMail((m) => m.line.why === 'server'), sends = useMail((m) => maySend(id, m)), gmail = useMail((m) => m.mailbox(m.book.row(id)?.mailbox ?? '')?.kind === 'gmail'), theirs = useMail((m) => m.drafts.ofThread(id) !== undefined), under = useApp((s) => s.setup !== null);
-  const [back] = useState(() => (brought.defty?.thread === id ? brought.defty : null)), kept = questionOf(id), [text, write] = useBegun(kept, true), [now, setNow] = useState<Now>(back?.told ? { is: 'no', want: 'reply', words: '', text: back.told, again: null } : null), [copied, setCopied] = useState(false);
+  const [back] = useState(() => (brought.defty?.thread === id ? brought.defty : null)), kept = questionOf(id), [text, write] = useBegun(kept, true), [now, setNow] = useState<Now>(back?.told ? { is: 'no', want: 'reply', words: '', text: back.told, again: null } : answerTo(id, messages)), [copied, setCopied] = useState(false);
   const box = useRef<HTMLElement>(null), field = useRef<HTMLTextAreaElement>(null), says = useRef<HTMLParagraphElement>(null), running = useRef<AbortController>(null), allowed = useRef(false), name = useId();
   usePlaces();
   // Without the permission nothing can be typed or asked here: on the way to Deft it would be lost, or have to be written down.
@@ -93,6 +99,7 @@ export function Defty({ id }: { id: string }) {
   const ask = async (want: Want, what: string) => {
     if (!offer || offer.ask || !answered || busy || !up) return;
     const key = crypto.randomUUID(), stop = running.current = new AbortController(), asked = { want, words: what };
+    answers.delete(id);
     setCopied(false); setNow({ is: 'asks', ...asked });
     try {
       // The mark goes with the name that stands on this page in this moment. When the text would go somewhere else by now, Deft says so.
@@ -120,7 +127,10 @@ export function Defty({ id }: { id: string }) {
     const at = document.activeElement, opens = below && !get().overlay && !get().setup && !windowOpen() && (box.current!.contains(at) || !isTyping(at));
     if (opens) openDraft(draft.id);
     // The draft itself says who has written it. Without anything more to say nothing stands in its way.
-    if (opens && !more.length) set({ asking: null }); else setNow({ is: 'says', ...asked, text: said, notes: more, below });
+    if (opens && !more.length) { set({ asking: null }); return; }
+    const says: Now = { is: 'says', ...asked, text: said, notes: more, below };
+    if (!below) answers.set(id, { now: says, last: messages?.at(-1)?.id });
+    setNow(says);
   };
   const stop = () => { running.current?.abort(); setNow(null); };
   const close = () => { set({ asking: null }); document.querySelector<HTMLElement>(get().writing ? '[data-editor]' : '[data-thread-scroll]')?.focus(); };
@@ -131,6 +141,8 @@ export function Defty({ id }: { id: string }) {
     // Two versions to choose from, or a mail that is about to go: there is no text to put it into.
     if (!editor.put) { toast('Your reply can not be changed right now.', { fix: 'Copy the text instead.' }); return; }
     flushSync(() => set({ asking: null }));
+    // It stands in the reply now.
+    answers.delete(id);
     editor.put(what);
   };
 

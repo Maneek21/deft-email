@@ -12,7 +12,7 @@ Read and answer your own mail next to your work in Deft. Email runs on your own 
 ## Start it for the first time
 
 1. **Get Node.js.** Open [nodejs.org/en/download](https://nodejs.org/en/download), choose the version marked LTS and the installer for your computer, and press Next until it is done. *Nothing new opens. That is right.* If you have Node.js 22, 24 or 26 already, the newest of its kind is good.
-2. **Get Email.** [Download Email, version 0.1.0](https://github.com/Maneek21/deft-email/archive/refs/tags/mail-v0.1.0.zip). It is a first version, to try Email out. The green button **Code** on the page of Email gives you what is being worked on, so leave that one. Unpack the file: on Windows right-click it and choose **Extract All**, on a Mac double-click it. *You see a folder whose name begins with `deft-email`.* Put it where it can stay, for example into Documents.
+2. **Get Email.** [Download Email, version 0.1.1](https://github.com/Maneek21/deft-email/archive/refs/tags/mail-v0.1.1.zip). It is a first version, to try Email out. The green button **Code** on the page of Email gives you what is being worked on, so leave that one. Unpack the file: on Windows right-click it and choose **Extract All**, on a Mac double-click it. *You see a folder whose name begins with `deft-email`.* Put it where it can stay, for example into Documents.
 3. **Start it.** Open the folder, then the folder `mail` in it. On Windows there is often a second folder with the same name inside the first: open that one too, and `mail` is there.
    - Windows: double-click **Start Email**. If Windows warns about a file from the internet, press **More info**, then **Run anyway**.
    - Mac: open the program **Terminal**, type `sh` and a space, pull the file `start.sh` into that window, and press Enter.
@@ -104,7 +104,7 @@ When there is no newer version, when GitHub does not answer, or when only a part
 1. **Fetch the version you had, before anything else goes.** Take the address of the download in step 2 at the top, and write the number that you wrote down into it. Unpack it. The folder you began with can hold an older one still. *When that version is not there any more, stop here: nothing has changed, and Email goes on as it is.*
 2. Type `x`, then `2`, then `yes`. *The program goes, and your data, key and backups stay. The window says where your data lies as it was right before the last update, and then where everything of yours is.* Copy these lines out of the window: you may need them in step 4. It names a folder for the bin too. Leave that one until Email runs again.
 3. Start the version from step 1, as in step 3 at the top. *Mostly everything is there as you left it.*
-4. A newer version may have changed the form of your data. An older one cannot read that. Then the window says *"Your mail was last opened by a newer version of Email"*, and nothing is lost. Type `r`. Put in the line from step 2 that has the name of your Deft in it and ends with `workspace.db`, press Enter, and say yes. Then sign in again. *Your mail is as it was right before that update.* What you wrote since then is not in Email any more, but kept aside. Mail that was waiting is on hold, and you decide. When the window named no such line in step 2, type `u` instead of `r`: the newer version reads your data, and everything is as you left it.
+4. A newer version may have changed the form of your data. An older one cannot read that. Then the window says *"Your mail was last opened by a newer version of Email"*, and nothing is lost. Type `r`. Put in the line from step 2 that has the name of your Deft in it (with `_` where a dot or a colon stands) and ends with `workspace.db`, press Enter, and say yes. Then sign in again. *Your mail is as it was right before that update.* What you wrote since then is not in Email any more, but kept aside. Mail that was waiting is on hold, and you decide. When the window named no such line in step 2, type `u` instead of `r`: the newer version reads your data, and everything is as you left it.
 
 `u` would bring the newer version again. So wait with it until there is one after that. If Email was to start with your computer, type `s` once more: step 2 has ended that.
 
@@ -146,7 +146,7 @@ You need the server of your Deft or another one, with Docker, 1 GB of free memor
 2. **Get Email.** On the server type:
 
    ```sh
-   git clone -c advice.detachedHead=false --branch mail-v0.1.0 https://github.com/Maneek21/deft-email
+   git clone -c advice.detachedHead=false --branch mail-v0.1.1 https://github.com/Maneek21/deft-email
    cd deft-email/mail
    ```
 
@@ -215,7 +215,7 @@ Email can stand inside of Deft, with Deft's menu beside it. Your Deft has a part
 3. **Type on your server what the window shows,** but take the first line from here. With it you get exactly this version, and not what is being worked on. They are the steps from above, with your addresses filled in:
 
    ```sh
-   git clone -c advice.detachedHead=false --branch mail-v0.1.0 https://github.com/Maneek21/deft-email
+   git clone -c advice.detachedHead=false --branch mail-v0.1.1 https://github.com/Maneek21/deft-email
    cd deft-email/mail
    echo DEFT_URL=https://team.example >> .env
    echo DEFT_EMAIL_URL=https://email.team.example >> .env
@@ -264,8 +264,8 @@ Each version has a name, and this guide names the newest one. So read it [here](
 3. **Take the new version:**
 
    ```sh
-   git fetch origin tag mail-v0.1.0 &&
-   git checkout mail-v0.1.0 &&
+   git fetch origin tag mail-v0.1.1 &&
+   git checkout mail-v0.1.1 &&
    docker compose up -d --build --wait
    ```
 
