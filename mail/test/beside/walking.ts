@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect as plain, type Browser, type BrowserContext, type FrameLocator, type Locator, type Page } from '@playwright/test';
 import { Film } from './film.ts';
 import { PASSWORD } from './people.ts';
-import { MAIL, sleep, Town, until } from './town.ts';
+import { DEFT, MAIL, sleep, Town, until } from './town.ts';
 
 /** `DEFT_IMAGE` names an image of Deft that lies on this machine, and `DEFT_FOLDER` the source it was built from. */
 export const IMAGE = process.env.DEFT_IMAGE ?? '', FOLDER = process.env.DEFT_FOLDER ?? '', HOLD = 1500;
@@ -88,7 +88,7 @@ export const person = async (name: string, browser: Browser = town.browser, scre
     const text = `${line.text()} ${line.location().url}`;
     // A container that starts or stops changes the networks of this machine, a moment later too, and the browser breaks off what it is loading just then.
     // The pages of Deft's image ask for its packaged apps, and a server on which those are off, as they are by default, has no such list.
-    const ours = /status of 404 \(\) \S+\/api\/apps(\/navigation)?$/.test(text) || (stopped && /Failed to load resource|net::ERR_|WebSocket connection/.test(text)) || /ERR_NETWORK_CHANGED/.test(text) || (looking && /Blocked script execution in '[^']*' because the document's frame is sandboxed/.test(text));
+    const ours = [`${DEFT}/api/apps`, `${DEFT}/api/apps/navigation`].some((list) => text.endsWith(` status of 404 () ${list}`)) || (stopped && /Failed to load resource|net::ERR_|WebSocket connection/.test(text)) || /ERR_NETWORK_CHANGED/.test(text) || (looking && /Blocked script execution in '[^']*' because the document's frame is sandboxed/.test(text));
     (ours ? leftOut : wrong).push(`${name}, ${now.step}: ${text.slice(0, 400)}`);
   });
   const page = await context.newPage(), go = page.goto.bind(page);

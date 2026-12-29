@@ -14,8 +14,8 @@ export const ask = async (page: Page, thread = 'home') => { await openRow(page, 
 const press = async (page: Page, name: string, text = '') => { if (text) await panel(page).getByLabel('What should Defty do?').fill(text); await panel(page).getByRole('button', { name, exact: true }).click(); };
 /** The words of each no, as the server has them (server/deft/defty.ts). */
 export const NOES = {
-  off: { status: 409, code: 'defty-off', text: 'Asking Defty is switched off in your workspace.', fix: 'An owner or admin can turn it on in Deft, in Settings > AI.' },
-  'no-provider': { status: 409, code: 'defty-off', text: 'Your workspace has no AI provider that Defty can use.', fix: 'An owner or admin can add one in Deft, in Settings > AI.' },
+  off: { status: 409, code: 'defty-off', text: 'Asking Defty is switched off in your workspace.', fix: 'An owner or admin can turn it on in Deft, in Settings > AI configuration.' },
+  'no-provider': { status: 409, code: 'defty-off', text: 'Your workspace has no AI provider that Defty can use.', fix: 'An owner or admin can add one in Deft, in Settings > AI configuration.' },
   guest: { status: 403, code: 'defty-guest', text: 'Guests can not ask Defty.', fix: 'Ask a member of the workspace to do it.' },
   busy: { status: 409, code: 'defty-busy', text: 'Defty is still at work on your last question.', fix: 'Try again in a minute.' },
   day: { status: 409, code: 'defty-day', text: 'You have asked Defty as often as one person can in one day.', fix: 'You can ask again tomorrow.', at: Date.parse('2026-12-09T00:00:00+01:00') },

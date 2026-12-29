@@ -23,7 +23,8 @@ test('what is gone is called by its old name, and what its mailbox has', () => {
 });
 test('an address or a domain is known by how it is written, and nobody means everybody at a large provider', () => {
   expect(['Ana@Studio.example', 'Ana Ruiz <ana@studio.example>', '@studio.example', 'studio.example', 'ana', 'ana@studio', 'a b.example'].map(typedFrom)).toEqual([{ name: '', email: 'ana@studio.example' }, { name: '', email: 'ana@studio.example' }, { domain: 'studio.example' }, { domain: 'studio.example' }, null, null, null]);
-  expect([domainOf(BEA), domainOf({ name: '', email: 'someone@gmail.example' }), domainOf({ name: '', email: 'someone@yahoo.example' })]).toEqual(['northwind.example', null, null]);
+  expect([domainOf(BEA), domainOf({ name: '', email: 'someone@gmail.example' }), domainOf({ name: '', email: 'someone@yahoo.example' }), domainOf({ name: '', email: 'someone' })]).toEqual(['northwind.example', null, null, null]);
+  expect(domainOf({ name: '', email: '"bea@tanaka.example>"@northwind.example' })).toBe('northwind.example');
 });
 test('it begins with what was done to the thread, and else with what the thread shows', () => {
   const was = { id: 'm.t', mailbox: 'm', places: ['inbox'], labels: [], starred: false, unread: true, group: 'rest' } as unknown as ThreadRow, now = (more: Partial<ThreadRow>, from: ThreadRow | null = was) => doneWith({ ...was, ...more }, from ? before(from) : undefined, [STUDIO, BILLS]);
