@@ -1,0 +1,47 @@
+name: Email beside Deft 174
+on:
+  push:
+    branches: ['check/deft-174-own']
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+env:
+  DEFT: ghcr.io/maneek21/deft@sha256:90687489d94430da0a3cd8b926443b0ab741453aa9697797eff47995ded7cf71
+jobs:
+  walk:
+    name: ${{ matrix.walk }}
+    strategy:
+      fail-fast: false
+      matrix:
+        walk: [own]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: Maneek21/Deft
+          ref: a713d4b5da948af88c854c6cac963d47e4bbb413
+          path: deft
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.23.2
+      - name: The published image
+        run: docker pull -q "$DEFT" && docker inspect "$DEFT" --format '{{json .RepoDigests}} {{json .Config.Labels}}'
+      - run: npm ci --no-audit --no-fund
+        working-directory: mail
+      - run: sudo apt-get update -q && sudo DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends dovecot-core dovecot-imapd dovecot-lmtpd postfix openssl libnss3-tools ffmpeg fonts-dejavu-core
+      - run: sudo systemctl stop postfix dovecot || true
+      - run: sudo env "PATH=$PATH" npx playwright install --with-deps chromium
+        working-directory: mail
+      - name: Walk the whole way
+        working-directory: mail
+        run: sudo env "PATH=$PATH" CI=true REAL_SERVERS=1 DEFT_IMAGE="$DEFT" DEFT_FOLDER="$GITHUB_WORKSPACE/deft" node test/beside/${{ matrix.walk }}.ts
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: deft174-${{ matrix.walk }}
+          path: mail/test-results
+          retention-days: 14
