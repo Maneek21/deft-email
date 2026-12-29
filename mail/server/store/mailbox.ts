@@ -260,12 +260,15 @@ export class MailFile {
     });
   }
 
-  /** A mail that is here whole was read once more, by a newer reader: its head, its words and its parts are written anew. Its name, its place and what was done with it stay. */
+  /** A mail that is here whole was read once more, by a newer reader: its head, its words, its people and its parts are written anew. Its name, its place and what was done with it stay. */
   renew(id: string, read: ReadMail): Changed {
     return this.#write(() => {
       const row = this.#here('SELECT * FROM messages WHERE name = ?').get(id) as Row | undefined;
       if (!row) return { threads: [], gone: [], arrived: [] };
       this.#keep(row.id, read, row.body_mark, true);
+      this.#forget(row.id);
+      this.#meet(row.id, row.at, read);
+      if (low((JSON.parse(row.head) as Head).from.email) !== low(read.from.email)) this.#here('UPDATE messages SET mine = ? WHERE id = ?').run(Number(row.remote_place === 'sent' || this.#ownAddresses().has(low(read.from.email))), row.id);
       return this.#refresh([row.thread]);
     });
   }
@@ -480,6 +483,11 @@ export class MailFile {
       this.#here(`INSERT INTO addresses VALUES (?, ?, 1, ?) ON CONFLICT DO UPDATE SET count = count + 1, last_at = max(last_at, excluded.last_at),
         name = CASE WHEN excluded.name <> '' AND (name = '' OR excluded.last_at >= last_at) THEN excluded.name ELSE name END`).run(email, name, at);
     }
+  }
+  /** Who this mail is from and to, as `#meet` wrote it down. */
+  #forget(id: number): void {
+    for (const { email } of this.#here('SELECT email FROM message_people WHERE message = ?').all(id) as { email: string }[]) this.#here('UPDATE addresses SET count = count - 1 WHERE email = ?').run(email);
+    this.#here('DELETE FROM message_people WHERE message = ?').run(id);
   }
   /** The names of this kind that something in the workspace file rests on, the lowest number first. */
   #pins(plain: string): Pin[] { return this.#there('SELECT message, thread, body, sent FROM pins WHERE message >= ? AND message < ? ORDER BY length(message), message').all(plain, `${plain}\u007f`) as Pin[]; }
@@ -708,7 +716,7 @@ export class MailFile {
   #standing(thread: string): string { let id = thread; while (this.#joined.has(id) && !this.hasThread(id)) id = this.#joined.get(id)!; return id; }
   /** Takes a mail away. Gives back the threads that changed. */
   #remove(row: Row): string[] {
-    for (const { email } of this.#here('SELECT email FROM message_people WHERE message = ?').all(row.id) as { email: string }[]) this.#here('UPDATE addresses SET count = count - 1 WHERE email = ?').run(email);
+    this.#forget(row.id);
     this.#here('DELETE FROM words WHERE rowid = ?').run(row.id);
     this.#here('DELETE FROM messages WHERE id = ?').run(row.id);
     const copies = this.#here('SELECT * FROM messages WHERE plain = ? ORDER BY id DESC').all(row.plain) as Row[];

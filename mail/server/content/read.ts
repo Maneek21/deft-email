@@ -163,7 +163,7 @@ const plainOf = (pieces: Piece[], plain: Piece[]): string => (pieces.some((piece
 type Head = Omit<ReadMail, 'original' | 'html' | 'quoted' | 'text' | 'snippet' | 'files' | 'invite' | 'pictures' | 'outside' | 'cut' | 'unread'>;
 function readHead(headers: Headers, options: ReadOptions): Head {
   const named = readAddresses(headers.all('from').join(', ')), withAddress = (all: Address[]) => all.find((one) => one.email.includes('@')) ?? all[0];
-  const from = withAddress(named) ?? withAddress(readAddresses(headers.get('sender'))) ?? { name: '', email: (headers.get('return-path') ?? '').replace(/[<>\s]/g, '').slice(0, 320) };
+  const from = withAddress(named) ?? withAddress(readAddresses(headers.get('sender'))) ?? { name: '', email: readAddresses(headers.get('return-path'))[0]?.email ?? '' };
   const [to, cc, bcc, replyTo] = ['to', 'cc', 'bcc', 'reply-to'].map((name) => readAddresses(headers.all(name).join(', '))) as [Address[], Address[], Address[], Address[]];
   const out = wayOut(headers), precedence = (headers.get('precedence') ?? '').toLowerCase(), auto = (headers.get('auto-submitted') ?? 'no').toLowerCase();
   return {
