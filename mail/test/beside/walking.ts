@@ -8,9 +8,9 @@ import { Film } from './film.ts';
 import { PASSWORD } from './people.ts';
 import { MAIL, sleep, Town, until } from './town.ts';
 
-/** `DEFT_IMAGE` names the image of Deft that was built on this machine, and `DEFT_FOLDER` the source it was built from. */
+/** `DEFT_IMAGE` names an image of Deft that lies on this machine, and `DEFT_FOLDER` the source it was built from. */
 export const IMAGE = process.env.DEFT_IMAGE ?? '', FOLDER = process.env.DEFT_FOLDER ?? '', HOLD = 1500;
-if (!IMAGE || !FOLDER) throw new Error('DEFT_IMAGE names the image of Deft that was built on this machine, and DEFT_FOLDER the source it was built from.');
+if (!IMAGE || !FOLDER) throw new Error('DEFT_IMAGE names an image of Deft that lies on this machine, and DEFT_FOLDER the source it was built from.');
 const began = Date.now(), git = (folder: string): string => execFileSync('git', ['-c', 'safe.directory=*', '-C', folder, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 export const commits = { email: git(MAIL), deft: git(FOLDER) }, expect = plain.configure({ timeout: 15_000 });
 /** Where the pictures, the films and summary.json of this walk go. */
