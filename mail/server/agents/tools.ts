@@ -49,7 +49,7 @@ const Who = z.array(Mail).max(100);
 const people = (all: string[] | undefined, left: string[]): Address[] | undefined => all?.map((one) => {
   const [read, more] = readAddresses(plainly(one, 'the people', left)), clean = (text: string) => plainly(text, 'the people', left);
   // A name can stand there in the letters of a mail head, =?utf-8?B?…?=, and is a name only now. In an address they are letters like others, and it stays as it is unless they say something that nobody sees.
-  const shown = (email: string) => { const said = decodeWords(email), seen = clean(said); return seen === said ? email : seen; };
+  const shown = (email: string) => { const at = email.lastIndexOf('@'), said = decodeWords(email.slice(0, at)), seen = clean(said); return seen === said ? email : seen.replace(/\s+/g, '') + email.slice(at); };
   const address = read && { name: clean(read.name), email: shown(read.email) };
   if (!address?.email.includes('@') || more) throw wrong(`"${one.slice(0, 100)}" is not one mail address.`);
   // "ana@northwind.example" <somebody@else.example>: whoever reads it reads the wrong one.

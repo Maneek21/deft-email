@@ -64,6 +64,11 @@ test('the wire never names the Bcc people, the copy does, and nothing else is di
   safeForSmtp(built.copy);
   const none = await buildMail(mail({}));
   expect(none.copy.equals(none.wire)).toBe(true);
+  // However long the first of them is, and without a name.
+  for (let length = 20; length <= 120; length++) {
+    const long = [{ name: '', email: `${'k'.repeat(length - 15)}@secret.example` }, { name: '', email: 'zoe@secret.example' }];
+    expect(readMail((await buildMail(mail({ bcc: long }))).copy).bcc).toEqual(long);
+  }
 });
 
 describe('answers', () => {

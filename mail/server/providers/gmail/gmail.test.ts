@@ -442,6 +442,13 @@ describe('sending', () => {
       expect(one.box.went.at(-1)!.to).toEqual([GOOD, 'hidden@northwind.example']);
     }
   });
+  it('whoever is in the envelope and in no line of the mail gets it too, for Google knows nobody else', async () => {
+    const mail = frozen(one, [GOOD, 'ben@northwind.example', 'hidden@northwind.example']);
+    for (const copy of [mail.wire, Buffer.from(Buffer.from(mail.copy).toString('utf8').replace(/^Bcc: .*, /m, 'Bcc: '))]) {
+      expect(await one.provider.send({ ...mail, copy }, never)).toMatchObject({ is: 'answered', people: [{ is: 'accepted' }, { is: 'accepted' }, { is: 'accepted' }] });
+      expect(one.box.went.at(-1)!.to).toEqual(mail.to);
+    }
+  });
   it('a token that has run out is renewed first, and the mail goes once', async () => {
     await one.provider.check(never);
     one.google.old();
