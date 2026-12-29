@@ -1,6 +1,6 @@
 # Making a new version of Email
 
-For whoever makes a version. People get only what has a tag `mail-v` with three numbers behind it, like `mail-v0.2.0`. As soon as such a tag is at GitHub, the letter `u` finds it on every computer: **the tag is the moment it goes out**. What is merged into `main` reaches nobody before that.
+For whoever makes a version. People get only what has a tag `mail-v` with three numbers behind it, like `mail-v0.2.0`. As soon as such a tag is at GitHub, the letter `u` finds it on every computer: **the tag is the moment it goes out**. What is merged into `main` reaches a computer that has Email only then. But a team can begin with `main`: the window of Deft that sets Email up shows a line that fetches it. So nothing goes into `main` that is not ready to go out.
 
 The tags `v1.9.0-preview.…` and their releases belong to the earlier app in `app/` and `runtime/`. Leave them alone, and never give Email such a name.
 

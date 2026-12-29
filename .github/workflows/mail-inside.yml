@@ -1,6 +1,6 @@
 name: Email inside of Deft
 
-# Both as they are: a whole Deft, built from one commit of its branch for apps at their own address, and Email from this one, walked in a browser. Two walks, each on a machine of its own, with the same image:
+# Both as they are: a whole Deft, from the published image of its release, and Email from this one, walked in a browser. Two walks, each on a machine of its own, with the same image:
 # inside: from the window that sets Email up to the day it is taken out again. defty: from the owner who turns it on, over a mail that Defty drafts, to every no there is. The AI provider is made up and runs beside them; the names of the real ones lead nowhere from the container of Deft.
 # The pictures, the films and what was looked at are kept.
 on:
@@ -10,43 +10,16 @@ permissions:
   contents: read
 
 env:
-  # The one place where the commit of Deft stands (branch claude/apps-keyboard-and-focus).
-  DEFT_COMMIT: 96d5f68513d4ddb79c350eb8f7b65240f3199da3
+  # v0.3.0-preview.174. Its compose files and its example of the settings come from the same commit as its image.
+  DEFT_COMMIT: a713d4b5da948af88c854c6cac963d47e4bbb413
+  DEFT_IMAGE: ghcr.io/maneek21/deft@sha256:90687489d94430da0a3cd8b926443b0ab741453aa9697797eff47995ded7cf71
 
 concurrency:
   group: mail-inside-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  # Its layers are kept, so both walks take the image from there, and so does the next run.
-  image:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - &deft
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          repository: Maneek21/Deft
-          ref: ${{ env.DEFT_COMMIT }}
-          path: deft
-      - &buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      # With the two parts that its published image has switched on.
-      - &build
-        name: Build the image of Deft from that commit
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: deft
-          load: true
-          tags: deft:together
-          cache-from: type=gha,scope=deft-together
-          cache-to: type=gha,scope=deft-together,mode=max,ignore-error=true
-          build-args: |
-            NEXT_PUBLIC_FEATURE_HUDDLES=true
-            NEXT_PUBLIC_FEATURE_WEB_APP_INSTALL=true
-            VCS_REF=${{ env.DEFT_COMMIT }}
   walk:
-    needs: image
     name: ${{ matrix.walk }}
     strategy:
       fail-fast: false
@@ -59,9 +32,13 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - *deft
-      - *buildx
-      - *build
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: Maneek21/Deft
+          ref: ${{ env.DEFT_COMMIT }}
+          path: deft
+      # The walks start it as it lies here, and fetch nothing.
+      - run: docker pull -q "$DEFT_IMAGE"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: 22.23.2
@@ -77,7 +54,7 @@ jobs:
         run: sudo env "PATH=$PATH" npx playwright install --with-deps chromium
       - name: Walk the whole way
         working-directory: mail
-        run: sudo env "PATH=$PATH" CI=true REAL_SERVERS=1 DEFT_IMAGE=deft:together DEFT_FOLDER="$GITHUB_WORKSPACE/deft" node test/beside/${{ matrix.walk }}.ts
+        run: sudo env "PATH=$PATH" CI=true REAL_SERVERS=1 DEFT_IMAGE="$DEFT_IMAGE" DEFT_FOLDER="$GITHUB_WORKSPACE/deft" node test/beside/${{ matrix.walk }}.ts
       - name: Keep the pictures, the films and what was found for 14 days
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

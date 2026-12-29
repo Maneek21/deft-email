@@ -1,6 +1,6 @@
 /**
  * Defty drafts a reply to a mail, with a whole Deft and Email from ours, walked in a browser: from the owner who turns it on, over a mail that is answered and arrives, to every no that there is. Only the AI provider is made up (provider.ts).
- * DEFT_IMAGE=<an image of Deft that was built on this machine> DEFT_FOLDER=<the source it was built from> node test/beside/defty.ts
+ * DEFT_IMAGE=<an image of Deft that lies on this machine> DEFT_FOLDER=<the source it was built from> node test/beside/defty.ts
  * It needs what walk.ts needs. The pictures, the three films and summary.json go to test-results/email-defty.
  */
 import { readFileSync } from 'node:fs';

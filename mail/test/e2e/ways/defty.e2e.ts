@@ -181,7 +181,7 @@ test('another provider, a switch that is off and a lost answer: in words, and no
   await expect(panel(way)).toContainText("Your workspace's AI provider refused the question (402). Its credit may be used up.");
   defty.on = false;
   await press(way, 'What was agreed?');
-  await expect(panel(way)).toContainText('Asking Defty is switched off in your workspace. An owner or admin can turn it on in Deft, in Settings > AI.');
+  await expect(panel(way)).toContainText('Asking Defty is switched off in your workspace. An owner or admin can turn it on in Deft, in Settings > AI configuration.');
   // From then on it is not offered.
   await expect(way.button('Ask Defty')).toHaveCount(0);
   expect(outgoing(way, `Re: ${PAPER}`)).toBeUndefined();
