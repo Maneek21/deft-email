@@ -486,7 +486,7 @@ export class MailFile {
   #unmeet(id: number): void { this.#here('UPDATE addresses SET count = count - 1 WHERE email IN (SELECT email FROM message_people WHERE message = ?)').run(id); }
   /** A mail that is here was read once more, maybe by a newer reader, and that one can know better who is in it. */
   #meetAgain(row: Row, read: ReadMail): void {
-    const was = JSON.parse(row.head) as Head, all = ({ from, to, cc, bcc }: Pick<ReadMail, 'from' | 'to' | 'cc' | 'bcc'>) => [from, ...to, ...cc, ...bcc].map((one) => low(one.email)).join('\n');
+    const was = JSON.parse(row.head) as Head, all = ({ from, to, cc, bcc }: Pick<ReadMail, 'from' | 'to' | 'cc' | 'bcc'>) => [from, ...to, ...cc, ...bcc].map((one) => `${low(one.email)} ${one.name}`).join('\n');
     if (all(was) === all(read)) return;
     this.#unmeet(row.id);
     this.#here('DELETE FROM message_people WHERE message = ?').run(row.id);

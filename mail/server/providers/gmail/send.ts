@@ -18,10 +18,10 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
 
 /** What no mail server can take: RFC 5321, 4.5.3.1. Google refuses the whole mail for one such address. */
 const cannotBe = (email: string): boolean => { const at = email.lastIndexOf('@'); return at < 1 || Buffer.byteLength(email.slice(0, at)) > 64 || Buffer.byteLength(email.slice(at + 1)) > 255 || /[\s<>]/.test(email); };
-/** Takes hidden people out of the Bcc line, by their keys. Nobody who gets the mail ever sees that line. */
+/** Takes hidden people out of the Bcc line, by their keys. The others are written anew, each by the address alone. Nobody who gets the mail ever sees that line. */
 function without(copy: Uint8Array, people: Set<string>): Uint8Array {
   const text = Buffer.from(copy.buffer, copy.byteOffset, copy.byteLength), end = text.indexOf('\r\n\r\n'), head = text.toString('utf8', 0, end + 2);
-  const line = head.replace(/^Bcc:(.*\r\n(?:[ \t].*\r\n)*)/im, (_, all: string) => { const left = all.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).filter((one) => !readAddresses(one).some(({ email }) => people.has(emailKey(email)))); return left.length ? `Bcc:${left.join(',').trimEnd()}\r\n` : ''; });
+  const line = head.replace(/^Bcc:(.*\r\n(?:[ \t].*\r\n)*)/im, (_, all: string) => { const left = readAddresses(all.replace(/\r\n(?=[ \t])/g, '')).filter(({ email }) => email && !people.has(emailKey(email))); return left.length ? `Bcc: ${left.map((one) => one.email).join(',\r\n ')}\r\n` : ''; });
   return line === head ? copy : Buffer.concat([Buffer.from(line), text.subarray(end + 2)]);
 }
 

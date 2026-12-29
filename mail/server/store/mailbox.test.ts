@@ -168,6 +168,8 @@ describe('a mail that is read once more', () => {
     file.renew(old.id, pat);
     file.renew(old.id, pat);
     expect([met(mail.read.from.email), met('pat@northwind.example'), met('kim@studio.example')]).toEqual([[0], [1, 1], [1, 1]]);
+    file.renew(old.id, { ...pat, to: [{ name: 'Kim Lee', email: 'kim@studio.example' }] });
+    expect(file.addresses('kim@studio.example', 5)).toMatchObject([{ name: 'Kim Lee', count: 1 }]);
     // Whether it is from us is asked anew too.
     expect(file.message(old.id)!.mine).toBe(false);
     file.renew(old.id, { ...read, from: { name: 'Maya Lindqvist', email: store.mailbox(mailbox)!.email } });
