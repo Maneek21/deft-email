@@ -3,7 +3,7 @@ import { expect, type Page } from '@playwright/test';
 import { newTask } from './deft-states.ts';
 import { ask, asked, NOES, panel, say } from './defty-states.ts';
 import { composer, editor, reply, saved, toasts } from './hand.ts';
-import { drafts, heard, isPhone, lines, open, openRow, put, row, standInOnly, test, turn } from './page.ts';
+import { drafts, heard, isPhone, lines, open, openRow, put, row, settled, standInOnly, test, turn } from './page.ts';
 import { signIn } from './signed-out-states.ts';
 
 const field = (page: Page) => panel(page).getByLabel('What should Defty do?'), button = (page: Page, name: string) => panel(page).getByRole('button', { name, exact: true });
@@ -700,6 +700,8 @@ test('an answer that stood there before the newest message had come goes when it
   await ask(page); await button(page, 'What was agreed?').click();
   await expect(answer).toBeVisible();
   await page.keyboard.press('Escape');
+  // Reading it is a press too, and what is fetched after that must be over.
+  await expect.poll(async () => (await lines(page)).some((one) => /\/actions$/.test(one.line))).toBe(true); await settled(page);
   // However often it is asked for.
   await page.evaluate(() => { const { standIn } = window, real = standIn.fetch; let come!: () => void; const comes = new Promise<void>((go) => { come = go; }); standIn.fetch = async (url, init) => { if (/\/threads\/home$/.test(String(url))) { Object.assign(window, { come }); await comes; } return real(url, init); }; });
   await turn(page, 'arriveOn', 'home', 'Make it five samples.');

@@ -163,6 +163,19 @@ describe('a mail that is read once more', () => {
     expect([file.find('before', { limit: 5 }).length, file.find('after', { limit: 5 }).length]).toEqual([0, 1]);
     expect(file.part(old.id, 'read')).toEqual({ html: '<p>after</p>', text: 'after' });
     expect(file.row(old.thread)!.version).toBeGreaterThan(version);
+    // Everybody it names is known by the address that was read now, and once, however often it is read.
+    const pat = { ...read, from: { name: 'Pat Moreau', email: 'pat@northwind.example' } }, met = (email: string) => [file.withPerson(email, 5).length, ...file.addresses(email, 5).map((one) => one.count)];
+    file.renew(old.id, pat);
+    file.renew(old.id, pat);
+    expect([met(mail.read.from.email), met('pat@northwind.example'), met('kim@studio.example')]).toEqual([[0], [1, 1], [1, 1]]);
+    file.renew(old.id, { ...pat, to: [{ name: 'Kim Lee', email: 'kim@studio.example' }] });
+    expect(file.addresses('kim@studio.example', 5)).toMatchObject([{ name: 'Kim Lee', count: 1 }]);
+    // Whether it is from us is asked anew too.
+    expect(file.message(old.id)!.mine).toBe(false);
+    file.renew(old.id, { ...read, from: { name: 'Maya Lindqvist', email: store.mailbox(mailbox)!.email } });
+    expect(file.message(old.id)!.mine).toBe(true);
+    file.renew(old.id, pat);
+    expect(file.message(old.id)!.mine).toBe(false);
     // One that is not here is passed over.
     expect(file.renew(`${old.id}x`, read)).toEqual({ threads: [], gone: [], arrived: [] });
   });

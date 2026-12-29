@@ -47,7 +47,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: Maneek21/Deft
-          ref: 2f7f7b812466374f90623f453384aa87d01a7a71 # v0.3.0-preview.171.6
+          ref: a713d4b5da948af88c854c6cac963d47e4bbb413 # v0.3.0-preview.174
           path: deft
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:

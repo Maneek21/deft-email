@@ -6,11 +6,11 @@ import { join } from 'node:path';
 import { expect as plain, type Browser, type BrowserContext, type FrameLocator, type Locator, type Page } from '@playwright/test';
 import { Film } from './film.ts';
 import { PASSWORD } from './people.ts';
-import { MAIL, sleep, Town, until } from './town.ts';
+import { DEFT, MAIL, sleep, Town, until } from './town.ts';
 
-/** `DEFT_IMAGE` names the image of Deft that was built on this machine, and `DEFT_FOLDER` the source it was built from. */
+/** `DEFT_IMAGE` names an image of Deft that lies on this machine, and `DEFT_FOLDER` the source it was built from. */
 export const IMAGE = process.env.DEFT_IMAGE ?? '', FOLDER = process.env.DEFT_FOLDER ?? '', HOLD = 1500;
-if (!IMAGE || !FOLDER) throw new Error('DEFT_IMAGE names the image of Deft that was built on this machine, and DEFT_FOLDER the source it was built from.');
+if (!IMAGE || !FOLDER) throw new Error('DEFT_IMAGE names an image of Deft that lies on this machine, and DEFT_FOLDER the source it was built from.');
 const began = Date.now(), git = (folder: string): string => execFileSync('git', ['-c', 'safe.directory=*', '-C', folder, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 export const commits = { email: git(MAIL), deft: git(FOLDER) }, expect = plain.configure({ timeout: 15_000 });
 /** Where the pictures, the films and summary.json of this walk go. */
@@ -87,7 +87,8 @@ export const person = async (name: string, browser: Browser = town.browser, scre
     if (line.type() !== 'error') return;
     const text = `${line.text()} ${line.location().url}`;
     // A container that starts or stops changes the networks of this machine, a moment later too, and the browser breaks off what it is loading just then.
-    const ours = (stopped && /Failed to load resource|net::ERR_|WebSocket connection/.test(text)) || /ERR_NETWORK_CHANGED/.test(text) || (looking && /Blocked script execution in '[^']*' because the document's frame is sandboxed/.test(text));
+    // The pages of Deft's image ask for its packaged apps, and a server on which those are off, as they are by default, has no such list.
+    const ours = [`${DEFT}/api/apps`, `${DEFT}/api/apps/navigation`].some((list) => text.endsWith(` status of 404 () ${list}`)) || (stopped && /Failed to load resource|net::ERR_|WebSocket connection/.test(text)) || /ERR_NETWORK_CHANGED/.test(text) || (looking && /Blocked script execution in '[^']*' because the document's frame is sandboxed/.test(text));
     (ours ? leftOut : wrong).push(`${name}, ${now.step}: ${text.slice(0, 400)}`);
   });
   const page = await context.newPage(), go = page.goto.bind(page);

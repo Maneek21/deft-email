@@ -198,7 +198,7 @@ export async function startFakeDeft(options: { port?: number; now?: () => number
       const less = defty.givesLess;
       defty.givesLess = false;
       if (client.scope?.split(' ').includes(WRITES) && defty.on && user.role !== 'guest' && !less) scopes.push(WRITES);
-      else if (!less && scopes.every((scope) => scope === 'offline_access')) return oauthError(c, 400, 'invalid_scope', user.role === 'guest' ? 'This is not available to you here.' : 'Writing for connected apps is off in this workspace. An owner or admin can turn it on in Settings > AI.');
+      else if (!less && scopes.every((scope) => scope === 'offline_access')) return oauthError(c, 400, 'invalid_scope', user.role === 'guest' ? 'This is not available to you here.' : 'Writing for connected apps is off in this workspace. An owner or admin can turn it on in Settings > AI configuration.');
     }
     if (client.scope && scopes.some((scope) => !client.scope!.split(' ').includes(scope))) return oauthError(c, 400, 'invalid_scope', 'Requested scope exceeds this client registration');
     const code = `deft_oac_${sha(randomUUID(), 'base64url')}`;

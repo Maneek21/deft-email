@@ -1,5 +1,5 @@
 /**
- * Email inside of Deft, both as they are: a whole Deft from an image that was built on this machine, Email from ours, walked in a browser from the window that sets Email up to the day it is taken out again.
+ * Email inside of Deft, both as they are: a whole Deft from an image that lies on this machine, Email from ours, walked in a browser from the window that sets Email up to the day it is taken out again.
  * DEFT_IMAGE=<that image> DEFT_FOLDER=<the source it was built from> node test/beside/inside.ts
  * It needs what walk.ts needs. The pictures, the three films and summary.json go to test-results/inside-deft.
  */
