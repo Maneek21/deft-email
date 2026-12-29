@@ -464,7 +464,7 @@ export function createAuth({ config, store, access, inside, log }: Pick<Deps, 'c
 
   /** Keeps the person, the grant and a new session, all in one step. Before it nothing of them is written down. `root`: the sign-in that one more permission was asked from. `mark`: of the address in the log. */
   const letIn = async (kind: GrantKind, held: Tokens, client: string, asked: string | null, root: string | null, mark: string | null): Promise<{ person: string; session: string; until: number }> => {
-    if (SCOPES[kind].some((scope) => scope !== 'offline_access' && !held.scopes.includes(scope))) throw kind === 'defty' ? new Refusal(403, 'permission-missing', 'Deft did not allow Email to ask Defty.', 'Perhaps it was switched off meanwhile. An owner or admin turns it on in Deft, in Settings > AI. It is not for guests.')
+    if (SCOPES[kind].some((scope) => scope !== 'offline_access' && !held.scopes.includes(scope))) throw kind === 'defty' ? new Refusal(403, 'permission-missing', 'Deft did not allow Email to ask Defty.', 'Perhaps it was switched off meanwhile. An owner or admin turns it on in Deft, in Settings > AI configuration. It is not for guests.')
       : new Refusal(403, 'permission-missing', 'Deft did not give Email all it needs.', 'Sign in again and leave the permissions as they are.');
     const at = now();
     const says = await deft.ping(held.access).catch((error: unknown) => { throw notAMember(error) ? refused() : error instanceof DeftSaysNo ? over() : error; });

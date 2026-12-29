@@ -211,8 +211,8 @@ function asPart(file: FileBytes): MailComposerAttachment {
 async function bccLine(people: Address[]): Promise<Buffer> {
   const node = new MailComposer({ bcc: people.map(asPerson), text: ' ', messageId: '<a@b>' }).compile();
   node.keepBcc = true;
-  const line = /^Bcc: [^]*?\r\n(?![ \t])/m.exec((await node.build()).toString('utf8'))?.[0] ?? '';
-  return Buffer.from(line, 'utf8');
+  // A long address stands on a line of its own, right behind an empty `Bcc:`.
+  return Buffer.from(/^Bcc:[^]*?\r\n(?![ \t])/m.exec((await node.build()).toString('utf8'))?.[0] ?? '', 'utf8');
 }
 
 // ── The older mail under an answer ──────────────────────────────

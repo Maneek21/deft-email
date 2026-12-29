@@ -32,6 +32,16 @@ CREATE TRIGGER IF NOT EXISTS core_unmet BEFORE DELETE ON core_signs WHEN OLD.rob
   UPDATE core_people SET wrote = wrote - m.mine, got = got - (1 - m.mine) FROM message_people p JOIN messages m ON m.id = p.message
     WHERE core_people.email = p.email AND p.message = OLD.message AND m.place ${REAL} AND ${MET('OLD.sender', 'm.mine')};
 END;
+-- The same when a mail stays and the people in it change, because it was read better.
+CREATE TRIGGER IF NOT EXISTS core_person AFTER INSERT ON message_people BEGIN
+  INSERT INTO core_people SELECT p.email, m.mine, 1 - m.mine, p.at FROM core_signs s JOIN messages m ON m.id = s.message JOIN message_people p ON p.message = m.id AND p.email = NEW.email
+    WHERE s.message = NEW.message AND s.robot = 0 AND m.place ${REAL} AND ${MET('s.sender', 'm.mine')}
+    ON CONFLICT DO UPDATE SET wrote = wrote + excluded.wrote, got = got + excluded.got, last_at = max(last_at, excluded.last_at);
+END;
+CREATE TRIGGER IF NOT EXISTS core_no_person BEFORE DELETE ON message_people BEGIN
+  UPDATE core_people SET wrote = wrote - m.mine, got = got - (1 - m.mine) FROM core_signs s JOIN messages m ON m.id = s.message JOIN message_people p ON p.message = m.id AND p.email = OLD.email
+    WHERE core_people.email = OLD.email AND s.message = OLD.message AND s.robot = 0 AND m.place ${REAL} AND ${MET('s.sender', 'm.mine')};
+END;
 CREATE TRIGGER IF NOT EXISTS core_gone BEFORE DELETE ON messages BEGIN DELETE FROM core_signs WHERE message = OLD.id; END;
 CREATE TRIGGER IF NOT EXISTS core_to_spam AFTER UPDATE OF place ON messages WHEN OLD.place ${REAL} AND NEW.place IN ('spam', 'bin') BEGIN
   UPDATE core_people SET wrote = wrote - NEW.mine, got = got - (1 - NEW.mine) FROM message_people p JOIN core_signs s ON s.message = p.message

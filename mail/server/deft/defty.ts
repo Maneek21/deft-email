@@ -18,7 +18,7 @@ import { offerFor } from './offer.ts';
 import { momentOf } from './words.ts';
 
 // ── What Deft says no with ──────────────────────────────────────
-const AI = 'Your workspace\'s AI provider', TELL = 'Tell an owner or admin of your workspace.', CHOOSE = 'An owner or admin can choose another model in Deft, in Settings > AI.';
+const AI = 'Your workspace\'s AI provider', TELL = 'Tell an owner or admin of your workspace.', CHOOSE = 'An owner or admin can choose another model in Deft, in Settings > AI configuration.';
 const lost = () => new Refusal(502, 'defty-lost', 'The answer was lost, and it may have cost something.', 'Ask again?');
 /** What an AI provider says with a number, and what helps. */
 function refusedWith(status: number): Refusal {
@@ -28,9 +28,9 @@ function refusedWith(status: number): Refusal {
 function noOf({ why, more }: DeftSaysNo): Refusal {
   const ofAll = more.whose === 'workspace';
   switch (why) {
-    case 'OFF': return new Refusal(409, 'defty-off', 'Asking Defty is switched off in your workspace.', 'An owner or admin can turn it on in Deft, in Settings > AI.');
+    case 'OFF': return new Refusal(409, 'defty-off', 'Asking Defty is switched off in your workspace.', 'An owner or admin can turn it on in Deft, in Settings > AI configuration.');
     case 'NOT_FOR_YOU': return new Refusal(403, 'defty-not-you', 'Deft does not let you ask Defty here.', 'Ask an owner or admin of your workspace.');
-    case 'NO_PROVIDER': return new Refusal(409, 'defty-off', 'Your workspace has no AI provider that Defty can use.', 'An owner or admin can add one in Deft, in Settings > AI.');
+    case 'NO_PROVIDER': return new Refusal(409, 'defty-off', 'Your workspace has no AI provider that Defty can use.', 'An owner or admin can add one in Deft, in Settings > AI configuration.');
     case 'PROVIDER_CHANGED': return new Refusal(409, 'defty-moved', 'Your workspace has changed its AI provider, so nothing was sent to it.', 'Look where the text goes now, then ask again.');
     // It was asked, and whatever came of it is not here.
     case 'ASKED_ALREADY': return lost();

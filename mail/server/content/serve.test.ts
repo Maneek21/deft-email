@@ -7,9 +7,12 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { rig, until, type Page, type Rig } from '../../test/help/server.ts';
 import { filePart, routes } from './index.ts';
 import { Pictures } from './outside.ts';
-import { FORM, readForStore, type View } from './kept.ts';
+import { FORM, keptOf, readForStore, type View } from './kept.ts';
 import { messageFor, readOptionsFor } from './serve.ts';
 import { keepFile } from '../store/files.ts';
+import { fileOf, whole } from '../sync/file.ts';
+import { sound } from '../sync/test/same.ts';
+import { noteAgain, sort } from '../threads/sort.ts';
 import { buildMail, messageIdFor } from './build.ts';
 import { readFile, readMail } from './read.ts';
 
@@ -135,6 +138,28 @@ test('a mail that an older reader read is read again', async () => {
   file.setPart(id, 'view', { ...file.part<View>(id, 'view'), form: FORM - 1, html: 'old' });
   expect((await maya.ask('message', { params: { id } })).body.html).toContain('shall we have lunch');
   expect(file.part<View>(id, 'view')!.form).toBe(FORM);
+});
+
+test.each([['whole', true], ['of which only the head was here', false]] as const)('and then a mail %s has the sender that the newer reader found, and is counted for them and nobody else', async (_, full) => {
+  const raw = Buffer.from(`From: Pat <pat(<bea@b.example>)@a.example>\r\nMessage-ID: <remark${full}@a.example>\r\nSubject: The table\r\n\r\nCan we move it?\r\n`), id = await arrive(raw, full), file = fileOf(one.deps, box.id);
+  // The sync looks at each mail that comes. Here nobody did.
+  whole(one.deps, [box.id], () => { const all = file.db.prepare('SELECT name, thread FROM messages').all() as { name: string; thread: string }[]; noteAgain(one.deps, box.id, all.map((it) => it.name)); sort(one.deps, box.id, all.map((it) => it.thread)); });
+  const met = () => ['pat@a.example', 'bea@b.example', 'maya@studio.example'].map((email) => [file.withPerson(email, 50).some((mail) => mail.id === id), file.db.prepare('SELECT wrote + got FROM core_people WHERE email = ?').pluck().get(email) ?? 0]), before = met();
+  expect(before).toEqual([[true, expect.any(Number)], [false, 0], [false, expect.any(Number)]]);
+  // As an older reader left it, that took it for one of ours.
+  const old = { ...readMail(raw), from: { name: 'Pat', email: 'maya@studio.example' } };
+  whole(one.deps, [box.id], () => { file.renew(id, keptOf(old, { raw: full ? raw : null })); noteAgain(one.deps, box.id, [id]); sort(one.deps, box.id, [file.message(id)!.thread]); });
+  file.setPart(id, 'view', { ...file.part<View>(id, 'view'), form: FORM - 1 });
+  if (!full) file.db.prepare('UPDATE messages SET whole = 0 WHERE name = ?').run(id);
+  sound(file);
+  expect([file.message(id)!.from.email, file.message(id)!.mine, met()[0]![0]]).toEqual(['maya@studio.example', true, false]);
+  expect((await maya.ask('thread', { params: { id: file.message(id)!.thread } })).body.messages[0].from).toEqual({ name: 'Pat', email: 'pat@a.example' });
+  expect([file.message(id)!.from.email, file.message(id)!.mine, met()]).toEqual(['pat@a.example', false, before]);
+  sound(file);
+  // When it goes, nothing of it stays.
+  whole(one.deps, [box.id], () => file.drop([file.message(id)!.ref]));
+  sound(file);
+  expect(met()).toEqual([[false, Number(before[0]![1]) - 1], ...before.slice(1)]);
 });
 
 test('its files are renewed too, and a whole thread looks at each of its mails', async () => {

@@ -47,7 +47,7 @@ export function didWhat({ rules, did }: Ruled, label: Named, stays = false): str
 // ── What a new one begins with ──────────────────────────────────
 /** Addresses at these are anybody's, so nobody means all of them. */
 const ANYBODY = /^(gmail|googlemail|outlook|hotmail|live|msn|yahoo|icloud|me|mac|aol|gmx|web|proton|protonmail|fastmail|zoho|yandex|mail)\.\w+(\.\w+)?$/i;
-export const domainOf = (from: Address): string | null => { const domain = from.email.split('@')[1]?.toLowerCase() ?? ''; return domain && !ANYBODY.test(domain) ? domain : null; };
+export const domainOf = (from: Address): string | null => { const domain = from.email.slice(from.email.lastIndexOf('@') + 1 || from.email.length).toLowerCase(); return domain && !ANYBODY.test(domain) ? domain : null; };
 /** What somebody typed: an address, or a domain. */
 export function typedFrom(text: string): RuleWhen['from'] | null {
   const words = text.trim().replace(/^.*<([^<>]+)>$/, '$1').toLowerCase();

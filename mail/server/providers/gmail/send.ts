@@ -18,11 +18,17 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
 
 /** What no mail server can take: RFC 5321, 4.5.3.1. Google refuses the whole mail for one such address. */
 const cannotBe = (email: string): boolean => { const at = email.lastIndexOf('@'); return at < 1 || Buffer.byteLength(email.slice(0, at)) > 64 || Buffer.byteLength(email.slice(at + 1)) > 255 || /[\s<>]/.test(email); };
-/** Takes hidden people out of the Bcc line. Nobody who gets the mail ever sees that line. */
-function without(copy: Uint8Array, people: Set<string>): Uint8Array {
-  const text = Buffer.from(copy.buffer, copy.byteOffset, copy.byteLength), end = text.indexOf('\r\n\r\n'), head = text.toString('utf8', 0, end + 2);
-  const line = head.replace(/^Bcc:(.*\r\n(?:[ \t].*\r\n)*)/im, (_, all: string) => { const left = all.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).filter((one) => !people.has((/<([^>]*)>\s*$/.exec(one)?.[1] ?? one).trim())); return left.length ? `Bcc:${left.join(',').trimEnd()}\r\n` : ''; });
-  return line === head ? copy : Buffer.concat([Buffer.from(line), text.subarray(end + 2)]);
+/**
+ * Google hears of the people from the mail and from nowhere else. When somebody of the envelope stands in no line of it, or a hidden one is impossible, the Bcc line is written anew from the envelope, each by the address alone.
+ * Nobody who gets the mail ever sees that line.
+ */
+function forGoogle({ copy, to }: FrozenMail, impossible: Set<string>): Uint8Array {
+  const text = Buffer.from(copy.buffer, copy.byteOffset, copy.byteLength), { headers } = readHeaders(text), read = (line: string) => headers.all(line).flatMap(readAddresses).map((one) => emailKey(one.email));
+  const shown = new Set([...read('to'), ...read('cc')]), named = new Set([...shown, ...read('bcc')]);
+  if (!impossible.size && to.every((email) => named.has(emailKey(email)))) return copy;
+  const hidden = to.filter((email) => !shown.has(emailKey(email)) && !impossible.has(email)), end = text.indexOf('\r\n\r\n') + 2;
+  const head = text.toString('utf8', 0, end).replace(/^Bcc:.*\r\n(?:[ \t].*\r\n)*/gim, '');
+  return Buffer.concat([Buffer.from(`${hidden.length ? `Bcc: ${hidden.join(',\r\n ')}\r\n` : ''}${head}`), text.subarray(end)]);
 }
 
 /** Whether the mail names somebody it is not meant for: one that went to some people by another way in, and now goes once more to the others. Google would send it to all of them. */
@@ -39,7 +45,7 @@ export async function send(api: Api, sendAs: (signal: AbortSignal) => Promise<Se
     if (!(await sendAs(signal)).some((one) => same(one.email, mail.from.email))) return nothing('not-ours', `Gmail does not know ${mail.from.email} as an address of yours.`, 'Add it in Gmail under “Send mail as”, or choose another address.');
   } catch (error) { return early(error, signal); }
   // Only the Bcc line may be changed. An impossible address in To or Cc is for the person to correct.
-  const bcc = new Set(mail.to.filter(cannotBe)), copy = bcc.size ? without(mail.copy, bcc) : mail.copy, wire = Buffer.from(mail.wire.buffer, mail.wire.byteOffset, mail.wire.byteLength), head = wire.toString('utf8', 0, wire.indexOf('\r\n\r\n')), shown = [...bcc].find((email) => head.includes(email));
+  const bcc = new Set(mail.to.filter(cannotBe)), copy = forGoogle(mail, bcc), wire = Buffer.from(mail.wire.buffer, mail.wire.byteOffset, mail.wire.byteLength), head = wire.toString('utf8', 0, wire.indexOf('\r\n\r\n')), shown = [...bcc].find((email) => head.includes(email));
   if (shown !== undefined || bcc.size === mail.to.length) return nothing('bad-address', `Mail can not be sent to ${shown ?? [...bcc][0]}.`, 'Correct the address, then send it again.');
   const people = (is: 'accepted' | 'unsure', text: string | null) => mail.to.map((email) => (bcc.has(email) ? { email, is: 'refused' as const, text: 'No mail server can take this address.' } : { email, is, text })), unsure: SendResult = { is: 'answered', ref: null, people: people('unsure', null) };
 

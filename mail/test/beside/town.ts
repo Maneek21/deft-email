@@ -15,7 +15,7 @@ import { certificates } from '../../server/providers/imap/test/rig.ts';
 import { House } from '../e2e/ways/house.ts';
 
 /** The Deft this is tried with: the image of its release, by its digest, and its compose files of the same tag in the folder DEFT_FOLDER. */
-const IMAGE = process.env.DEFT_IMAGE ?? 'ghcr.io/maneek21/deft@sha256:549ceed61abf4c694bd9f520c3d7be021ec949ff5a313223a959b49d314b2c7d', FOLDER = process.env.DEFT_FOLDER ?? '';
+const IMAGE = process.env.DEFT_IMAGE ?? 'ghcr.io/maneek21/deft@sha256:90687489d94430da0a3cd8b926443b0ab741453aa9697797eff47995ded7cf71', FOLDER = process.env.DEFT_FOLDER ?? '';
 const CADDY = /caddy:\S+@sha256:\w+/.exec(readFileSync(join(import.meta.dirname, '../../compose.yml'), 'utf8'))![0];
 export const DEFT = 'https://team.example', EMAIL = 'https://email.team.example', MAIL = join(import.meta.dirname, '../..');
 export const PEOPLE = { hanne: 'hanne@home.example', maya: 'maya@home.example' };
@@ -128,12 +128,12 @@ ${Object.entries(sites).map(([at, does]) => `${at} {\n  tls /town/site.crt /town
     if (on) run('docker', ['run', '-d', '--name', 'deft-beside-proxy', '--network', 'host', '-v', `${this.dir}:/town:ro`, CADDY, 'caddy', 'run', '--config', '/town/Caddyfile']);
     else spawnSync('docker', ['rm', '-f', 'deft-beside-proxy']);
   }
-  /** Deft by its own guide: its compose files, its settings with secrets made here, the database, then the server. `hosts`: names that an image built on this machine finds elsewhere than the rest of the world, each with an address. */
+  /** Deft by its own guide: its compose files, its settings with secrets made here, the database, then the server. `hosts`: names that Deft finds elsewhere than the rest of the world, each with an address. */
   async startDeft(hosts: Record<string, string> = {}): Promise<void> {
     const to = join(this.dir, 'deft'), secret = () => randomBytes(32).toString('hex');
     mkdirSync(to);
     for (const file of ['docker-compose.yml', 'compose.prod.yml', 'compose.release.yml']) copyFileSync(join(FOLDER, file), join(to, file));
-    // An image that was built on this machine is not fetched.
+    // An image that somebody names lies on this machine, and is not fetched.
     writeFileSync(join(to, 'here.yml'), `services: { deft: { pull_policy: never, extra_hosts: ${JSON.stringify(Object.entries(hosts).map((one) => one.join(':')))} }, init: { pull_policy: never } }\n`);
     const set: Record<string, string> = {
       POSTGRES_PASSWORD: secret(), JWT_SECRET: secret(), JWT_REFRESH_SECRET: secret(), ENCRYPTION_KEY: secret(), NEXT_PUBLIC_APP_URL: DEFT, NEXT_PUBLIC_API_URL: DEFT, NEXT_PUBLIC_WS_URL: DEFT,

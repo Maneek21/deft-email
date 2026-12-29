@@ -434,6 +434,21 @@ describe('sending', () => {
     expect(await one.provider.send({ ...mail, to: mail.to.map((email) => email.toUpperCase()) }, never)).toMatchObject({ is: 'answered' });
     expect(one.box.went).toHaveLength(1);
   });
+  it('an impossible address among the hidden ones is taken out, and the others get the mail', async () => {
+    for (const odd of ['"a > b"@northwind.example', `${'x'.repeat(65)}@northwind.example`]) {
+      const mail = frozen(one, [GOOD, 'hidden@northwind.example', odd]);
+      mail.copy = Buffer.from(Buffer.from(mail.copy).toString('utf8').replace(/^Bcc:.*\r\n/m, `Bcc: "Doe, Pat" <${odd.replace('> ', '>\r\n ')}>,\r\n "Studio 12\\"" <hidden@northwind.example>\r\n`));
+      expect(await one.provider.send(mail, never)).toMatchObject({ is: 'answered', people: [{ is: 'accepted' }, { is: 'accepted' }, { email: odd, is: 'refused' }] });
+      expect(one.box.went.at(-1)!.to).toEqual([GOOD, 'hidden@northwind.example']);
+    }
+  });
+  it('whoever is in the envelope and in no line of the mail gets it too, for Google knows nobody else', async () => {
+    const mail = frozen(one, [GOOD, 'ben@northwind.example', 'hidden@northwind.example']);
+    for (const copy of [mail.wire, Buffer.from(Buffer.from(mail.copy).toString('utf8').replace(/^Bcc: .*, /m, 'Bcc: '))]) {
+      expect(await one.provider.send({ ...mail, copy }, never)).toMatchObject({ is: 'answered', people: [{ is: 'accepted' }, { is: 'accepted' }, { is: 'accepted' }] });
+      expect(one.box.went.at(-1)!.to).toEqual(mail.to);
+    }
+  });
   it('a token that has run out is renewed first, and the mail goes once', async () => {
     await one.provider.check(never);
     one.google.old();

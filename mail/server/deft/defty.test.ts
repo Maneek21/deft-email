@@ -136,7 +136,7 @@ describe('the permission', () => {
   test('when Deft gives less than was asked, nothing is kept and the person hears why', async () => {
     const it = await begin(undefined, { may: false });
     one.deft.defty.givesLess = true;
-    await expect(one.signIn('u_maya', it.page, 'defty')).rejects.toThrow(/did not allow Email to ask Defty.*switched off meanwhile.*Settings > AI/);
+    await expect(one.signIn('u_maya', it.page, 'defty')).rejects.toThrow(/did not allow Email to ask Defty.*switched off meanwhile.*Settings > AI configuration/);
     expect(await it.places()).toMatchObject({ ask: true });
     expect((await it.ask()).body.error.code).toBe('needs-defty');
   });
@@ -414,11 +414,11 @@ describe('every no in words, and what helps', () => {
   test('before Defty was asked', async () => {
     const it = await begin(), { defty } = one.deft;
     defty.on = false;
-    expect(await says(it)).toEqual([409, 'defty-off', 'Asking Defty is switched off in your workspace. An owner or admin can turn it on in Deft, in Settings > AI.']);
+    expect(await says(it)).toEqual([409, 'defty-off', 'Asking Defty is switched off in your workspace. An owner or admin can turn it on in Deft, in Settings > AI configuration.']);
     // From then on it is not offered, without waiting for a minute.
     expect(await it.places()).toBeNull();
     defty.on = true; defty.place = null;
-    expect(await says(it)).toEqual([409, 'defty-off', 'Your workspace has no AI provider that Defty can use. An owner or admin can add one in Deft, in Settings > AI.']);
+    expect(await says(it)).toEqual([409, 'defty-off', 'Your workspace has no AI provider that Defty can use. An owner or admin can add one in Deft, in Settings > AI configuration.']);
     defty.place = { provider: 'Anthropic', to: 'place-1' }; defty.running = 4;
     expect(await says(it)).toEqual([409, 'defty-busy', 'Defty has too many questions from your workspace right now. Try again in a minute.']);
     defty.running = 0; defty.today.person = 40;
@@ -437,7 +437,7 @@ describe('every no in words, and what helps', () => {
   test('after it', async () => {
     const it = await begin(), no = async (answer: { code: string } & Record<string, unknown>) => { one.deft.defty.answer = answer; const [status, code, words] = await says(it); return [status, code, words]; };
     for (const [status, helps] of [[401, /key may not be good/], [402, /credit may be used up/], [404, /model may not be there.*choose another model/], [429, /too many questions, or its credit/], [529, /trouble right now/], [400, /too long for the model/]] as const) expect(await no({ code: 'PROVIDER_REFUSED', status })).toEqual([409, 'defty-provider', expect.stringMatching(new RegExp(`refused the question \\(${status}\\)\\. .*${helps.source}`))]);
-    expect((await no({ code: 'PROVIDER_REFUSED', why: 'too_long' }))[2]).toBe('This is too long for the AI model of your workspace. An owner or admin can choose another model in Deft, in Settings > AI.');
+    expect((await no({ code: 'PROVIDER_REFUSED', why: 'too_long' }))[2]).toBe('This is too long for the AI model of your workspace. An owner or admin can choose another model in Deft, in Settings > AI configuration.');
     expect((await no({ code: 'PROVIDER_REFUSED', why: 'elsewhere' }))[2]).toMatch(/does not run on its own server, so nothing was sent/);
     expect(await no({ code: 'NO_ANSWER' })).toEqual([409, 'defty-silent', "Your workspace's AI took too long or could not be reached. Try again in a few minutes."]);
     expect(await no({ code: 'NOT_WRITTEN' })).toEqual([409, 'defty-silent', 'Defty did not finish its answer, so there is none. Ask again, perhaps in other words.']);
