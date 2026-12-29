@@ -18,10 +18,10 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
 
 /** What no mail server can take: RFC 5321, 4.5.3.1. Google refuses the whole mail for one such address. */
 const cannotBe = (email: string): boolean => { const at = email.lastIndexOf('@'); return at < 1 || Buffer.byteLength(email.slice(0, at)) > 64 || Buffer.byteLength(email.slice(at + 1)) > 255 || /[\s<>]/.test(email); };
-/** Takes hidden people out of the Bcc line. Nobody who gets the mail ever sees that line. */
+/** Takes hidden people out of the Bcc line, by their keys. Nobody who gets the mail ever sees that line. */
 function without(copy: Uint8Array, people: Set<string>): Uint8Array {
   const text = Buffer.from(copy.buffer, copy.byteOffset, copy.byteLength), end = text.indexOf('\r\n\r\n'), head = text.toString('utf8', 0, end + 2);
-  const line = head.replace(/^Bcc:(.*\r\n(?:[ \t].*\r\n)*)/im, (_, all: string) => { const left = all.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).filter((one) => !people.has((/<([^>]*)>\s*$/.exec(one)?.[1] ?? one).trim())); return left.length ? `Bcc:${left.join(',').trimEnd()}\r\n` : ''; });
+  const line = head.replace(/^Bcc:(.*\r\n(?:[ \t].*\r\n)*)/im, (_, all: string) => { const left = all.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).filter((one) => !readAddresses(one).some(({ email }) => people.has(emailKey(email)))); return left.length ? `Bcc:${left.join(',').trimEnd()}\r\n` : ''; });
   return line === head ? copy : Buffer.concat([Buffer.from(line), text.subarray(end + 2)]);
 }
 
@@ -39,7 +39,7 @@ export async function send(api: Api, sendAs: (signal: AbortSignal) => Promise<Se
     if (!(await sendAs(signal)).some((one) => same(one.email, mail.from.email))) return nothing('not-ours', `Gmail does not know ${mail.from.email} as an address of yours.`, 'Add it in Gmail under “Send mail as”, or choose another address.');
   } catch (error) { return early(error, signal); }
   // Only the Bcc line may be changed. An impossible address in To or Cc is for the person to correct.
-  const bcc = new Set(mail.to.filter(cannotBe)), copy = bcc.size ? without(mail.copy, bcc) : mail.copy, wire = Buffer.from(mail.wire.buffer, mail.wire.byteOffset, mail.wire.byteLength), head = wire.toString('utf8', 0, wire.indexOf('\r\n\r\n')), shown = [...bcc].find((email) => head.includes(email));
+  const bcc = new Set(mail.to.filter(cannotBe)), copy = bcc.size ? without(mail.copy, new Set([...bcc].map(emailKey))) : mail.copy, wire = Buffer.from(mail.wire.buffer, mail.wire.byteOffset, mail.wire.byteLength), head = wire.toString('utf8', 0, wire.indexOf('\r\n\r\n')), shown = [...bcc].find((email) => head.includes(email));
   if (shown !== undefined || bcc.size === mail.to.length) return nothing('bad-address', `Mail can not be sent to ${shown ?? [...bcc][0]}.`, 'Correct the address, then send it again.');
   const people = (is: 'accepted' | 'unsure', text: string | null) => mail.to.map((email) => (bcc.has(email) ? { email, is: 'refused' as const, text: 'No mail server can take this address.' } : { email, is, text })), unsure: SendResult = { is: 'answered', ref: null, people: people('unsure', null) };
 

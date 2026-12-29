@@ -35,10 +35,10 @@ export function readAddresses(raw: string | null): Address[] {
 const localOrName = (text: string): [string, string] => /^[a-z0-9._+-]+$/i.test(text) ? ['', text] : [tidyName(text), ''];
 
 function* pieces(raw: string): Generator<Piece> {
-  // What is far away is looked for once and remembered. `open`: the words end without a space. `named`: they hold an @.
+  // What is far away is looked for once and remembered. `open`: the words end without a space. `named`: they hold an @ that is not in quotation marks.
   let words = '', open = false, named = false, comment = '', angle: string | null = null, bare: string | null = null, sure = false, fresh = true, quotedName = false, at = 0, comma = -1, semicolon = -1, unclosed = false, left = LOOKED_AT;
   const lastAngle = raw.lastIndexOf('>');
-  const say = (text: string) => { if (text) { words += text; open = !/\s/.test(text.at(-1)!); named ||= text.includes('@'); } };
+  const say = (text: string, quoted = false) => { if (text) { words += text; open = !/\s/.test(text.at(-1)!); named ||= !quoted && text.includes('@'); } };
   const silence = () => { words = ''; open = named = false; };
   const next = (mark: string, from: number) => { const found = raw.indexOf(mark, from); return found === -1 ? Infinity : found; };
   const take = (): Piece | null => {
@@ -74,7 +74,7 @@ function* pieces(raw: string): Generator<Piece> {
       const inside = plainly(raw.slice(at + 1, end));
       // `"pat smith"@a.example`: the quotes belong to the address.
       if (raw[end + 1] === '@') { const rest = /^@[^\s,;<>]+/.exec(raw.slice(end + 1, end + 400)); angle = raw.slice(at, end + 1) + (rest?.[0] ?? ''); sure = false; silence(); at = end + 1 + (rest?.[0].length ?? 0); continue; }
-      say((open ? ' ' : '') + inside);
+      say((open ? ' ' : '') + inside, true);
       quotedName = true; at = end + 1;
     } else if (letter === '(') {
       const end = closing(raw, at, ')');

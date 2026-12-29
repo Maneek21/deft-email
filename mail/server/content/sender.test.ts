@@ -30,6 +30,7 @@ test('an address ends at the > that belongs to it, and not at one in quotation m
   for (const from of ['Pat <@r.example:pat(@b.example>)@a.example>', 'Pat <@r.example, @s.example : pat(@b.example>)@a.example>', 'Pat <@r(x@b.example>).example:pat@a.example>']) expect([from, email(from)]).toEqual([from, { name: 'Pat', email: 'pat@a.example' }]);
   for (const from of ['Pat <@r.example:(x@b.example>)pat@a.example>', 'Pat <,@r.example,,@s.example:pat@a.example>', `Pat <${' '.repeat(5000)}pat(@b.example>)@a.example>`, `Pat <pat(@b.example>)${'\r\n '.repeat(5000)}@a.example>`]) expect([from, email(from)]).toEqual([from, { name: 'Pat', email: 'pat@a.example' }]);
   expect(email('Pat <<"pat@b.example>"@a.example>>').email).toBe('"pat@b.example>"@a.example');
+  expect(readAddresses('"Team@Work": "pat@b.example>"(x)@a.example, sam@b.example;').map((one) => one.email)).toEqual(['"pat@b.example>"@a.example', 'sam@b.example']);
   // Without a < too, where a remark is the name.
   expect(email('pat@b.example (Pat) .a.example')).toEqual({ name: 'Pat', email: 'pat@b.example.a.example' });
   expect(email('"pat@b.example>"(Pat) @ (x@c.example) a.example')).toEqual({ name: 'Pat x@c.example', email: '"pat@b.example>"@a.example' });
