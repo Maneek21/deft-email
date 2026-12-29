@@ -15,7 +15,7 @@ import { certificates } from '../../server/providers/imap/test/rig.ts';
 import { House } from '../e2e/ways/house.ts';
 
 /** The Deft this is tried with: the image of its release, by its digest, and its compose files of the same tag in the folder DEFT_FOLDER. */
-const IMAGE = process.env.DEFT_IMAGE ?? 'ghcr.io/maneek21/deft@sha256:90687489d94430da0a3cd8b926443b0ab741453aa9697797eff47995ded7cf71', FOLDER = process.env.DEFT_FOLDER ?? '';
+const IMAGE = process.env.DEFT_IMAGE ?? 'ghcr.io/maneek21/deft@sha256:8609a5a322f7084cb8489a820eb9c85a3655a9473a746c32e2600029bf904c9e', FOLDER = process.env.DEFT_FOLDER ?? '';
 const CADDY = /caddy:\S+@sha256:\w+/.exec(readFileSync(join(import.meta.dirname, '../../compose.yml'), 'utf8'))![0];
 export const DEFT = 'https://team.example', EMAIL = 'https://email.team.example', MAIL = join(import.meta.dirname, '../..');
 export const PEOPLE = { hanne: 'hanne@home.example', maya: 'maya@home.example' };
