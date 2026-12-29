@@ -112,10 +112,11 @@ function inBrackets(text: string): { email: string; length: number } | null {
   for (let i = 0; i < text.length; i++) {
     const letter = text[i]!;
     if (letter === '>') {
-      email = email.replace(/\s*([.@])\s*/g, '$1').trim();
+      // `@a.example,@b.example:pat@c.example` is an old way to write through whom it goes.
+      email = email.replace(/\s*([.@])\s*/g, '$1').trim().replace(/^(?:@[^\s"@:,]+[\s,]*)+:\s*/, '');
       return /^(?:"\d+"|[^\s"@])+@[^\s"@]+$/.test(email) ? { email: email.replace(/"(\d+)"/g, (_all, n) => quoted[n]!), length: i } : null;
     }
-    if (letter === '<' || letter === ',' || letter === ';') return null;
+    if (letter === '<' || letter === ';' || (letter === ',' && !/^\s*@/.test(email))) return null;
     if (letter !== '"' && letter !== '(') { email += letter; continue; }
     const end = closing(text, i, letter === '"' ? '"' : ')');
     if (end === -1) return null;
