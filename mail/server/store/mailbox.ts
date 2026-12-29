@@ -266,9 +266,7 @@ export class MailFile {
       const row = this.#here('SELECT * FROM messages WHERE name = ?').get(id) as Row | undefined;
       if (!row) return { threads: [], gone: [], arrived: [] };
       this.#keep(row.id, read, row.body_mark, true);
-      this.#forget(row.id);
-      this.#meet(row.id, row.at, read);
-      if (low((JSON.parse(row.head) as Head).from.email) !== low(read.from.email)) this.#here('UPDATE messages SET mine = ? WHERE id = ?').run(Number(row.remote_place === 'sent' || this.#ownAddresses().has(low(read.from.email))), row.id);
+      this.#meetAgain(row, read);
       return this.#refresh([row.thread]);
     });
   }
@@ -462,6 +460,7 @@ export class MailFile {
   /** The text of a mail has come. Now it can be told from others with the same headers, so its name is looked at once more. Gives back the threads that changed. */
   #fill(row: Row, read: ReadMail, mail: Looks): string[] {
     this.#keep(row.id, read, mail.body, true);
+    this.#meetAgain(row, read);
     if (this.#pins(row.plain).length === 0) return [];
     // Out of the way while it is decided who is called what.
     this.#here('UPDATE messages SET name = ? WHERE id = ?').run(`!${row.id}`, row.id);
@@ -484,10 +483,16 @@ export class MailFile {
         name = CASE WHEN excluded.name <> '' AND (name = '' OR excluded.last_at >= last_at) THEN excluded.name ELSE name END`).run(email, name, at);
     }
   }
-  /** Who this mail is from and to, as `#meet` wrote it down. */
-  #forget(id: number): void {
-    for (const { email } of this.#here('SELECT email FROM message_people WHERE message = ?').all(id) as { email: string }[]) this.#here('UPDATE addresses SET count = count - 1 WHERE email = ?').run(email);
-    this.#here('DELETE FROM message_people WHERE message = ?').run(id);
+  #unmeet(id: number): void { this.#here('UPDATE addresses SET count = count - 1 WHERE email IN (SELECT email FROM message_people WHERE message = ?)').run(id); }
+  /** A mail that is here was read once more, maybe by a newer reader, and that one can know better who is in it. */
+  #meetAgain(row: Row, read: ReadMail): void {
+    const was = JSON.parse(row.head) as Head, all = ({ from, to, cc, bcc }: Pick<ReadMail, 'from' | 'to' | 'cc' | 'bcc'>) => [from, ...to, ...cc, ...bcc].map((one) => low(one.email)).join('\n');
+    if (all(was) === all(read)) return;
+    this.#unmeet(row.id);
+    this.#here('DELETE FROM message_people WHERE message = ?').run(row.id);
+    // While nobody is in it: with each person goes what is counted for them, and that depends on who wrote it (`core_people` in sync/file.ts).
+    if (low(was.from.email) !== low(read.from.email)) this.#here('UPDATE messages SET mine = ? WHERE id = ?').run(Number(row.remote_place === 'sent' || this.#ownAddresses().has(low(read.from.email))), row.id);
+    this.#meet(row.id, row.at, read);
   }
   /** The names of this kind that something in the workspace file rests on, the lowest number first. */
   #pins(plain: string): Pin[] { return this.#there('SELECT message, thread, body, sent FROM pins WHERE message >= ? AND message < ? ORDER BY length(message), message').all(plain, `${plain}\u007f`) as Pin[]; }
@@ -716,7 +721,7 @@ export class MailFile {
   #standing(thread: string): string { let id = thread; while (this.#joined.has(id) && !this.hasThread(id)) id = this.#joined.get(id)!; return id; }
   /** Takes a mail away. Gives back the threads that changed. */
   #remove(row: Row): string[] {
-    this.#forget(row.id);
+    this.#unmeet(row.id);
     this.#here('DELETE FROM words WHERE rowid = ?').run(row.id);
     this.#here('DELETE FROM messages WHERE id = ?').run(row.id);
     const copies = this.#here('SELECT * FROM messages WHERE plain = ? ORDER BY id DESC').all(row.plain) as Row[];

@@ -14,7 +14,7 @@ export function readAddresses(raw: string | null): Address[] {
   const out: Address[] = [];
   let waiting: string[] = [];
   const add = (name: string, email: string) => {
-    if (out.length < LIMITS.addresses && (name || email)) out.push({ name: name.slice(0, 300).toWellFormed(), email: short(email, 320) });
+    if (out.length < LIMITS.addresses && (name || email)) out.push({ name: name.slice(0, 300).toWellFormed(), email: short(email, 320).toWellFormed() });
   };
   for (const piece of pieces(raw)) {
     if (piece.email === null) { if (piece.name) waiting.push(piece.name); continue; }
@@ -35,10 +35,10 @@ export function readAddresses(raw: string | null): Address[] {
 const localOrName = (text: string): [string, string] => /^[a-z0-9._+-]+$/i.test(text) ? ['', text] : [tidyName(text), ''];
 
 function* pieces(raw: string): Generator<Piece> {
-  // What is far away is looked for once and remembered. `open`: the words end without a space. `named`: they hold an @.
+  // What is far away is looked for once and remembered. `open`: the words end without a space. `named`: they hold an @ that is not in quotation marks.
   let words = '', open = false, named = false, comment = '', angle: string | null = null, bare: string | null = null, sure = false, fresh = true, quotedName = false, at = 0, comma = -1, semicolon = -1, unclosed = false, left = LOOKED_AT;
   const lastAngle = raw.lastIndexOf('>');
-  const say = (text: string) => { if (text) { words += text; open = !/\s/.test(text.at(-1)!); named ||= text.includes('@'); } };
+  const say = (text: string, quoted = false) => { if (text) { words += text; open = !/\s/.test(text.at(-1)!); named ||= !quoted && text.includes('@'); } };
   const silence = () => { words = ''; open = named = false; };
   const next = (mark: string, from: number) => { const found = raw.indexOf(mark, from); return found === -1 ? Infinity : found; };
   const take = (): Piece | null => {
@@ -56,7 +56,8 @@ function* pieces(raw: string): Generator<Piece> {
     } else if (email === null && /^[^\s@]+@[^\s@]+$/.test(name)) { email = name; name = ''; }
     const piece = { name: decodeWords(name) || side, email, sure, angle: angle !== null, quoted: quotedName };
     silence(); comment = ''; angle = bare = null; quotedName = sure = false;
-    return piece.name || piece.email ? piece : null;
+    // A remark names somebody only when it stands beside an address.
+    return name || email ? piece : null;
   };
   while (at < raw.length) {
     const letter = raw[at]!;
@@ -64,7 +65,7 @@ function* pieces(raw: string): Generator<Piece> {
     if (fresh) {
       fresh = false;
       const one = whole(raw.slice(at, at + left), ',;');
-      if ((left -= one.length) <= 0) return;
+      if ((left -= one.length) <= 0) return yield GAVE_UP;
       if (one.email) { bare = one.email; sure = true; comment = one.remark; at += one.length; continue; }
     }
     if (letter === '"') {
@@ -74,7 +75,7 @@ function* pieces(raw: string): Generator<Piece> {
       const inside = plainly(raw.slice(at + 1, end));
       // `"pat smith"@a.example`: the quotes belong to the address.
       if (raw[end + 1] === '@') { const rest = /^@[^\s,;<>]+/.exec(raw.slice(end + 1, end + 400)); angle = raw.slice(at, end + 1) + (rest?.[0] ?? ''); sure = false; silence(); at = end + 1 + (rest?.[0].length ?? 0); continue; }
-      say((open ? ' ' : '') + inside);
+      say((open ? ' ' : '') + inside, true);
       quotedName = true; at = end + 1;
     } else if (letter === '(') {
       const end = closing(raw, at, ')');
@@ -89,7 +90,7 @@ function* pieces(raw: string): Generator<Piece> {
       const mark = Math.min(comma, semicolon);
       // The first > can stand in quotation marks or in a remark, and the address goes on behind it.
       const one = end === -1 ? null : whole(raw.slice(at + 1, at + 1 + left), '>');
-      if (one && (left -= one.length) <= 0) return;
+      if (one && (left -= one.length) <= 0) return yield GAVE_UP;
       if (one?.email) end = at + 1 + one.length;
       if (end === -1) end = Math.min(mark, raw.length);
       const inside = one?.email ?? raw.slice(at + 1, end);
@@ -113,8 +114,8 @@ function* pieces(raw: string): Generator<Piece> {
 }
 
 /** So many letters of one line are looked at to find where its addresses end. A line that was made to need more names nobody behind that: what it seems to say could be wrong. */
-const LOOKED_AT = 2_000_000;
-/** Words with dots between them, where what stood in quotation marks is only a number: "0". It touches no other letters, so that a quotation mark too many never makes one of two people. */
+const LOOKED_AT = 2_000_000, GAVE_UP: Piece = { name: '…', email: null, sure: false, angle: false, quoted: false };
+/** Words with dots between them, where what stood in quotation marks is only a number: "0". It touches no other letters, so that a quotation mark too many never makes one of two people. Between two dots there may be nothing: some providers gave out such names. */
 const LETTER = '[^\\s"@.,:;<>()[\\]\\\\]', WHOLE = new RegExp(`^(?:"\\d+"|${LETTER}+)(?:\\.(?:"\\d+"|${LETTER}*))*@(?:\\[\\d+\\]|${LETTER}+(?:\\.${LETTER}+)*\\.?)$`);
 /**
  * An address by the rules of RFC 5322 with its old forms, up to one of `ends` that does not stand in quotation marks or in a remark. `email` is without remarks and blanks.
@@ -130,7 +131,8 @@ function whole(text: string, ends: '>' | ',;'): { email: string | null; remark: 
       if (first) email = email.replace(/ ?([.@]) ?/g, '$1').trim().replace(/^(?:@[^\s"@:,]+[ ,]*)+: ?/, '');
       return { email: first && WHOLE.test(email) ? email.replace(/["[](\d+)["\]]/g, (_all, n) => kept[n]!) : null, remark, length: i };
     }
-    if (!letter || letter === '<' || letter === ';' || (letter === ',' && first && first !== '@')) break;
+    // A : is there only behind an old route. Before it, in a list, stands the name of a group.
+    if (!letter || letter === '<' || letter === ';' || ((letter === ',' || letter === ':') && first && first !== '@')) break;
     const mark = letter === '"' ? '"' : letter === '(' ? ')' : letter === '[' ? ']' : '', end = mark ? closing(text, i, mark) : i;
     if (end === -1) { i = text.length; break; }
     // A remark goes. Between two words it leaves a blank, so that they never become one.
@@ -164,16 +166,18 @@ function cleanEmail(raw: string, sure: boolean): string {
   // An old route: `<@relay.example:pat@a.example>`.
   if (email.startsWith('@') && email.includes(':')) email = email.slice(email.lastIndexOf(':') + 1);
   // No host ends with a quotation mark, so 'pat@a.example' stands in two of them.
-  if (sure) email = email.endsWith("'") ? strip(email, "'", "'.") : email.replace(/\.$/, '');
+  if (sure) { email = email.replace(/\.$/, ''); if (email.endsWith("'")) email = strip(email, "'"); }
   else if (!email.startsWith('"')) email = strip(email.replace(/\s+/g, ''), '"\'', '"\'>.,;');
   const at = email.lastIndexOf('@');
   return at < 0 ? email : `${email.slice(0, at)}@${email.slice(at + 1).toLowerCase()}`;
 }
 
-/** What is too long loses letters before the @ and never behind it: there it says whose mail it is. */
+/** What is too long loses letters before the @, and of a host only the first ones: its end says whose mail it is. */
 function short(email: string, most: number): string {
   if (email.length <= most) return email;
-  const host = email.slice(Math.max(0, email.lastIndexOf('@'))).slice(0, most);
+  const at = email.lastIndexOf('@');
+  if (at < 0) return email.slice(0, most);
+  const host = `@${email.slice(at + 1).slice(1 - most)}`;
   return email.slice(0, most - host.length) + host;
 }
 
