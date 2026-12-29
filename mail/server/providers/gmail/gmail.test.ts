@@ -437,7 +437,7 @@ describe('sending', () => {
   it('an impossible address among the hidden ones is taken out, and the others get the mail', async () => {
     for (const odd of ['"a > b"@northwind.example', `${'x'.repeat(65)}@northwind.example`]) {
       const mail = frozen(one, [GOOD, 'hidden@northwind.example', odd]);
-      mail.copy = Buffer.from(Buffer.from(mail.copy).toString('utf8').replace(/^Bcc:.*\r\n/m, `Bcc: hidden@northwind.example, "Doe, Pat" <${odd}>\r\n`));
+      mail.copy = Buffer.from(Buffer.from(mail.copy).toString('utf8').replace(/^Bcc:.*\r\n/m, `Bcc: "Doe, Pat" <${odd}>,\r\n "Studio 12\\"" <hidden@northwind.example>\r\n`));
       expect(await one.provider.send(mail, never)).toMatchObject({ is: 'answered', people: [{ is: 'accepted' }, { is: 'accepted' }, { email: odd, is: 'refused' }] });
       expect(one.box.went.at(-1)!.to).toEqual([GOOD, 'hidden@northwind.example']);
     }
