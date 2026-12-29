@@ -62,6 +62,8 @@ export const giants: [string, () => Buffer][] = [
   ['twenty megabytes the old Unix way', () => mixed(['\r\nHi', `Content-Type: application/octet-stream; name=a.bin\r\nContent-Transfer-Encoding: x-uuencode\r\n\r\nbegin 644 a.bin\r\n${`M${'A'.repeat(60)}\r\n`.repeat(320_000)}end`])],
   ['people without a comma', () => Buffer.from(`To: ${many('<a>')}\r\n\r\nHi`)],
   ['remarks in people that never close', () => Buffer.from(`To: ${many('<(@>')}\r\nCc: ${many('<"@>')}\r\n\r\nHi`)],
+  ['blanks in people that never end', () => Buffer.from(`To: ${many(`${'<(>'.repeat(83)}${')'.repeat(83)}${' '.repeat(666)}>`)}\r\n\r\nHi`)],
+  ['commas between nobody', () => Buffer.from(`To: <(>)${many(',')}\r\n\r\nHi`)],
   ['a quotation mark and many that do not count', () => Buffer.from(`To: "${many('\\"')}\r\n\r\nHi`)],
   ['quoted names without a comma', () => Buffer.from(`To: ${many('"a"')}\r\n\r\nHi`)],
   ['groups without an end', () => Buffer.from(`To: ${many('a:')}\r\n\r\nHi`)],

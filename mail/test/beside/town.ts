@@ -128,7 +128,7 @@ ${Object.entries(sites).map(([at, does]) => `${at} {\n  tls /town/site.crt /town
     if (on) run('docker', ['run', '-d', '--name', 'deft-beside-proxy', '--network', 'host', '-v', `${this.dir}:/town:ro`, CADDY, 'caddy', 'run', '--config', '/town/Caddyfile']);
     else spawnSync('docker', ['rm', '-f', 'deft-beside-proxy']);
   }
-  /** Deft by its own guide: its compose files, its settings with secrets made here, the database, then the server. `hosts`: names that an image built on this machine finds elsewhere than the rest of the world, each with an address. */
+  /** Deft by its own guide: its compose files, its settings with secrets made here, the database, then the server. `hosts`: names that Deft finds elsewhere than the rest of the world, each with an address. */
   async startDeft(hosts: Record<string, string> = {}): Promise<void> {
     const to = join(this.dir, 'deft'), secret = () => randomBytes(32).toString('hex');
     mkdirSync(to);
