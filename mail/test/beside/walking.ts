@@ -87,7 +87,8 @@ export const person = async (name: string, browser: Browser = town.browser, scre
     if (line.type() !== 'error') return;
     const text = `${line.text()} ${line.location().url}`;
     // A container that starts or stops changes the networks of this machine, a moment later too, and the browser breaks off what it is loading just then.
-    const ours = (stopped && /Failed to load resource|net::ERR_|WebSocket connection/.test(text)) || /ERR_NETWORK_CHANGED/.test(text) || (looking && /Blocked script execution in '[^']*' because the document's frame is sandboxed/.test(text));
+    // The pages of Deft's image ask for its packaged apps, and a server on which those are off, as they are by default, has no such list.
+    const ours = /status of 404 \(\) \S+\/api\/apps(\/navigation)?$/.test(text) || (stopped && /Failed to load resource|net::ERR_|WebSocket connection/.test(text)) || /ERR_NETWORK_CHANGED/.test(text) || (looking && /Blocked script execution in '[^']*' because the document's frame is sandboxed/.test(text));
     (ours ? leftOut : wrong).push(`${name}, ${now.step}: ${text.slice(0, 400)}`);
   });
   const page = await context.newPage(), go = page.goto.bind(page);
