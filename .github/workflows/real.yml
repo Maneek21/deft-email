@@ -1,0 +1,35 @@
+name: Real download
+on:
+  push:
+    branches: ['check/real-download']
+permissions:
+  contents: read
+concurrency:
+  group: real-download
+  cancel-in-progress: true
+jobs:
+  real:
+    name: ${{ matrix.on }} from ${{ matrix.from }}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        on: [windows-latest, macos-latest, ubuntu-latest]
+        from: [refs/tags/mail-v0.1.2, refs/tags/mail-v0.1.1]
+        include:
+          - { on: windows-latest, from: e512c46624af6f913a8c6bcf2b079f3606e42562 }
+    defaults:
+      run:
+        working-directory: mail
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/try-real.ts "${{ matrix.from }}" 0.1.2
+        shell: bash
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
