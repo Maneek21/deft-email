@@ -137,6 +137,15 @@ test('a mail that an older reader read is read again', async () => {
   expect(file.part<View>(id, 'view')!.form).toBe(FORM);
 });
 
+test('and then it has the sender that the newer reader found', async () => {
+  const id = await arrive(Buffer.from('From: Pat <pat(<bea@b.example>)@a.example>\r\nMessage-ID: <remark@a.example>\r\nSubject: The table\r\n\r\nCan we move it?\r\n')), file = one.store.mail(box.id);
+  file.setPart(id, 'view', { ...file.part<View>(id, 'view'), form: FORM - 1 });
+  file.db.prepare("UPDATE messages SET head = json_set(head, '$.from.email', 'bea@b.example') WHERE name = ?").run(id);
+  expect(file.message(id)!.from.email).toBe('bea@b.example');
+  expect((await maya.ask('thread', { params: { id: file.message(id)!.thread } })).body.messages[0].from).toEqual({ name: 'Pat', email: 'pat@a.example' });
+  expect(file.message(id)!.from.email).toBe('pat@a.example');
+});
+
 test('its files are renewed too, and a whole thread looks at each of its mails', async () => {
   const id = await arrive(mailFile('invite-request')), file = one.store.mail(box.id), thread = file.message(id)!.thread;
   const older = () => {
