@@ -123,6 +123,9 @@ describe('signs that nobody sees do not go along', () => {
     const draft = await fresh({ to: [`${coded(`Ana${tags} Reed`)} <${ANA}>`], cc: [`<${coded(`bo${tags}`)}@northwind.example>`], bcc: [`${coded('cy\u00ad@\u3164evil.example')} <cy@northwind.example>`] }), { to, cc, bcc } = await theDraft(draft.draft);
     expect([to, cc, bcc]).toEqual([[{ name: 'Ana Reed', email: ANA }], [{ name: '', email: 'bo@northwind.example' }], [{ name: '', email: 'cy@northwind.example' }]]);
     expect(draft.left_out).toEqual(['4 signs in the people that nobody sees.', '4 signs in the people that nobody sees.', '2 signs in the people that nobody sees.', 'The name beside cy@northwind.example, because it looks like another address.']);
+    // Letters that hide nothing are the address itself.
+    const odd = await fresh({ to: [`<${coded('bo')}@northwind.example>`, '<"a =? b"@northwind.example>'] });
+    expect([(await theDraft(odd.draft)).to.map((it: any) => it.email), odd.left_out]).toEqual([[`${coded('bo')}@northwind.example`, '"a =? b"@northwind.example'], []]);
   });
   test('faces, flags and the scripts that need joiners stay whole, and nothing is said', async () => {
     const text = 'क्‍ष 👩‍👧 ❤️‍🔥 می‌خواهم 🏳️‍🌈 1️⃣\n\nMärta';
