@@ -159,7 +159,7 @@ export function Defty({ id }: { id: string }) {
         {(now.want !== 'reply' || now.words) && <p className="defty-asked">{now.want === 'ask' ? now.words : `${NAMES[now.want]}${now.words ? `${now.want === 'reply' ? ':' : ''} ${now.words}` : ''}`}</p>}
         <p ref={says} tabIndex={-1} className={now.below ? undefined : 'defty-text'} dir="auto" role="status">{now.below ? 'Your draft is below. Nothing was sent.' : now.text}</p>
         {now.below && theirs && !draftOpen && <div className="defty-asks"><button type="button" className="btn primary small" onClick={() => { const draft = mail.drafts.ofThread(id); if (draft) openDraft(draft.id); }}>Open draft</button></div>}
-        {now.notes.length > 0 && <ul className="notice defty-notes" data-tone="review" role="note">{now.notes.map((note) => <li key={note}>{note}</li>)}</ul>}
+        {now.notes.length > 0 && <div className="notice" data-tone="review" role="note"><ul className="defty-notes">{now.notes.map((note) => <li key={note}>{note}</li>)}</ul></div>}
         {!now.below && <p className="quiet">Written by Defty. {now.want === 'reply' ? `Read it before you send it.${theirs ? ' You have a reply here already, and it stays as it is.' : ''}` : 'Check it in the mail.'}</p>}
         {!now.below && <div className="defty-asks">{sends && <button type="button" className={`btn ${now.want === 'reply' ? 'primary' : 'secondary'} small`} onClick={() => put(now.text)}><CornerDownLeft size={14} aria-hidden="true" />Put it into my reply</button>}<button type="button" className="btn secondary small" onClick={() => void copy(now.text)}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}{copied ? 'Copied' : 'Copy'}</button></div>}
       </div>}
