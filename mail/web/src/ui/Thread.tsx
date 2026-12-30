@@ -143,7 +143,7 @@ function OneThread({ row, thread }: { row: ThreadRow; thread: ThreadType | undef
         {may && <IconButton icon={Star} size={phone ? 20 : 16} label={row.starred ? 'Remove the star' : 'Star'} keys="S" aria-pressed={row.starred} className={row.starred ? 'starred' : ''} onClick={() => toggleStar([id])} />}
         {!phone && <button type="button" className="pill" data-tip="Make a task" data-keys="T" aria-label="Make a task" onClick={() => runCommand('task')}><SquareCheck size={14} strokeWidth={1.7} aria-hidden="true" />Task</button>}
         {!phone && <button type="button" className="pill" data-tip="Save to Knowledge" data-keys="Shift S" aria-label="Save to Knowledge" onClick={() => runCommand('save')}><BookOpen size={14} strokeWidth={1.7} aria-hidden="true" />Save</button>}
-        {!phone && <button type="button" className="pill" data-tip="Make an event" data-keys="Shift E" aria-label="Make an event" onClick={() => runCommand('event')}><CalendarPlus size={14} strokeWidth={1.7} aria-hidden="true" />Event</button>}
+        {!phone && <button type="button" className="pill event-pill" data-tip="Make an event" data-keys="Shift E" aria-label="Make an event" onClick={() => runCommand('event')}><CalendarPlus size={14} strokeWidth={1.7} aria-hidden="true" />Event</button>}
         {canAsk && <button type="button" className="pill" data-tip="Ask Defty" data-keys="D" aria-pressed={asking} onClick={askDefty}><DeftyMark size={16} />Ask Defty</button>}
         <IconButton icon={PanelRight} size={phone ? 20 : 16} label={rail && !phone ? 'Hide details' : 'Show details'} keys="I" onClick={showDetails} />
       </div>

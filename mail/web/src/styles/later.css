@@ -219,6 +219,7 @@ textarea.input { display: block; padding-block: 7px; resize: none; }
   .thread-foot > :not(.reply-row) { max-width: 48.5rem; }
   @container bar (max-width: 42em) { .pill:not(:has(.defty-mark)) { font-size: 0; gap: 0; padding: 0 8px; } }
   @container bar (max-width: 34em) { .pill { font-size: 0; gap: 0; padding: 0 8px; } }
+  @container bar (max-width: 30em) { .event-pill { display: none; } }
 }
 @media (max-width: 62.5em) {
   .thread-scroll { padding-inline: 18px; }
