@@ -3,11 +3,11 @@ import { flushSync } from 'react-dom';
 import { begins, compose, typeAhead } from '../write/index.tsx';
 import { archive, archiveWord, checkMail, chooseBy, goTo, listShown, markRead, moveTo, seen, setTheme, show, step, sortable, targets, toggleSelect, toggleStar, undoLast, visible, waitsFor } from './actions.ts';
 import { closeTop, windowOpen } from './back.ts';
-import { focusSearch, into, intoThread, isMac, isTyping, MOD, searchFor, selected } from './focus.ts';
 import { WHERE } from './lists.ts';
 import { framed, get, isPhone, mail, maySend, railFits, sends, set, type State } from './store.ts';
 
-export { focusSearch, into, intoThread, isMac, isTyping, MOD, searchFor, selected };
+export const isMac = /mac|iphone|ipad/i.test(navigator.platform);
+export const MOD = isMac ? '⌘' : 'Ctrl';
 export type CommandGroup = 'Move' | 'Choose' | 'Sort' | 'Write' | 'With Deft' | 'Go to';
 export type Command = { id: string; name: string; /** What it will do right now, when that is not always the same. */ says?: () => string; /** What to press: "shift+u", "g i". The first is the one that is shown. */ keys: string[]; group: CommandGroup; run: () => void; ready?: () => boolean; /** Only in the keyboard map. */ hidden?: boolean; /** What it is, where the name is a person's own. */ note?: string };
 
@@ -18,13 +18,21 @@ export const openCommands = () => openOver('palette');
 const waiting = () => (get().writing ? [] : targets().filter(waitsFor));
 const over = (kind: 'snooze' | 'move' | 'label' | 'more' | 'remind') => () => { const ids = kind === 'more' ? targets() : kind === 'remind' ? waiting() : sortable(); if (ids.length) set({ overlay: { kind, ids } }); };
 
+// The field gets the keyboard within the same tap or key: a phone opens its keyboard only then, and no letter is lost.
+export const searchFor = (text: string) => { flushSync(() => set({ opened: false, setup: null, search: text })); document.querySelector<HTMLInputElement>('#mail-search')?.focus(); };
+export const focusSearch = () => searchFor(get().search ?? '');
 export const showDetails = () => { if (railFits()) set((s) => ({ rail: !s.rail })); else set({ overlay: { kind: 'details' } }); };
 export function writeNote() { into.note = seen(); flushSync(() => set(railFits() ? { rail: true } : { overlay: { kind: 'details' } })); const field = document.querySelector<HTMLElement>('#team-note'); if (field) { into.note = null; field.focus(); } }
 /** The panel closes nothing: whoever is writing a reply goes on with it below. */
 export const askDefty = () => { const id = seen(); if (id && mail.deft?.defty) set({ asking: id }); };
+/** The keyboard goes to the messages of this thread, as soon as they are drawn: Thread.tsx looks here. `named`: the thread that the address of the page asked for. `note`: the one whose private note is waited for, in Rail.tsx. */
+export const into = { thread: null as string | null, named: null as string | null, note: null as string | null };
+export const intoThread = (id: string) => { into.thread = id; const here = document.querySelector<HTMLElement>(`[data-thread-scroll="${CSS.escape(id)}"]`); if (here) { into.thread = null; here.focus(); } };
 const inThread = (detail: string) => () => dispatchEvent(new CustomEvent('thread-key', { detail }));
 // Archive is also what one does to a thread, and the two stand in one list.
 const place = (id: string, name: string, keys: string[] = []): Command => ({ id: `go-${id}`, name, keys, group: 'Go to', run: () => goTo(id as 'inbox') });
+/** What the person has marked in one of the messages. Each has a page of its own. */
+export const selected = () => [...document.querySelectorAll<HTMLIFrameElement>('.mail-frame')].flatMap((one) => { const text = one.contentDocument?.getSelection()?.toString().trim(); return text ? [{ text, message: Number(one.closest<HTMLElement>('[data-message]')?.dataset.message) - 1 }] : []; })[0];
 
 export const COMMANDS: Command[] = [
   { id: 'next', name: 'Next thread', keys: ['j', 'ArrowDown'], group: 'Move', run: () => step(1), hidden: true },
@@ -99,6 +107,7 @@ function named(event: KeyboardEvent): string {
   const plain = letter.length === 1 ? letter.toLowerCase() : letter, isLetter = /^[a-z]$/.test(plain);
   return `${(isMac ? event.metaKey : event.ctrlKey) && !bySecondHand(event) ? 'mod+' : ''}${event.shiftKey && (isLetter || letter.length > 1) ? 'shift+' : ''}${plain}`;
 }
+export const isTyping = (target: EventTarget | null) => target instanceof HTMLElement && (target.matches('input:not([type="checkbox"]):not([type="radio"]):not([type="button"]), textarea, select, [role="textbox"]') || target.isContentEditable);
 /** The list or the thread has the page: no window, no settings, no editor and no answer of Defty stands there. Only then a key does something to mail, wherever the keyboard is. */
 const clear = (s: State) => !s.overlay && !windowOpen() && !s.setup, free = (s: State) => clear(s) && !s.writing && !begins.soon && s.asking === null && mail.me?.mailboxes.length !== 0;
 /** Where one is. */

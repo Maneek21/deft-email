@@ -3,9 +3,34 @@ import type { Message, Reply, Thread, ThreadRow } from '../../../shared/types.ts
 import { pressOf, sends, type SendRequest, type Waiting } from './waiting.ts';
 import type { Writing } from './versions.ts';
 import type { Upload } from './uploads.ts';
-import { answer, DAYS, TAKEN, type Copy, type RowKept, type TextKept } from './copy.ts';
+import { answer, DAYS, TAKEN, type Copy, type Me, type RowKept, type Store, type TextKept } from './copy.ts';
 
 type PictureKept = { key: string; thread: string; blob: Blob };
+
+async function putRow(copy: Copy, rows: IDBObjectStore, row: ThreadRow, opened = copy.opened.get(row.id) ?? 0) {
+  const old = await answer(rows.get(row.id)) as RowKept | undefined;
+  rows.put({ id: row.id, row: old && old.row.version > row.version ? old.row : row, opened: Math.max(opened, old?.opened ?? 0) } satisfies RowKept);
+}
+
+export async function save(copy: Copy, change: { rows?: ThreadRow[]; gone?: string[]; event?: number; me?: Me }, now: number) {
+  const some = Boolean(change.rows?.length || change.gone?.length), about = async (store: (name: Store) => IDBObjectStore) => {
+    const all = store('about'), [event, me] = await Promise.all([answer(all.get('event')) as Promise<number | undefined>, answer(all.get('me')) as Promise<Me | undefined>]);
+    all.put(copy.seenAt, 'seenAt');
+    if (change.me && !(me && me.server === change.me.server && me.event > change.me.event)) { all.put(change.me, 'me'); all.delete('old'); }
+    if (change.event !== undefined && !((event ?? 0) > change.event && me?.server === (change.me ?? me)?.server)) all.put(change.event, 'event');
+  };
+  if (!some) return void await copy.in(['about'], 'readwrite', about);
+  await copy.index(['rows'], async (store, texts) => {
+    const rows = store('rows'), drop = [...(change.gone ?? [])];
+    await about(store);
+    await Promise.all((change.rows ?? []).map(async (row) => {
+      const old = await answer(rows.get(row.id)) as RowKept | undefined;
+      if (copy.keeps(row, now) || (old?.opened ?? 0) > now - DAYS) return putRow(copy, rows, row);
+      if (!old || old.row.version <= row.version) drop.push(row.id);
+    }));
+    copy.drop(store, texts, drop);
+  });
+}
 
 export async function keepThreads(copy: Copy, threads: Thread[], now: number, opened = false) {
   if (opened) for (const one of threads) copy.opened.set(one.id, now);
@@ -14,7 +39,7 @@ export async function keepThreads(copy: Copy, threads: Thread[], now: number, op
   await copy.index(['rows'], async (store, texts) => {
     for (const thread of mine) {
       const { messages: _, ...row } = thread;
-      await copy.putRow(store('rows'), row);
+      await putRow(copy, store('rows'), row);
       if ((texts.get(thread.id) ?? -1) > thread.version) continue;
       store('threads').put({ id: thread.id, thread } satisfies TextKept);
       texts.set(thread.id, thread.version);
@@ -24,7 +49,7 @@ export async function keepThreads(copy: Copy, threads: Thread[], now: number, op
 
 export async function openRow(copy: Copy, row: ThreadRow, now: number) {
   copy.opened.set(row.id, now);
-  await copy.in(['rows'], 'readwrite', (store) => copy.putRow(store('rows'), row, now));
+  await copy.in(['rows'], 'readwrite', (store) => putRow(copy, store('rows'), row, now));
 }
 
 export async function picture(copy: Copy, message: Message, file: string): Promise<Blob | null> {

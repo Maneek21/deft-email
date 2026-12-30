@@ -3,6 +3,7 @@ import type { Mailbox } from '../../../shared/types.ts';
 import { Trouble } from './client.ts';
 import type { Me } from './copy.ts';
 import type { Mail } from './mail.ts';
+import { keyOf } from './rows.ts';
 import { pressOf, sends, type Waiting } from './waiting.ts';
 
 export async function others(m: Mail) {
@@ -56,6 +57,24 @@ export async function withdraw(m: Mail, one: Waiting): Promise<boolean> {
 
 export async function check(m: Mail, mailboxes: Mailbox[]) {
   await Promise.all(mailboxes.map((one) => m.call('checkNow', { at: { id: one.id } })));
+}
+
+export async function catchUp(m: Mail): Promise<void> {
+  const { life } = m, safe = m.uploads.kept(), all = await m.copy?.written();
+  if (!all || life !== m.life) return;
+  m.drafts.look(all.writing);
+  m.uploads.look(all.files, safe);
+}
+
+export function countNow(m: Mail, life: number) {
+  const done = new Set<string>();
+  for (const q of [...m.wanted.values(), ...m.numbers]) {
+    const { group, ...whole } = q, key = keyOf(whole);
+    if (done.has(key)) continue;
+    done.add(key);
+    const asked = m.book.asking();
+    void m.call('threads', { in: { ...whole, limit: 1 } }).then((page) => { if (life !== m.life) return; if (!m.book.counts(group ? whole : q, page, asked)) m.countAgain(); m.changed(); }).catch(() => {});
+  }
 }
 
 export async function setting(m: Mail, change: Partial<Me['settings']>) {

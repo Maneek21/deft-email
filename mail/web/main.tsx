@@ -11,7 +11,7 @@ import { start } from './src/data/start.ts';
 import { kept, pressedLink, takeLink, whenPressed } from './src/hand/early.ts';
 import { goTo, show, toNew } from './src/lib/actions.ts';
 import { followHistory } from './src/lib/back.ts';
-import { into, warmCommands } from './src/lib/focus.ts';
+import { into } from './src/lib/commands.ts';
 import { framed, get, idle, mail, set } from './src/lib/store.ts';
 import { threadIn } from './src/lib/text.ts';
 import { arriving, comesBack } from './src/setup/arrive.ts';
@@ -22,7 +22,6 @@ takeDoor();
 document.documentElement.className = get().dark ? 'dark' : 'light';
 document.documentElement.toggleAttribute('data-framed', framed);
 createRoot(document.getElementById('root')!).render(<App />);
-warmCommands();
 
 mail.onGone = leaveMailbox;
 addEventListener('online', () => mail.network(true));

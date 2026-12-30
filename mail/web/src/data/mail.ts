@@ -6,7 +6,7 @@ import type { Numbered } from '../../../shared/events.ts';
 import type { Address, DeftLink, DeftPerson, Label, Mailbox, Message, Note, Outgoing, PersonPanel, Reply, Thread, ThreadRow } from '../../../shared/types.ts';
 import { Book, type Press } from './book.ts';
 import { call, load, request, Trouble, type Ask, type Wire } from './client.ts';
-import { bringWritten, Copy, nameOf, whoIs, wipeCopy, type Me, type Who } from './copy.ts';
+import { bringMore, bringWritten, Copy, nameOf, whoIs, wipeCopy, type Me, type Who } from './copy.ts';
 import { Drafts, type DraftHost } from './drafts.ts';
 import type { Names } from './names.ts';
 import type { Name, Out } from './routes.ts';
@@ -216,10 +216,8 @@ export class Mail {
   async unsentAll(): Promise<{ drafts: number; presses: number; open: number; forms: number }> { return (await load(() => import('./signing.ts'))).unsentAll(this); }
   /** Takes what other tabs have written and added since. */
   async catchUp(): Promise<void> {
-    const { life } = this, safe = this.uploads.kept(), all = await this.copy?.written();
-    if (!all || life !== this.life) return;
-    this.drafts.look(all.writing);
-    this.uploads.look(all.files, safe);
+    const { life } = this, how = await this.more().catch(() => null);
+    if (how && life === this.life) await how.catchUp(this);
   }
   onParted: (from: string, to: string) => void = () => {};
   private readonly fields = new Set<() => void>();
@@ -365,7 +363,7 @@ export class Mail {
     void this.run();
     this.drafts.saveAll(); this.uploads.run();
     this.countAgain();
-    void import('./reading.ts').catch(() => {}); void bringWritten();
+    void import('./reading.ts').catch(() => {}); void bringWritten(); void bringMore();
     const others = this.more().then((how) => (life === this.life ? how.others(this) : undefined)).catch(() => {});
     await Promise.all([...[...this.wanted.values()].map((q) => this.load(q)), others]);
     void this.fill();
@@ -679,7 +677,7 @@ export class Mail {
 
   // ── Lists ───────────────────────────────────────────────────────
   wanted = new Map<string, Query>();
-  private numbers: Query[] = [];
+  numbers: Query[] = [];
   /** Lists of which only the numbers are on the screen, in the menu. */
   count(queries: Query[]) { this.numbers = queries; if (this.phase === 'in' && queries.some((q) => !this.book.lists.get(keyOf(q))?.read)) this.countAgain(0); }
   /** The lists on the screen. They are read when they were not, and kept up to date after that. */
@@ -711,17 +709,8 @@ export class Mail {
   /** Something changed that is not on this page: the numbers are asked again, once, a moment later. */
   countAgain(wait = 1500) {
     clearTimeout(this.recount);
-    this.recount = setTimeout(() => {
-      const life = this.life, done = new Set<string>();
-      for (const q of [...this.wanted.values(), ...this.numbers]) {
-        const { group, ...whole } = q, key = keyOf(whole);
-        if (done.has(key)) continue;
-        done.add(key);
-        const asked = this.book.asking();
-        // Something was told while the numbers were on their way: they are asked for once more.
-        void this.call('threads', { in: { ...whole, limit: 1 } }).then((page) => { if (life !== this.life) return; if (!this.book.counts(group ? whole : q, page, asked)) this.countAgain(); this.changed(); }).catch(() => {});
-      }
-    }, this.world.hurry ? 5 : wait);
+    const { life } = this;
+    this.recount = setTimeout(() => { void this.more().then((how) => { if (life === this.life) how.countNow(this, life); }).catch(() => {}); }, this.world.hurry ? 5 : wait);
   }
 
   // ── Threads ─────────────────────────────────────────────────────
@@ -738,21 +727,10 @@ export class Mail {
   /** Shows a thread: from here when it is here, and from the server when that is newer. */
   async open(id: string | null): Promise<void> {
     this.current = id;
-    if (!id) return;
-    const row = this.book.base.get(id);
-    if (row) void this.copy?.open(row, this.world.now());
-    const { life } = this, here = this.threads.get(id) ?? await this.bring(id);
-    if (life === this.life && (!here || here.version < (row?.version ?? 0) || here.messages.some((one) => one.missing))) await this.fetchThread(id);
+    if (id) await this.reading('open', id);
   }
   /** From the disk into memory. Used ahead for the threads next to the open one. */
-  async bring(id: string): Promise<Thread | null> {
-    const here = this.threads.get(id);
-    if (here) return here;
-    const { life } = this, thread = await this.copy?.thread(id) ?? null;
-    if (life !== this.life) return null;
-    if (thread && !this.threads.has(id)) { this.put(thread); this.changed(); }
-    return thread;
-  }
+  async bring(id: string): Promise<Thread | null> { return this.threads.get(id) ?? await this.reading('bring', id) ?? null; }
   /** What reads from the server for the thread that is open is in reading.ts, which is loaded right after the first picture. Nothing comes back when it can not be had, or when the session has ended meanwhile. */
   async reading<K extends keyof Reading>(what: K, ...all: Reading[K] extends (m: Mail, ...all: infer A) => unknown ? A : never): Promise<Awaited<ReturnType<Reading[K]>> | undefined> {
     const { life } = this, how = await load(() => import('./reading.ts')).catch(() => null);
@@ -761,12 +739,7 @@ export class Mail {
   async fetchThread(id: string): Promise<void> { await this.reading('fetchThread', id); }
   async fill(): Promise<void> { await this.reading('fill'); }
   /** A mail that could not be read is read once more at once when it is asked for by itself. */
-  async tryAgain(id: string): Promise<void> {
-    const { life } = this;
-    this.missing.delete(id); this.changed();
-    await Promise.all((this.threads.get(id)?.messages ?? []).map((one) => one.missing && this.call('message', { at: { id: one.id } }).catch(() => {})));
-    if (life === this.life) await this.fetchThread(id);
-  }
+  async tryAgain(id: string): Promise<void> { await this.reading('tryAgain', id); }
 
   // ── Beside the thread ───────────────────────────────────────────
   async beside(id: string): Promise<void> { await this.reading('beside', id); }

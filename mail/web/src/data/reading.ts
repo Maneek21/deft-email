@@ -2,7 +2,7 @@
  * What is read from the server for the threads: the open one, what stands beside it, the pictures of a draft, and the texts that are kept on this device.
  * It belongs to `Mail` and works on its fields; it is a file of its own because the first picture does not need it.
  */
-import type { DeftLink, Message } from '../../../shared/types.ts';
+import type { DeftLink, Message, Thread } from '../../../shared/types.ts';
 import { begunIn, moveNote } from '../deft/notes.ts';
 import { load, Trouble } from './client.ts';
 import { answer } from './copy.ts';
@@ -167,6 +167,29 @@ export async function draftPicture(m: Mail, draft: string, file: string): Promis
     const bytes = await answer.blob();
     return life === m.life && m.drafts.all.has(draft) ? urls.get(name) ?? m.uploads.show(draft, name, bytes) : null;
   } catch { return null; }
+}
+/** Shows a thread: from here when it is here, and from the server when that is newer. */
+export async function open(m: Mail, id: string): Promise<void> {
+  const row = m.book.base.get(id);
+  if (row) void m.copy?.open(row, m.world.now());
+  const { life } = m, here = m.threads.get(id) ?? await bring(m, id);
+  if (life === m.life && (!here || here.version < (row?.version ?? 0) || here.messages.some((one) => one.missing))) await fetchThread(m, id);
+}
+/** From the disk into memory. Used ahead for the threads next to the open one. */
+export async function bring(m: Mail, id: string): Promise<Thread | null> {
+  const here = m.threads.get(id);
+  if (here) return here;
+  const { life } = m, thread = await m.copy?.thread(id) ?? null;
+  if (life !== m.life) return null;
+  if (thread && !m.threads.has(id)) { m.put(thread); m.changed(); }
+  return thread;
+}
+/** A mail that could not be read is read once more at once when it is asked for by itself. */
+export async function tryAgain(m: Mail, id: string): Promise<void> {
+  const { life } = m;
+  m.missing.delete(id); m.changed();
+  await Promise.all((m.threads.get(id)?.messages ?? []).map((one) => one.missing && m.call('message', { at: { id: one.id } }).catch(() => {})));
+  if (life === m.life) await fetchThread(m, id);
 }
 /** The saved replies. This device keeps them, so that they can be called without a line. */
 export async function askReplies(m: Mail): Promise<void> {

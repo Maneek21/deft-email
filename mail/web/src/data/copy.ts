@@ -41,7 +41,7 @@ type Rest<F> = F extends (copy: Copy, ...all: infer A) => unknown ? A : never;
 let written: Written | null = null;
 let more: More | null = null;
 export const bringWritten = async (): Promise<Written | null> => (written ??= await load(() => import('./written.ts')).catch(() => null));
-const bringMore = async (): Promise<More | null> => (more ??= await load(() => import('./copy-more.ts')).catch(() => null));
+export const bringMore = async (): Promise<More | null> => (more ??= await load(() => import('./copy-more.ts')).catch(() => null));
 
 export class Copy {
   private db: IDBDatabase | null = null;
@@ -155,31 +155,10 @@ export class Copy {
     texts.forEach((version, id) => this.texts.set(id, version));
     return done.result;
   }
-  /** A row, unless a newer one lies there. */
-  async putRow(rows: IDBObjectStore, row: ThreadRow, opened = this.opened.get(row.id) ?? 0) {
-    const old = await answer(rows.get(row.id)) as RowKept | undefined;
-    rows.put({ id: row.id, row: old && old.row.version > row.version ? old.row : row, opened: Math.max(opened, old?.opened ?? 0) } satisfies RowKept);
-  }
   /** What the server said. The number of the last event is written together with what it brought, never before, and an older answer writes over nothing newer. */
   async save(change: { rows?: ThreadRow[]; gone?: string[]; event?: number; me?: Me }, now: number) {
     this.seenAt = Math.max(this.seenAt, now);
-    const some = Boolean(change.rows?.length || change.gone?.length), about = async (store: (name: Store) => IDBObjectStore) => {
-      const all = store('about'), [event, me] = await Promise.all([answer(all.get('event')) as Promise<number | undefined>, answer(all.get('me')) as Promise<Me | undefined>]);
-      all.put(this.seenAt, 'seenAt');
-      if (change.me && !(me && me.server === change.me.server && me.event > change.me.event)) { all.put(change.me, 'me'); all.delete('old'); }
-      if (change.event !== undefined && !((event ?? 0) > change.event && me?.server === (change.me ?? me)?.server)) all.put(change.event, 'event');
-    };
-    if (!some) return void await this.in(['about'], 'readwrite', about);
-    await this.index(['rows'], async (store, texts) => {
-      const rows = store('rows'), drop = [...(change.gone ?? [])];
-      await about(store);
-      await Promise.all((change.rows ?? []).map(async (row) => {
-        const old = await answer(rows.get(row.id)) as RowKept | undefined;
-        if (this.keeps(row, now) || (old?.opened ?? 0) > now - DAYS) return this.putRow(rows, row);
-        if (!old || old.row.version <= row.version) drop.push(row.id);
-      }));
-      this.drop(store, texts, drop);
-    });
+    await (more ?? await bringMore())?.save(this, change, now);
   }
   drop(store: (name: Store) => IDBObjectStore, texts: Map<string, number>, ids: string[]) {
     const pictures = store('pictures').index('thread');
