@@ -28,6 +28,8 @@ concurrency:
 jobs:
   verify-tag:
     name: Verify tag and checks
+    permissions:
+      contents: read
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
@@ -152,7 +154,11 @@ jobs:
             fi
             sleep 1
           done
-          curl -sf http://127.0.0.1:8790/healthz | grep -q '"ok":true'
+          if ! curl -sf http://127.0.0.1:8790/healthz | grep -q '"ok":true'; then
+            echo "::error::Container failed /healthz check"
+            docker logs "$CID" || true
+            exit 1
+          fi
           [ "$(docker exec "$CID" id -u)" = 10001 ]
           [ "$(docker inspect "$CID" --format '{{.HostConfig.ReadonlyRootfs}}')" = true ]
           [ "$(docker exec "$CID" grep CapEff /proc/1/status | tr -d '[:space:]')" = CapEff:0000000000000000 ]
@@ -168,6 +174,12 @@ jobs:
           COMMIT_SHA: ${{ steps.commit.outputs.sha }}
         run: |
           set -euo pipefail
+          git fetch --tags --force >/dev/null 2>&1 || true
+          HIGHEST="$(git tag -l 'mail-v*' | grep -E '^mail-v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+          LATEST_FLAG=""
+          if [ "$TAG" = "$HIGHEST" ]; then
+            LATEST_FLAG="--latest"
+          fi
           NOTES="$(mktemp)"
           cat <<EOF > "$NOTES"
           ## Deft Email ${VERSION}
@@ -182,7 +194,7 @@ jobs:
           - Source commit: \`${COMMIT_SHA}\`
           - Setup guide: [mail/README.md](https://github.com/Maneek21/deft-email/blob/${TAG}/mail/README.md)
 
-          ### Team server (prebuilt image)
+          ### Team server (prebuilt image, requires Docker Compose >= v2.24.0)
 
           \`\`\`sh
           git clone -c advice.detachedHead=false --branch ${TAG} https://github.com/Maneek21/deft-email
@@ -194,8 +206,8 @@ jobs:
           \`\`\`
           EOF
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" --notes-file "$NOTES" --title "Email ${VERSION}" --latest
+            gh release edit "$TAG" --notes-file "$NOTES" --title "Email ${VERSION}" $LATEST_FLAG
           else
-            gh release create "$TAG" --notes-file "$NOTES" --title "Email ${VERSION}" --verify-tag --latest
+            gh release create "$TAG" --notes-file "$NOTES" --title "Email ${VERSION}" --verify-tag $LATEST_FLAG
           fi
           rm -f "$NOTES"

@@ -205,7 +205,7 @@ You need the server of your Deft or another one, with Docker, 1 GB of free memor
 
    - *Caddy in a container beside Deft:* add the same to its file, but with `reverse_proxy email:8790`, and start that container again: `docker restart` and its name, as `docker ps` shows it. Then type here `echo COMPOSE_FILE=compose.yml:compose.same-machine.yml >> .env`
    - *No proxy on this server:* type `echo COMPOSE_PROFILES=caddy >> .env`. Email brings its own. The ports 80 and 443 must be open and free.
-5. **Start it.** The first time this takes a few minutes. To pull a published prebuilt image instead of building from source, add `COMPOSE_FILE=compose.yml:compose.release.yml` to `.env` first (combine with `:compose.same-machine.yml` when needed).
+5. **Start it.** The first time this takes a few minutes. To pull a published prebuilt image instead of building from source (requires Docker Compose v2.24.0 or newer), add `COMPOSE_FILE=compose.yml:compose.release.yml` to `.env` first (combine with `:compose.same-machine.yml` when needed).
 
    ```sh
    docker compose up -d --wait

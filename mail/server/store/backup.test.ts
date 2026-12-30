@@ -427,3 +427,12 @@ test('low-disk warning triggers below 500 MB free and clears when space returns'
   await noBackup.stop();
   await checker.stop();
 });
+
+test('failed backup copy removes .part sidecars and keeps worker error detail', async () => {
+  const { copyFile } = await import('./copy.ts');
+  const data = filesIn(place.path).data;
+  const target = join(backups, 'email-2026-12-30T10-00-00-000Z.backup');
+  // Non-existent source DB triggers failure after creating .part file.
+  expect(() => copyFile({ from: join(data, 'missing.db'), to: target, key: Buffer.alloc(32, 1) })).toThrow();
+  expect(readdirSync(backups).filter((name) => name.includes('.part'))).toEqual([]);
+});

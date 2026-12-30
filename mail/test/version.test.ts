@@ -16,6 +16,7 @@ test('the lock file and the program say the number of package.json', async () =>
   expect(isNumber(NOW), 'three plain numbers: mail-v0.1.0 is the tag of 0.1.0').toBe(true);
   const lock = JSON.parse(read('package-lock.json')) as { version: string; packages: Record<string, { version: string }> };
   expect([lock.version, lock.packages['']!.version]).toEqual([NOW, NOW]);
+  expect(read('compose.release.yml')).toContain(`image: ghcr.io/maneek21/deft-email:\${DEFT_EMAIL_VERSION:-${NOW}}`);
   // What the settings show under "Backup and server".
   expect((await (await server.signIn('u_hanne')).ask('server')).body.version).toBe(NOW);
 });
