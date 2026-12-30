@@ -67,14 +67,27 @@ export class Line {
       };
       const asked = (at ? plainRequest : request)(options, (answer) => {
         const parts: Buffer[] = [], heads = onlyHead && answer.statusCode === 200;
-        let size = 0;
+        let size = 0, tail: Buffer = Buffer.alloc(0);
         const tooLong = () => { end(() => { asked.destroy(); fail(new TooLong()); }); };
         if (!heads && Number(answer.headers['content-length'] ?? 0) > most) { tooLong(); return; }
         const whole = (text: Buffer) => { end(() => { done({ status: answer.statusCode ?? 0, headers: answer.headers, body: text }); }); };
         answer.on('data', (part: Buffer) => {
           if (over) return;
+          if (heads) {
+            const window = tail.length ? Buffer.concat([tail, part]) : part;
+            const hit = headEnd(window);
+            if (hit >= 0) {
+              const cut = size - tail.length + hit;
+              if (cut > most) { tooLong(); return; }
+              parts.push(part);
+              const all = Buffer.concat(parts);
+              whole(cut < all.length ? Buffer.from(all.subarray(0, cut)) : all);
+              asked.destroy();
+              return;
+            }
+            tail = Buffer.from(window.subarray(Math.max(0, window.length - 3)));
+          }
           size += part.length; parts.push(part);
-          if (heads) { const all = Buffer.concat(parts), at = headEnd(all); if (at >= 0) { whole(all.subarray(0, at)); asked.destroy(); return; } }
           if (size > most) tooLong();
         }).on('end', () => { if (answer.complete) whole(Buffer.concat(parts)); else broke(); }).on('error', broke).on('close', () => broke());
       });

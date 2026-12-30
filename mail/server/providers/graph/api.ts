@@ -4,6 +4,7 @@
  */
 import { Trouble } from '../imap/words.ts';
 import { NotAllowed, SignedOut, SlowDown } from '../provider.ts';
+import { retryAfter } from '../retry-after.ts';
 import { Broken, TooLong, type Heard, type Line } from './line.ts';
 import { pause, PATIENCE, slow, type Clock, type Meter, type Rank } from './meter.ts';
 import type { Key } from './sign-in.ts';
@@ -52,8 +53,7 @@ function read({ status, body, headers }: Heard): Said {
     if (typeof one?.message === 'string') text = one.message;
     for (let deep = 0; one && deep < 10; deep++) { if (typeof one.code === 'string') reasons.push(one.code); one = one.innerError ?? one.innererror; }
   } catch { /* Only the number then. */ }
-  const after = headers['retry-after'], seconds = Number(after), at = Date.parse(after ?? '');
-  return { status, reasons, text, wait: !after ? null : Number.isFinite(seconds) ? seconds * SECOND : Number.isFinite(at) ? Math.max(SECOND, at - (Date.parse(headers.date ?? '') || Date.now())) : null };
+  return { status, reasons, text, wait: retryAfter(headers['retry-after'], Date.now(), { date: headers.date, min: SECOND }) };
 }
 const isBusy = ({ status, wait }: Said) => status === 429 || status === 509 || (status === 503 && wait !== null);
 
@@ -137,7 +137,7 @@ export class Api {
       const said = read(answer);
       // With a 503 it can have been done all the same. The pause counts then too.
       if (isBusy(said) && !(single && said.status === 503)) { await this.#rest(said.wait, round, signal); continue; }
-      if (said.status >= 500 && said.status !== 507 && !single && round < SICK) { await pause(this.time, (SECOND / 2) * 2 ** round, signal); continue; }
+      if (said.status >= 500 && said.status !== 507 && !single && round < SICK) { await pause(this.time, (SECOND / 2) * 2 ** round * (0.75 + Math.random() * 0.5), signal); continue; }
       throw call.wide && said.status === 403 && said.reasons.some((one) => /AccessDenied/i.test(one)) ? new NotAllowed('Microsoft has to allow this server first to change your automatic reply.', 'Allow it on the page of Microsoft.') : inWords(said);
     }
   }

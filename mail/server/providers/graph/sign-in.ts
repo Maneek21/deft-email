@@ -9,6 +9,7 @@ import { Refusal } from '../../http.ts';
 import type { Net } from '../imap/net.ts';
 import { TooMuch, Trouble } from '../imap/words.ts';
 import { SignedOut } from '../provider.ts';
+import { retryAfter } from '../retry-after.ts';
 import { Line, PAGE, type Heard } from './line.ts';
 
 /**
@@ -44,9 +45,9 @@ const RULES = new Set([50072, 50074, 50076, 50078, 50079, 50097, 50131, 50158, 5
 const CONSENT = new Set([65001, 65004, 90008, 90094, 90095, 90099]);
 
 /** Whatever Microsoft says here is not repeated: it is answered to a request that holds secrets. `began`: a person comes back with a code, and this is no mailbox that was open before. */
-function no({ status, headers, ...rest }: Heard, client: Client, began: boolean): Error {
+function no({ status, headers, ...rest }: Heard, client: Client, began: boolean, now: number): Error {
   const { error, error_codes: codes } = read({ status, headers, ...rest }), numbers = new Set((Array.isArray(codes) ? codes : []).map(Number)), has = (some: Set<number>) => [...numbers].some((one) => some.has(one));
-  if (status === 429 || has(TOO_MANY)) return new TooMuch(Math.min(24 * 60 * 60_000, Math.max(Number(headers['retry-after']) * 1000 || 0, 60_000)), 'Microsoft asks us to wait before we sign in again.', 'Nothing to do. It is tried again by itself.');
+  if (status === 429 || has(TOO_MANY)) return new TooMuch(retryAfter(headers['retry-after'], now, { date: headers.date, min: 60_000, max: 24 * 60 * 60_000 }) ?? 60_000, 'Microsoft asks us to wait before we sign in again.', 'Nothing to do. It is tried again by itself.');
   if (status >= 500 || error === 'temporarily_unavailable' || error === 'server_error' || has(PASSES)) return away();
   // The app of this server, not the person. Nobody is signed out for it.
   if (numbers.has(7000222)) return app('The secret of this server’s app at Microsoft has run out.', 'You are not signed out. Ask the person who runs this server to make a new secret at Microsoft and put it into the settings.');
@@ -67,7 +68,7 @@ const askAdmin = (client: Pick<Client, 'id'>) => new Refusal(403, 'admin-first',
 async function ask(line: Line, client: Client, form: Record<string, string>, now: () => number, signal: AbortSignal): Promise<{ access: Access; refresh: string | null; said: Record<string, unknown> }> {
   if (!client.id) throw app('This server has no app at Microsoft any more.', 'Ask the person who runs this server to put it back.');
   const answer = await line.ask({ to: 'token', method: 'POST', path: `${COMMON}/token`, headers: FORM, body: new URLSearchParams({ client_id: client.id, ...(client.secret === null ? {} : { client_secret: client.secret }), scope: SCOPE, ...form }).toString(), most: LONG, ms: 30_000 }, signal);
-  if (answer.status !== 200) throw no(answer, client, form.grant_type === 'authorization_code');
+  if (answer.status !== 200) throw no(answer, client, form.grant_type === 'authorization_code', now());
   const said = read(answer), token = text(said.access_token);
   if (!token) throw away();
   return { access: { token, until: now() + (Number(said.expires_in) || 3600) * 1000 }, refresh: text(said.refresh_token), said };

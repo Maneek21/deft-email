@@ -24,9 +24,11 @@ export class GmailProvider implements MailProvider {
   readonly can = { labels: true, searchAll: true };
   readonly filesSent = true;
   readonly away: MailProvider['away'] = { read: (signal) => away.read(this.#api, signal), set: (one, signal) => away.set(this.#api, one, signal) };
-  readonly #line: Line; readonly #key: Key; readonly #api: Api; readonly #fill: Fill; readonly #heads: Heads; readonly #drafts: Drafts;
+  readonly #line: Line; readonly #key: Key; readonly #api: Api; readonly #fill: Fill; readonly #heads: Heads; readonly #drafts: Drafts; readonly #meter: Meter; #closed = false;
 
   constructor({ email, signIn, client, net, keep, meter = meterOf(email) }: Settings) {
+    this.#meter = meter;
+    this.#meter.retain();
     this.#line = new Line(net, client.at);
     this.#key = new Key(this.#line, client, signIn, keep, meter.time.now);
     this.#api = new Api(this.#line, this.#key, meter);
@@ -83,5 +85,5 @@ export class GmailProvider implements MailProvider {
   dropLabel(ref: string, signal: AbortSignal) { return drop(this.#api, ref, signal); }
   search(query: string, limit: number, signal: AbortSignal): Promise<Ref[]> { return search(this.#api, query, limit, signal); }
 
-  async close(): Promise<void> { this.#fill.drop(); await this.#key.close(); this.#line.close(); }
+  async close(): Promise<void> { this.#fill.drop(); await this.#key.close(); this.#line.close(); if (!this.#closed) { this.#closed = true; this.#meter.release(); } }
 }

@@ -5,6 +5,7 @@
 import { randomBytes } from 'node:crypto';
 import { Trouble } from '../imap/words.ts';
 import { NotAllowed, SignedOut, SlowDown } from '../provider.ts';
+import { retryAfter } from '../retry-after.ts';
 import { Broken, type Heard, type Line } from './line.ts';
 import { pause, PATIENCE, slow, UNITS, type Clock, type Meter, type Rank } from './meter.ts';
 import type { Key } from './sign-in.ts';
@@ -40,12 +41,12 @@ const SMALL = 1024 * 1024;
 export const LARGEST = 36_700_160;
 
 type Said = { status: number; reason: string; text: string; wait: number | null };
-function read(status: number, body: Buffer | string, after: string | undefined, now: number): Said {
+function read(status: number, body: Buffer | string, after: string | undefined, now: number, date?: string): Said {
   let reason = '', text = '';
   try { const { error } = JSON.parse(body.toString()) as { error?: { message?: string; status?: string; errors?: { reason?: string }[] } }; reason = error?.errors?.[0]?.reason ?? error?.status ?? ''; text = error?.message ?? ''; } catch { /* Only the number then. */ }
   // The time stands in the head, or in the words: "User-rate limit exceeded.  Retry after 2026-12-25T10:00:00.000Z".
-  const at = Date.parse(/retry after (\d{4}-\d\d-\d\dT[\d:]+(?:\.\d+)?(?:Z|[+-]\d\d:?\d\d)?)/i.exec(text)?.[1] ?? ''), seconds = Number(after);
-  return { status, reason, text, wait: Number.isFinite(at) ? Math.max(SECOND, at - now) : after && Number.isFinite(seconds) ? seconds * SECOND : null };
+  const at = Date.parse(/retry after (\d{4}-\d\d-\d\dT[\d:]+(?:\.\d+)?(?:Z|[+-]\d\d:?\d\d)?)/i.exec(text)?.[1] ?? '');
+  return { status, reason, text, wait: Number.isFinite(at) ? Math.max(SECOND, at - now) : retryAfter(after, now, { date, min: SECOND }) };
 }
 const BUSY = new Set(['rateLimitExceeded', 'userRateLimitExceeded', 'quotaExceeded', 'dailyLimitExceeded', 'RESOURCE_EXHAUSTED']);
 const isBusy = ({ status, reason }: Said) => status === 429 || (status === 403 && BUSY.has(reason));
@@ -111,13 +112,23 @@ export class Api {
         const body = some.map((at) => { const { method = 'GET', json, ...rest } = calls[at]!, text = json ? JSON.stringify(json) : ''; return `--${mark}\r\nContent-Type: application/http\r\nContent-ID: <c${at}>\r\n\r\n${method} ${address(rest)} HTTP/1.1\r\n${json ? `Content-Type: application/json\r\nContent-Length: ${Buffer.byteLength(text)}\r\n` : ''}\r\n${text}\r\n`; }).join('');
         const answer = await this.#again(some.reduce((sum, at) => sum + cost(at), 0), rank, signal, (token) => { used = token; return this.#line.ask({ to: 'mail', method: 'POST', path: '/batch', headers: { Authorization: `Bearer ${token}`, 'Content-Type': `multipart/mixed; boundary=${mark}` }, body: `${body}--${mark}--\r\n`, most: 16 * 1024 * 1024 }, signal); }, {}, old);
         if (answer.status >= 300) throw inWords(this.#read(answer));
-        const parts = partsOf(answer);
+        const parts = partsOf(answer), readParts = new Map<number, Said>();
+        let anyBusy = false;
+        for (const at of some) {
+          const part = parts.get(at);
+          if (part && part.status >= 300) {
+            const said = read(part.status, part.body, part.after, this.time.now(), part.date);
+            readParts.set(at, said);
+            if (isBusy(said)) anyBusy = true;
+          }
+        }
         for (const at of some) {
           const part = parts.get(at);
           if (part && part.status < 300) { answers.set(at, parse<T>(part.body)); continue; }
-          const said = part && read(part.status, part.body, part.after, this.time.now());
+          const said = readParts.get(at);
           if (said?.status === 401 && (old === undefined || used === old)) { old = used; again.push(at); continue; }
           if (said && isBusy(said)) { busy = true; wait = Math.max(wait ?? 0, pauseOf(said) ?? 0); again.push(at); continue; }
+          if (!said && anyBusy) { again.push(at); continue; }
           // Without an answer of its own, or with one that says that Google is not well: it goes once more with the next round.
           if (!said || said.status >= 500) { const times = sick.get(at) ?? 0; sick.set(at, times + 1); if (times < SICK) { again.push(at); continue; } }
           const error = inWords(said ?? { status: 502, reason: '', text: '', wait: null });
@@ -127,7 +138,7 @@ export class Api {
       }
       left = again;
       if (!left.length) break;
-      if (busy) await this.#rest(wait, round, signal); else if (sick.size) await pause(this.time, (SECOND / 2) * 2 ** Math.min(round, SICK), signal);
+      if (busy) await this.#rest(wait, round, signal); else if (sick.size) await pause(this.time, (SECOND / 2) * 2 ** Math.min(round, SICK) * (0.75 + Math.random() * 0.5), signal);
     }
     return calls.map((_, at) => answers.get(at)!);
   }
@@ -153,7 +164,7 @@ export class Api {
     return slow(ms);
   }
 
-  #read({ status, body, headers }: Heard): Said { return read(status, body, headers['retry-after'], this.time.now()); }
+  #read({ status, body, headers }: Heard): Said { return read(status, body, headers['retry-after'], this.time.now(), headers.date); }
   /** Google can say at the sign-in too that we ask too often. */
   async #token(signal: AbortSignal, not?: string): Promise<string> { try { return await this.#key.token(signal, not); } catch (error) { if (error instanceof SlowDown) this.#meter.hold(error.waitMs); throw error; } }
   /** Pauses that grow: 1, 2, 4, 8, 16 seconds, and a little more so that not all come back together. After the last one it is whoever asked who waits. Everybody waits who asks for this mailbox. */
@@ -180,7 +191,7 @@ export class Api {
       // It has run out, or was taken back. A new one says which.
       if (said.status === 401 && not === undefined) { not = token; if (!fresh) continue; await this.#token(signal, not); throw slow(SECOND); }
       if (isBusy(said)) { await this.#rest(pauseOf(said), round, signal, !fresh); continue; }
-      if (said.status >= 500 && twice && round < SICK) { await pause(this.time, (SECOND / 2) * 2 ** round, signal); continue; }
+      if (said.status >= 500 && twice && round < SICK) { await pause(this.time, (SECOND / 2) * 2 ** round * (0.75 + Math.random() * 0.5), signal); continue; }
       return answer;
     }
   }
@@ -190,12 +201,12 @@ function parse<T>(body: Buffer | string): T {
   try { return JSON.parse(body.toString()) as T; } catch { throw new No('odd-answer', 'We could not read what Google answered.', 'It is tried again by itself.', 502); }
 }
 /** The answers in a batch by the number in their Content-ID. Google puts `response-` before it. */
-function partsOf({ headers, body }: Heard): Map<number, { status: number; after: string | undefined; body: string }> {
-  const mark = /boundary="?([^";]+)"?/i.exec(headers['content-type'] ?? '')?.[1], found = new Map<number, { status: number; after: string | undefined; body: string }>();
+function partsOf({ headers, body }: Heard): Map<number, { status: number; after: string | undefined; date: string | undefined; body: string }> {
+  const mark = /boundary="?([^";]+)"?/i.exec(headers['content-type'] ?? '')?.[1], found = new Map<number, { status: number; after: string | undefined; date: string | undefined; body: string }>();
   if (!mark) return found;
   for (const part of body.toString('utf8').split(`--${mark}`)) {
-    const at = part.search(/\r?\n\r?\n/), id = /^content-id:\s*<response-c(\d+)>/im.exec(at < 0 ? '' : part.slice(0, at))?.[1], inner = part.slice(at).trimStart(), status = /^HTTP\/[\d.]+ (\d{3})/.exec(inner)?.[1], end = inner.search(/\r?\n\r?\n/);
-    if (id && status) found.set(Number(id), { status: Number(status), after: /^retry-after:\s*(\S+)/im.exec(inner.slice(0, end < 0 ? undefined : end))?.[1], body: end < 0 ? '' : inner.slice(end).trim() });
+    const at = part.search(/\r?\n\r?\n/), id = /^content-id:\s*<response-c(\d+)>/im.exec(at < 0 ? '' : part.slice(0, at))?.[1], inner = part.slice(at).trimStart(), status = /^HTTP\/[\d.]+ (\d{3})/.exec(inner)?.[1], end = inner.search(/\r?\n\r?\n/), head = inner.slice(0, end < 0 ? undefined : end);
+    if (id && status) found.set(Number(id), { status: Number(status), after: /^retry-after:\s*([^\r\n]+)/im.exec(head)?.[1]?.trim(), date: /^date:\s*([^\r\n]+)/im.exec(head)?.[1]?.trim(), body: end < 0 ? '' : inner.slice(end).trim() });
   }
   return found;
 }

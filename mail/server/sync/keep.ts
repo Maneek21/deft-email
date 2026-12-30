@@ -335,7 +335,7 @@ export function keep(deps: Deps, mailbox: string): Keeper {
     }
     if (error instanceof SlowDown) {
       // Asked again and again to slow down: each time it waits twice as long as it was told.
-      const pause = Math.min(30 * MINUTE, error.waitMs * 2 ** slow++), { text, fix } = error as { text?: string; fix?: string };
+      const pause = Math.min(60 * MINUTE, error.waitMs * 2 ** slow++), { text, fix } = error as { text?: string; fix?: string };
       if (pause > 2 * MINUTE) health({ state: 'trouble', since, text: text ?? 'Your mail provider asks us to slow down.', fix: fix ?? 'Nothing to do. It goes on by itself.', retryAt: store.now() + pause }, false);
       return wait(pause, false);
     }

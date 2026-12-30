@@ -6,7 +6,7 @@ import { brotliCompressSync, brotliDecompressSync } from 'node:zlib';
 import { Problem } from '../shared/types.ts';
 import { folder } from '../test/help/store.ts';
 import { rig, type Rig } from '../test/help/server.ts';
-import { readBytes, Refusal, type Routes } from './http.ts';
+import { createApp, readBytes, Refusal, type Routes } from './http.ts';
 
 let one: Rig;
 afterEach(async () => { await one.stop(); });
@@ -176,4 +176,26 @@ test('/healthz answers ok without auth or built web assets', async () => {
   expect(res.status).toBe(200);
   expect(res.headers.get('cache-control')).toBe('no-store');
   expect(await res.json()).toEqual({ ok: true });
+});
+
+test('non-GET unknown path answers JSON not-found with security headers', async () => {
+  one = await rig({ page: null });
+  const res = await fetch(`${one.running.url}/no-such-endpoint`, { method: 'POST' });
+  expect(res.status).toBe(404);
+  expect(res.headers.get('cache-control')).toBe('no-store');
+  expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+  expect(Problem.parse(await res.json()).error.code).toBe('not-found');
+});
+
+test('uncaught middleware error answers JSON broken with security headers', async () => {
+  one = await rig({ page: null });
+  const app = createApp(one.deps, { parts: { auth: {}, mailboxes: {}, sync: {}, threads: {}, search: {}, send: {}, replies: {}, rules: {}, deft: {}, agents: {}, store: {} } as never, page: null });
+  app.post('/boom', () => { throw new Error('unexpected secret crash'); });
+  const res = await app.request('/boom', { method: 'POST' });
+  expect(res.status).toBe(500);
+  expect(res.headers.get('cache-control')).toBe('no-store');
+  expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+  const body = Problem.parse(await res.json());
+  expect(body.error.code).toBe('broken');
+  expect(JSON.stringify(body)).not.toContain('unexpected secret crash');
 });

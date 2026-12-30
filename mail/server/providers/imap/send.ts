@@ -52,7 +52,8 @@ async function open(smtp: Smtp, signal: AbortSignal): Promise<Line> {
 /** One step on the line. It ends with its own answer, with the end of the line, or when nobody waits any more. */
 function step(line: Line, signal: AbortSignal, start: (done: (error?: Error | null) => void) => void): Promise<void> {
   return new Promise((resolve, reject) => {
-    const over = (error?: Error | null) => { line.off('error', over).off('end', ended).on('error', () => {}); signal.removeEventListener('abort', stopped); if (error) reject(error); else resolve(); };
+    let settled = false;
+    const over = (error?: Error | null) => { if (settled) return; settled = true; line.off('error', over).off('end', ended).on('error', () => {}); signal.removeEventListener('abort', stopped); if (error) reject(error); else resolve(); };
     // The library may close the line first and give its reason right after: the reason counts.
     const ended = () => setImmediate(() => over(Object.assign(new Error('the line ended'), { code: 'ECONNECTION' })));
     const stopped = () => { over(signal.reason as Error); line.close(); };

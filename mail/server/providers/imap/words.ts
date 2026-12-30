@@ -44,7 +44,9 @@ export function inWords(error: unknown, side: Side, host: string): Error {
   if (it.code === 'ETHROTTLE') return new TooMuch(Math.max(it.throttleReset ?? 0, MINUTE), 'Your mail provider asks us to slow down.', 'Nothing to do. It goes on by itself.');
   if (!auth && /\[OVERQUOTA\b|quota exceeded|over quota/i.test(text) && !/exceeded (command|bandwidth)/i.test(text)) return new Trouble('full', 'Your mailbox is full.', 'Delete some mail or get more space from your mail provider.');
   if (/\[(LIMIT|OVERQUOTA|THROTTLED|INUSE|UNAVAILABLE)\b|exceeded (command|bandwidth)|too many (failed )?(login|auth)|rate limit|try again later/i.test(text) && (auth || side === 'imap')) {
-    return new TooMuch(10 * MINUTE, 'Your mail provider asks us to wait before we sign in again.', 'Nothing to do. It is tried again by itself.');
+    return auth
+      ? new TooMuch(10 * MINUTE, 'Your mail provider asks us to wait before we sign in again.', 'Nothing to do. It is tried again by itself.')
+      : new TooMuch(2 * MINUTE, 'Your mail provider asks us to slow down for a little while.', 'Nothing to do. It is tried again by itself.');
   }
   if (auth && side === 'smtp' && (it.responseCode ?? 535) < 500) return new TooMuch(5 * MINUTE, 'Your mail provider cannot check the sign-in right now.', 'Nothing to do. It is tried again by itself.');
 

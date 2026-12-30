@@ -29,16 +29,32 @@ const SECOND = 1000, DAY = 24 * 60 * MINUTE;
 export const PATIENCE = 20 * SECOND;
 export const slow = (ms: number) => new TooMuch(Math.min(DAY, Math.max(SECOND, ms)), 'Google asks us to slow down.', 'Nothing to do. It goes on by itself.');
 
+const IDLE = 30 * MINUTE;
 type Waiting = { units: number; go(): void; no(error: Error): void };
 export class Meter {
   /** All that is done for this mailbox goes by the same clock. */
   readonly time: Clock; readonly #rows: Record<Rank, Waiting[]> = { person: [], news: [], fill: [] };
   #spent: { at: number; units: number }[] = [];
-  #until = 0; #sending = 0; #evenly = 0; #start = START; #last = 0; #ring: (() => void) | null = null;
-  constructor(time: Clock = clock) { this.time = time; }
+  #until = 0; #sending = 0; #evenly = 0; #start = START; #last = 0; #lastUsed = 0; #holders = 0; #ring: (() => void) | null = null;
+  constructor(time: Clock = clock) { this.time = time; this.#lastUsed = time.now(); }
+  /** Marks this meter as retained by an open provider so idle eviction never splits shared accounting. */
+  retain(): void { this.#holders++; this.#lastUsed = this.time.now(); }
+  /** Releases one provider reference and marks last access time. */
+  release(): void { this.#holders = Math.max(0, this.#holders - 1); this.#lastUsed = this.time.now(); }
+  /** Marks this meter as recently accessed so idle eviction keeps it warm. */
+  touch(now = this.time.now()): void { this.#lastUsed = now; }
+  /** True when unheld, nothing is queued, no throttle or sending cooldown is active, spent entries expired, and idle > 30m. */
+  idle(now = this.time.now()): boolean {
+    if (this.#holders > 0 || this.#ring !== null || now - this.#lastUsed <= IDLE) return false;
+    if (this.#rows.person.length || this.#rows.news.length || this.#rows.fill.length) return false;
+    if (this.#until > now || this.#sending > now) return false;
+    const last = this.#spent.at(-1);
+    return !last || last.at + MINUTE <= now;
+  }
 
   /** Waits until this much may be used. Whoever is asked for by a person goes before everything else. While Google wants a long pause nobody waits in here: whoever asks hears at once how long it still is. */
   turn(units: number, rank: Rank, signal: AbortSignal): Promise<void> {
+    this.#lastUsed = this.time.now();
     return new Promise((done, fail) => {
       if (signal.aborted) { fail(signal.reason as Error); return; }
       const row = this.#rows[rank], one: Waiting = { units, go: () => { signal.removeEventListener('abort', stop); done(); }, no: (error) => { signal.removeEventListener('abort', stop); fail(error); } };
@@ -49,9 +65,9 @@ export class Meter {
     });
   }
   /** Google asked us to wait. Nobody goes before that is over, also whoever comes later. */
-  hold(ms: number): void { this.#until = Math.max(this.#until, this.#now() + Math.min(DAY, ms)); this.#look(); }
+  hold(ms: number): void { const now = this.#now(); this.#lastUsed = now; this.#until = Math.max(this.#until, now + Math.min(DAY, ms)); this.#look(); }
   /** The same for sending alone: Google has a limit for that too, and everything else goes on. */
-  holdSending(ms: number): void { this.#sending = Math.max(this.#sending, this.#now() + Math.min(DAY, ms)); }
+  holdSending(ms: number): void { const now = this.#now(); this.#lastUsed = now; this.#sending = Math.max(this.#sending, now + Math.min(DAY, ms)); }
   /** How long nothing may be asked, in whole milliseconds. */
   get rests(): number { return Math.ceil(Math.max(0, this.#until - this.#now())); }
   /** How long nothing may be sent, in milliseconds. */
@@ -89,4 +105,17 @@ export class Meter {
 }
 /** Two people here can have connected the same mailbox, and a new sign-in is tried while the old one still works. Google counts them together. */
 export const meters = new Map<string, Meter>();
-export const meterOf = (email: string): Meter => { const key = email.trim().toLowerCase(); let one = meters.get(key); if (!one) meters.set(key, one = new Meter()); return one; };
+/** Drops meters that have been idle for over 30 minutes with no active work or cooldowns. */
+export function evictIdleMeters(now?: number): number {
+  let dropped = 0;
+  for (const [key, meter] of meters) if (meter.idle(now ?? meter.time.now())) { meters.delete(key); dropped++; }
+  return dropped;
+}
+export const meterOf = (email: string): Meter => {
+  if (meters.size > 32) evictIdleMeters();
+  const key = email.trim().toLowerCase();
+  let one = meters.get(key);
+  if (!one) meters.set(key, one = new Meter());
+  else one.touch();
+  return one;
+};

@@ -211,6 +211,8 @@ export function createApp(deps: Deps, options: AppOptions): Hono {
     for (const [name, value] of Object.entries({ ...head.all, ...more })) if (!response.headers.has(name)) answer.headers.set(name, value);
     return answer;
   };
+  app.onError((error) => finish(refuse(error), head.api));
+  app.notFound(() => finish(problem(new Refusal(404, 'not-found', 'There is no such address on this server.')), head.api));
 
   for (const [key, route] of Object.entries(api)) {
     const name = key as keyof Api;
