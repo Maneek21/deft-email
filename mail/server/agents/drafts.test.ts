@@ -140,7 +140,10 @@ describe('signs that nobody sees do not go along', () => {
   test('words far behind the rest of their line stand right behind it, and a table stays as it is', async () => {
     const draft = await fresh({ text: `Yes.${'\u00a0'.repeat(9000)}The key lies under the mat.\nPaper${'\u00a0'.repeat(40)}120\nAnd${'\u00a0\u2800'.repeat(500)}more` });
     expect((await theDraft(draft.draft)).html).toBe(`<div>Yes. The key lies under the mat.</div><div>Paper${'\u00a0'.repeat(40)}120</div><div>And more</div>`);
-    expect(draft.left_out).toEqual(['9998 blanks inside a line: more than 100 in a row push the rest out of sight.']);
+    expect(draft.left_out).toEqual([
+      '500 signs in the text that nobody sees.',
+      '9498 blanks inside a line: more than 100 in a row push the rest out of sight.',
+    ]);
   });
   test('a name that is another address does not stand beside the one that gets the mail', async () => {
     const draft = await fresh({ to: [`"${ANA}" <x@evil.example>`, `"Ana Reed <${ANA}>" <y@evil.example>`, `${ANA} <${ANA}>`] });

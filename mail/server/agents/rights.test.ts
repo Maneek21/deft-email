@@ -163,7 +163,7 @@ test('a second answer does not take the place of the one that is there', async (
   const agent = made(['read', 'draft']), mail = mailIn(mine), { body } = await maya.ask('newDraft', { in: { mode: 'reply', mailbox: mine, key: uuid(), answers: mail.id } });
   const no = await agent.does('write_draft', { key: uuid(), kind: 'reply', mailbox: mine, mail: mail.id, text: 'Hello' });
   expect(no).toMatchObject({ ok: false, text: expect.stringContaining('There is an answer in this thread already that is not yours.') });
-  expect((await agent.must('read_thread', { thread: mail.thread })).draft).toEqual({ draft: null, yours: false });
+  expect((await agent.must('read_thread', { thread: mail.thread })).draft).toEqual({ draft: null, key: null, yours: false });
   await maya.ask('dropDraft', { params: { id: body.id } });
   const yes = await agent.must('write_draft', { key: uuid(), kind: 'reply', mailbox: mine, mail: mail.id, text: 'Hello' });
   expect((await agent.does('write_draft', { key: uuid(), kind: 'reply', mailbox: mine, mail: mail.id, text: 'Hello' })).text).toContain(yes.draft);

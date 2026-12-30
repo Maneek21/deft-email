@@ -74,12 +74,13 @@ export const COMMANDS: Command[] = [
   { id: 'forward', name: 'Forward', keys: ['f'], group: 'Write', run: () => compose('forward'), ready: answers },
   // The editor has its own keys. They stand here for the map.
   { id: 'send', name: 'Send', keys: ['mod+Enter'], group: 'Write', run: () => {}, ready: () => false, hidden: true },
+  { id: 'send-archive', name: 'Send and archive', keys: ['mod+shift+e'], group: 'Write', run: () => {}, ready: () => false, hidden: true },
   { id: 'send-later', name: 'Send later', keys: ['mod+shift+Enter'], group: 'Write', run: () => {}, ready: () => false, hidden: true },
 
   { id: 'defty', name: 'Ask Defty', keys: ['d'], group: 'With Deft', run: askDefty, ready: () => open() && Boolean(mail.deft?.defty) },
-  { id: 'task', name: 'Make a task', keys: ['t'], group: 'With Deft', run: () => { const [id] = targets(); if (id) set({ overlay: { kind: 'task', id } }); }, ready: any },
+  { id: 'task', name: 'Make a task', keys: ['t'], group: 'With Deft', run: () => { const [id] = targets(), some = id === seen() ? selected() : undefined; if (id) set({ overlay: { kind: 'task', id, ...(some ? { picked: { text: some.text, message: mail.threads.get(id)?.messages[some.message]?.id ?? null } } : {}) } }); }, ready: any },
   { id: 'save', name: 'Save to Knowledge', keys: ['shift+s'], group: 'With Deft', run: () => { const id = seen(), some = selected(); if (id) set({ overlay: { kind: 'save', id, ...(some ? { picked: { text: some.text, message: mail.threads.get(id)?.messages[some.message]?.id ?? null } } : {}) } }); }, ready: open },
-  { id: 'event', name: 'Make an event', keys: [], group: 'With Deft', run: () => { const id = seen(); if (id) set({ overlay: { kind: 'event', id } }); }, ready: open },
+  { id: 'event', name: 'Make an event', keys: ['shift+e'], group: 'With Deft', run: () => { const id = seen(); if (id) set({ overlay: { kind: 'event', id } }); }, ready: open },
   { id: 'note', name: 'Write a private note', keys: ['shift+n'], group: 'With Deft', run: writeNote, ready: open },
   { id: 'details', name: 'Show or hide details', keys: ['i'], group: 'With Deft', run: showDetails, ready: open },
 
