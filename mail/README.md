@@ -12,7 +12,7 @@ Read and answer your own mail next to your work in Deft. Email runs on your own 
 ## Start it for the first time
 
 1. **Get Node.js.** Open [nodejs.org/en/download](https://nodejs.org/en/download), choose the version marked LTS and the installer for your computer, and press Next until it is done. *Nothing new opens. That is right.* If you have Node.js 22, 24 or 26 already, the newest of its kind is good.
-2. **Get Email.** [Download Email, version 0.1.2](https://github.com/Maneek21/deft-email/archive/refs/tags/mail-v0.1.2.zip). It is a first version, to try Email out. The green button **Code** on the page of Email gives you what is being worked on, so leave that one. Unpack the file: on Windows right-click it and choose **Extract All**, on a Mac double-click it. *You see a folder whose name begins with `deft-email`.* Put it where it can stay, for example into Documents.
+2. **Get Email.** [Download Email, version 0.2.0](https://github.com/Maneek21/deft-email/archive/refs/tags/mail-v0.2.0.zip). It is a first version, to try Email out. The green button **Code** on the page of Email gives you what is being worked on, so leave that one. Unpack the file: on Windows right-click it and choose **Extract All**, on a Mac double-click it. *You see a folder whose name begins with `deft-email`.* Put it where it can stay, for example into Documents.
 3. **Start it.** Open the folder, then the folder `mail` in it. On Windows there is often a second folder with the same name inside the first: open that one too, and `mail` is there.
    - Windows: double-click **Start Email**. If Windows warns about a file from the internet, press **More info**, then **Run anyway**.
    - Mac: open the program **Terminal**, type `sh` and a space, pull the file `start.sh` into that window, and press Enter.
@@ -150,7 +150,7 @@ You need the server of your Deft or another one, with Docker, 1 GB of free memor
 2. **Get Email.** On the server type:
 
    ```sh
-   git clone -c advice.detachedHead=false --branch mail-v0.1.2 https://github.com/Maneek21/deft-email
+   git clone -c advice.detachedHead=false --branch mail-v0.2.0 https://github.com/Maneek21/deft-email
    cd deft-email/mail
    ```
 
@@ -172,9 +172,40 @@ You need the server of your Deft or another one, with Docker, 1 GB of free memor
      }
      ```
 
+   - *nginx:* keep buffering off for `/api/events` and allow attachments up to 35 MB:
+
+     ```nginx
+     server {
+       listen 443 ssl http2;
+       server_name email.team.example;
+       client_max_body_size 35m;
+
+       location /api/events {
+         proxy_pass http://127.0.0.1:8790;
+         proxy_http_version 1.1;
+         proxy_set_header Connection "";
+         proxy_set_header Host $host;
+         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+         proxy_set_header X-Forwarded-Proto $scheme;
+         proxy_buffering off;
+         proxy_read_timeout 3600s;
+       }
+
+       location / {
+         proxy_pass http://127.0.0.1:8790;
+         proxy_http_version 1.1;
+         proxy_set_header Host $host;
+         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+         proxy_set_header X-Forwarded-Proto $scheme;
+       }
+     }
+     ```
+
+   - *Traefik (Docker labels):* add `compose.same-machine.yml` or attach your proxy network and route `Host(\`email.team.example\`)` to container port `8790` (Traefik streams SSE without buffering by default; ensure TLS is enabled on the entrypoint).
+
    - *Caddy in a container beside Deft:* add the same to its file, but with `reverse_proxy email:8790`, and start that container again: `docker restart` and its name, as `docker ps` shows it. Then type here `echo COMPOSE_FILE=compose.yml:compose.same-machine.yml >> .env`
    - *No proxy on this server:* type `echo COMPOSE_PROFILES=caddy >> .env`. Email brings its own. The ports 80 and 443 must be open and free.
-5. **Start it.** The first time this takes a few minutes.
+5. **Start it.** The first time this takes a few minutes. To pull a published prebuilt image instead of building from source, add `COMPOSE_FILE=compose.yml:compose.release.yml` to `.env` first (combine with `:compose.same-machine.yml` when needed).
 
    ```sh
    docker compose up -d --wait
@@ -208,6 +239,7 @@ You can also show Email inside of your Deft, beside its own menu: see [below](#e
 - **It says that it cannot find the network `deft_default`:** `docker network ls` shows how the network of your Deft is called. Add `DEFT_NETWORK=` and that name to `.env`.
 - **Mail servers in your own network:** Email only goes to public ones. Name yours in `.env`: `DEFT_EMAIL_PRIVATE_HOSTS=mail.team.example`.
 - **"Sign in with Google" in place of app passwords:** [make an app at Google](docs/google.md) and add `DEFT_EMAIL_GOOGLE_ID=` and `DEFT_EMAIL_GOOGLE_SECRET=`.
+- **Block MCP agents from Gmail OAuth mailboxes:** add `DEFT_EMAIL_GMAIL_API_AGENTS=off` to `.env` (keeps app-password IMAP and Microsoft mailboxes open to agents; see [agents](docs/agents.md)).
 - **Mailboxes at Outlook.com, Hotmail or Microsoft 365:** [make an app at Microsoft](docs/microsoft.md) and add `DEFT_EMAIL_MICROSOFT_ID=` and `DEFT_EMAIL_MICROSOFT_SECRET=`.
 
 ## Email inside Deft
@@ -219,7 +251,7 @@ Email can stand inside of Deft, with Deft's menu beside it. Your Deft has a part
 3. **Type on your server what the window shows,** but take the first line from here. With it you get exactly this version, and not what is being worked on. They are the steps from above, with your addresses filled in:
 
    ```sh
-   git clone -c advice.detachedHead=false --branch mail-v0.1.2 https://github.com/Maneek21/deft-email
+   git clone -c advice.detachedHead=false --branch mail-v0.2.0 https://github.com/Maneek21/deft-email
    cd deft-email/mail
    echo DEFT_URL=https://team.example >> .env
    echo DEFT_EMAIL_URL=https://email.team.example >> .env
@@ -268,8 +300,8 @@ Each version has a name, and this guide names the newest one. So read it [here](
 3. **Take the new version:**
 
    ```sh
-   git fetch origin tag mail-v0.1.2 &&
-   git checkout mail-v0.1.2 &&
+   git fetch origin tag mail-v0.2.0 &&
+   git checkout mail-v0.2.0 &&
    docker compose up -d --build --wait
    ```
 

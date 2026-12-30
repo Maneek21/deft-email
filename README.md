@@ -1,4 +1,30 @@
-# Email developer preview for Deft
+# Deft Email
+
+Read and answer your mail next to your chat, tasks, and pages in Deft.
+
+**Active product: [`mail/`](mail/README.md) — version `mail-v0.2.0`.** This is the self-contained Gen-2 Email client (Node.js/Hono, encrypted SQLite, React 19, and stateless MCP) supporting Gmail, Microsoft 365 / Outlook (Graph API), and generic IMAP/SMTP.
+
+## Ways to run it
+
+- **Team server (Docker — recommended):** Run alongside Deft on your server with HTTPS so every member of your workspace can use it from any browser or phone. Start with [For whoever runs it for a team](mail/README.md#for-whoever-runs-it-for-a-team).
+- **Inside Deft (`0.3.0-preview.174+`):** Embed Email beside Deft's sidebar under **Settings → Apps → Runs on your own server**. See [Email inside Deft](mail/README.md#email-inside-deft).
+- **Own computer (local personal / trial):** Run locally on Windows, macOS, or Linux with Node.js LTS. Your mail, drafts, and passwords stay on your computer. See [Start it for the first time](mail/README.md#start-it-for-the-first-time).
+
+## Gen-2 Documentation
+
+- [Setup & daily guide](mail/README.md)
+- [Server design & security boundaries](mail/docs/design.md)
+- [MCP agents (`POST /mcp`)](mail/docs/agents.md)
+- [Gmail OAuth setup](mail/docs/google.md) · [Microsoft Graph setup](mail/docs/microsoft.md)
+- [Release process](mail/docs/new-version.md) · [Roadmap](ROADMAP.md)
+
+---
+
+## Legacy Gen-1 Developer Preview (`app/` & `runtime/`)
+
+> The sections below document the earlier, frozen Author Kit preview (`v1.9.0-preview.35`). New deployments should use [`mail/`](mail/README.md) (`mail-v0.2.0`) above.
+
+### Email developer preview for Deft
 
 Email is an independently built, sideloaded App and a separately deployed Email Runtime. It demonstrates a complex connected app built with the public Deft Author Kit: Gmail, reviewed sending, private drafts and files, native Tasks, and governed Knowledge capture.
 

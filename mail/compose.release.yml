@@ -1,0 +1,7 @@
+# Pulls the published multi-arch image from GHCR instead of building from source on the server.
+# Use with compose.yml:
+#   COMPOSE_FILE=compose.yml:compose.release.yml
+services:
+  email:
+    build: !reset null
+    image: ghcr.io/maneek21/deft-email:${DEFT_EMAIL_VERSION:-0.2.0}

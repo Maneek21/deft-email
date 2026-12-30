@@ -70,7 +70,7 @@ export async function rig(options: Options & { path?: string; deft?: FakeDeft; c
   /** Set `clock.ahead` to let time pass for the server and for Deft. */
   const clock = { ahead: 0 }, now = () => Date.now() + clock.ahead;
   const deft = options.deft ?? await startFakeDeft({ now });
-  const config: Config = { url: 'http://localhost:8790', deft: { url: deft.url, api: deft.url }, workspace: null, host: '127.0.0.1', port: 0, ...filesIn(place.path), backups: null, google: null, microsoft: null, net: {}, ...options.config };
+  const config: Config = { url: 'http://localhost:8790', deft: { url: deft.url, api: deft.url }, workspace: null, host: '127.0.0.1', port: 0, ...filesIn(place.path), backups: null, google: null, microsoft: null, net: {}, gmailApiAgents: true, ...options.config };
   const lines: string[] = [];
   /** How `/mcp` puts a question to the routes. It is given to nobody but that part, so it is kept when that part is first asked. */
   let ask: Ask | null = null;

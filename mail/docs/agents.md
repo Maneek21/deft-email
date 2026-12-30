@@ -30,6 +30,8 @@ When Email runs on your own computer, only programs on that computer find it, an
 
 **A Gmail mailbox that you connected with "Sign in with Google"** uses Google's API. From 1 February 2027 [Google's terms for AI tools](https://workspace.google.com/terms/ai-tools/) let agents in there only through Google's own tools, or when an admin of your Google Workspace has certified this server. With an app password Email does not use that API. Google has not said yet whether its terms cover that.
 
+Owners who run Email for a team can enforce this centrally by setting `DEFT_EMAIL_GMAIL_API_AGENTS=off` in `.env`. That refuses new agent keys for Gmail OAuth mailboxes and hides existing ones from `/mcp`, while leaving app-password IMAP, Microsoft Graph, and human access working normally.
+
 ## Five things to ask it
 
 - "Sort my inbox and write drafts for what I can answer in a minute."

@@ -19,6 +19,8 @@ export type Config = {
   microsoft: { id: string; secret: string | null; at?: string } | null;
   /** Mail servers in a private network that may be used, by name. Every other one must have a public address. Tests also bring their own names and authority here. */
   net: Net;
+  /** Whether MCP agents may open mailboxes connected via Google's Gmail OAuth API (see Google Workspace AI Tools terms effective 1 Feb 2027). */
+  gmailApiAgents: boolean;
   /** A made-up push service on this machine, for tests only. Nothing that the owner sets leads here. */
   push?: Net & { ports: string[] };
 };
@@ -65,6 +67,12 @@ export function readConfig(env: Record<string, string | undefined>): Config {
   const at = made('GOOGLE', url);
   // A program on one's own computer has nowhere to hide a secret, so Microsoft does without one there: https://learn.microsoft.com/en-us/entra/identity-platform/msal-client-applications. A server for others has to have it.
   const id = env.DEFT_EMAIL_MICROSOFT_ID, microsoft = id && !env.DEFT_EMAIL_MICROSOFT_SECRET && onThisMachine(url) ? { id, secret: null } : app('MICROSOFT'), there = made('MICROSOFT', url);
+  const rawGmailAgents = env.DEFT_EMAIL_GMAIL_API_AGENTS?.trim().toLowerCase();
+  const gmailApiAgents = !rawGmailAgents || rawGmailAgents === 'on' || rawGmailAgents === 'true' || rawGmailAgents === '1'
+    ? true
+    : rawGmailAgents === 'off' || rawGmailAgents === 'false' || rawGmailAgents === '0'
+      ? false
+      : (() => { throw new CannotStart('DEFT_EMAIL_GMAIL_API_AGENTS must be on or off.'); })();
   return {
     url,
     deft: env.DEFT_API_URL ? { url: deft, api: address('DEFT_API_URL', env.DEFT_API_URL, { docker: env.DEFT_EMAIL_IN_DOCKER === 'yes' }), named: true } : { url: deft, api: deft },
@@ -75,5 +83,6 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     backups: env.DEFT_EMAIL_BACKUPS ? resolve(env.DEFT_EMAIL_BACKUPS) : null,
     google: google && at ? { ...google, at } : google, microsoft: microsoft && there ? { ...microsoft, at: there } : microsoft,
     net: { allowPrivate: (env.DEFT_EMAIL_PRIVATE_HOSTS ?? '').split(',').map((one) => one.trim()).filter(Boolean) },
+    gmailApiAgents,
   };
 }

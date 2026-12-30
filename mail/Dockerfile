@@ -28,5 +28,5 @@ ENV NODE_ENV=production DEFT_EMAIL_IN_DOCKER=yes HOME=/data DEFT_EMAIL_HOST=0.0.
 VOLUME ["/data", "/key", "/backups"]
 EXPOSE 8790
 USER 10001:10001
-HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --start-interval=1s CMD ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8790/"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --start-interval=1s CMD ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8790/healthz"]
 CMD ["node", "dist/server/main.js"]

@@ -2,7 +2,7 @@
  * Every five minutes a copy of the workspace file goes to a folder the owner of the server chose, best on another disk.
  * The copy is encrypted with the same key. The master key itself is never in it: it must be kept somewhere else.
  */
-import { existsSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync, statSync, statfsSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import type { z } from 'zod';
@@ -14,12 +14,22 @@ import type { Copy } from './copy.ts';
 import { holdFiles } from './files.ts';
 
 export const EVERY = 5 * 60_000;
+export const LOW_DISK = 500 * 1024 * 1024;
 const HOUR = 60 * 60_000, DAY = 24 * HOUR;
 const NAME = /^email-(\d{4})-(\d\d)-(\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z\.backup$/;
 const nameAt = (at: number) => `email-${new Date(at).toISOString().replace(/[:.]/g, '-')}.backup`;
 /** What is left of a copy of ours that was not finished. Whatever else lies in the folder is not ours to touch. */
 const unfinished = (name: string) => { const ours = /^(.*)\.part(-wal|-shm|-journal)?$/.exec(name)?.[1]; return ours !== undefined && timeOf(ours) !== null; };
 export const timeOf = (name: string): number | null => { const m = NAME.exec(name); return m ? Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]!, +m[6]!, +m[7]!) : null; };
+
+const defaultFreeBytes = (dir: string): number | null => {
+  try {
+    const s = statfsSync(dir);
+    return Number(s.bavail) * Number(s.bsize);
+  } catch {
+    return null;
+  }
+};
 
 type Status = z.input<typeof api.server.out>;
 export type Backup = { status(): Status; /** Makes one that holds everything written before this call. */ run(): Promise<void>; start(): void; stop(): Promise<void> };
@@ -37,12 +47,21 @@ export function tooOld(names: string[], now: number): string[] {
   return drop;
 }
 
-export function createBackup(config: Pick<Config, 'data' | 'backups'>, store: Store, version: string, log: (line: string) => void): Backup {
+export function createBackup(config: Pick<Config, 'data' | 'backups'>, store: Store, version: string, log: (line: string) => void, freeBytes: (dir: string) => number | null = defaultFreeBytes): Backup {
   const to = config.backups;
   let lastAt: number | null = null, gone = 0, failed: string | null = null, full: string | null = null, running: Promise<void> | null = null, timer: NodeJS.Timeout | undefined;
   const there = () => to !== null && existsSync(to) && statSync(to).isDirectory();
   // A disk that was not there at the start can come later, so this is looked at each time.
   const sameDisk = () => there() && (statSync(to!).dev === statSync(config.data).dev || (resolve(to!) + sep).startsWith(resolve(config.data) + sep));
+  const lowDisk = (): string | null => {
+    const dataFree = freeBytes(config.data);
+    if (dataFree !== null && dataFree < LOW_DISK) return `The disk of ${config.data} is almost full (less than 500 MB free). Make room on it.`;
+    if (there() && !sameDisk()) {
+      const backupFree = freeBytes(to!);
+      if (backupFree !== null && backupFree < LOW_DISK) return `The disk of ${to} is almost full (less than 500 MB free). Make room on it.`;
+    }
+    return null;
+  };
   const words = ({ code = '' }: { code?: string }) => (code === 'NOFOLDER' ? `The folder ${to} is not there. Is its disk connected?` : /ENOSPC|SQLITE_FULL/.test(code) ? `The disk of ${to} is full. Make room on it.`
     : /EACCES|EPERM|EROFS|SQLITE_(CANTOPEN|READONLY)/.test(code) ? `The server may not write to ${to}. Give it the right to.` : `The backup to ${to} failed (${code || 'no reason given'}).`);
   // A folder that can not be read is a warning, and no reason to stop anybody from reading their mail.
@@ -89,6 +108,8 @@ export function createBackup(config: Pick<Config, 'data' | 'backups'>, store: St
   return {
     run,
     start() {
+      const low = lowDisk();
+      if (low) log(low);
       if (!to) { log('No backup is set up. Set DEFT_EMAIL_BACKUPS to a folder on another disk.'); return; }
       if (failed) log(failed);
       if (sameDisk()) log(`The backups lie on the same disk as the data (${to}). When that disk is lost, both are. Choose a folder on another disk.`);
@@ -99,11 +120,14 @@ export function createBackup(config: Pick<Config, 'data' | 'backups'>, store: St
     status() {
       const same = sameDisk();
       const late = lastAt === null || store.now() - lastAt > 3 * EVERY;
+      const low = lowDisk();
       return {
         version, restoredAt: store.restoredAt(),
         backup: {
           to, lastAt, sameDisk: same, missing: gone,
-          problem: !to ? 'No backup is set up. The owner of the server sets DEFT_EMAIL_BACKUPS to a folder on another disk.' : failed ?? (late ? 'There is no fresh backup yet.' : gone ? `${gone === 1 ? 'One file is' : `${gone} files are`} missing in the backup, and in the data folder too. Only an earlier copy of that folder can still have ${gone === 1 ? 'it' : 'them'}.` : same ? 'The backups lie on the same disk as the data. When that disk is lost, both are.' : null),
+          problem: !to
+            ? (low ?? 'No backup is set up. The owner of the server sets DEFT_EMAIL_BACKUPS to a folder on another disk.')
+            : failed ?? (late ? 'There is no fresh backup yet.' : gone ? `${gone === 1 ? 'One file is' : `${gone} files are`} missing in the backup, and in the data folder too. Only an earlier copy of that folder can still have ${gone === 1 ? 'it' : 'them'}.` : low ?? (same ? 'The backups lie on the same disk as the data. When that disk is lost, both are.' : null)),
         },
       };
     },

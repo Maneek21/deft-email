@@ -169,3 +169,11 @@ test('bytes are counted while they come', async () => {
   await expect(readBytes(new Request('http://x/', { method: 'POST', body: stream(), duplex: 'half' }), 5000)).rejects.toMatchObject({ code: 'too-large' });
   expect((await readBytes(new Request('http://x/', { method: 'POST', body: 'abc' }), 5000)).length).toBe(3);
 });
+
+test('/healthz answers ok without auth or built web assets', async () => {
+  one = await rig({ page: null });
+  const res = await fetch(`${one.running.url}/healthz`);
+  expect(res.status).toBe(200);
+  expect(res.headers.get('cache-control')).toBe('no-store');
+  expect(await res.json()).toEqual({ ok: true });
+});

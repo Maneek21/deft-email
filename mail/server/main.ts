@@ -88,7 +88,7 @@ export async function start(config: Config, options: Options = {}): Promise<Runn
   const stopping = new AbortController();
   try {
     const inside = new EventEmitter<Inside>().setMaxListeners(0);
-    const access = createAccess(store);
+    const access = createAccess(store, { gmailApiAgents: config.gmailApiAgents });
     const providers = openProviders(config, store, options.fake ?? false);
     const backup = createBackup(config, store, pack.version, log);
     const deps: Deps = { config, store, access, inside, providers, backup, log, stopping: stopping.signal, auth: auth.createAuth({ config, store, access, inside, log }), events: events.createEvents({ store, inside }) };

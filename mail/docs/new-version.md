@@ -17,7 +17,7 @@ It goes up each time and is never used twice. The last part goes up for repairs,
    ```
 
    The program reads it from `package.json`: the window, the settings and what assistants see all take it from there.
-2. In [README.md](../README.md) write the same number into the download, into both ways to install it for a team, and into the update. `npx vitest run test/version.test.ts` names each place that still says something else.
+2. In [README.md](../README.md) write the same number into the download, into both ways to install it for a team, and into the update. Also update the default image version in `mail/compose.release.yml`. `npx vitest run test/version.test.ts` names each place in `README.md` that still says something else.
 3. If the form of the data changed, say so in the pull request, and in the words of the release.
 4. Merge it when all checks are green, also those for Windows, Mac and Linux under "own computer". Then do step 5 at once: until the tag is there, the guide names a version that nobody can fetch.
 5. The page of the pull request names the commit that it was merged as. Write that one in place of `abc1234`: `main` can have gone on meanwhile. Look whether its number is the right one, and tag it:
@@ -30,7 +30,7 @@ It goes up each time and is never used twice. The last part goes up for repairs,
    ```
 
    Push this one tag by its name, and never `git push --tags`.
-6. A release at GitHub is not needed: neither the download nor `u` looks at it. If you want one for the words about what is new, take the existing tag, and leave **Set as the latest release** unticked.
+6. Pushing a `mail-vX.Y.Z` tag automatically triggers [`.github/workflows/mail-release.yml`](../../.github/workflows/mail-release.yml), which verifies the tag matches `mail/package.json`, builds and publishes the multi-arch GHCR image (`ghcr.io/maneek21/deft-email:X.Y.Z` and `X.Y`), smoke-tests container hardening and `/healthz`, and creates/updates the GitHub Release marked **Latest**.
 
 ## What to check then
 
@@ -38,7 +38,8 @@ It goes up each time and is never used twice. The last part goes up for repairs,
 - On a computer with the version before: write a draft, type `u`. The window says the new number, the draft is there, and nobody has to sign in again.
 - Type `u` once more. It says that this is the newest version.
 - On a test server: the steps under "Update" in README.md, and then the way back.
-- Deft has a window that sets Email up, and shows lines to type on the server. They are in the repository of Deft. When they name a version, it has to be this one.
+- `.github/workflows/mail-release.yml` succeeded and `ghcr.io/maneek21/deft-email:<version>` pulls cleanly on `amd64`/`arm64`.
+- Deft has a window that sets Email up, and shows lines to type on the server. They are in `Maneek21/Deft/packages/shared/src/address-apps.ts` (`EMAIL_VERSION`). Update it to match the new tag.
 
 ## Take one back
 

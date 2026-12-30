@@ -176,10 +176,10 @@ function named(will: Names, was: Names | null, access: Access, who: Who): void {
 
 /** Where a request can name a thread. */
 type Named = { params: Record<string, string>; in: { thread?: string | null; ids?: string[]; threads?: { id: string }[] } | undefined };
-export function createAccess(store: Store): Access {
+export function createAccess(store: Store, options: { gmailApiAgents?: boolean } = {}): Access {
   const { db } = store;
-  const mailboxRow = db.prepare<[string], { workspace: string; deft: string; person: string; shared: number }>(
-    'SELECT m.workspace, p.deft, m.person, m.shared FROM mailboxes m JOIN people p ON p.id = m.person WHERE m.id = ?');
+  const mailboxRow = db.prepare<[string], { workspace: string; deft: string; person: string; shared: number; kind: string }>(
+    'SELECT m.workspace, p.deft, m.person, m.shared, m.kind FROM mailboxes m JOIN people p ON p.id = m.person WHERE m.id = ?');
   const shareRow = db.prepare<[string, string], { may: Right }>('SELECT may FROM access WHERE mailbox = ? AND person = ?');
   const agentMailbox = db.prepare<[string, string], { mailbox: string }>('SELECT mailbox FROM agent_mailboxes WHERE agent = ? AND mailbox = ?');
   // A person's own mailboxes first, then the shared ones, each in the order they came.
@@ -200,6 +200,7 @@ export function createAccess(store: Store): Access {
     const has = rightIn(who.person.id, id, row);
     if (!has || RANK[has] < RANK[right]) return false;
     if (who.is === 'person') return true;
+    if (options.gmailApiAgents === false && row.kind === 'gmail') return false;
     // An agent: its own list of mailboxes, never more than its person, and it never manages anything.
     if (right === 'manage' || !agentMailbox.get(who.agent, id)) return false;
     return who.may.includes(right === 'read' ? 'read' : right === 'sort' ? 'file' : 'draft');

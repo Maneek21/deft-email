@@ -267,6 +267,8 @@ export function createApp(deps: Deps, options: AppOptions): Hono {
   });
   // A program that looks here for another way to sign in must not get the page for an answer.
   app.all('/.well-known/*', () => finish(problem(new Refusal(404, 'not-found', 'There is no such address on this server.')), head.api));
+  // Unauthenticated liveness probe for container healthchecks and uptime monitors.
+  app.get('/healthz', () => finish(Response.json({ ok: true }), head.api));
 
   const page = options.page ? readPage(options.page, deps.config.deft.url) : null;
   app.get('*', (c) => {
