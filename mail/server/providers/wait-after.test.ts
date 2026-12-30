@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { retryAfter } from './retry-after.ts';
+import { retryAfter } from './wait-after.ts';
 
 const NOW = Date.UTC(2026, 11, 30, 12, 0, 0);
 

@@ -7,7 +7,7 @@ import type { House, Tokens } from '../../mailboxes/away.ts';
 import type { Net } from '../imap/net.ts';
 import { TooMuch, Trouble } from '../imap/words.ts';
 import { SignedOut } from '../provider.ts';
-import { retryAfter } from '../retry-after.ts';
+import { retryAfter } from '../wait-after.ts';
 import { Line, PAGE, type Heard } from './line.ts';
 
 /** Reads, sends, files, and knows the labels and the addresses to send from. It can not delete for good. `gmail.settings.basic` is not needed: `sendAs.list` takes this one too, says Google's description of the API. */

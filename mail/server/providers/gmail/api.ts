@@ -5,7 +5,7 @@
 import { randomBytes } from 'node:crypto';
 import { Trouble } from '../imap/words.ts';
 import { NotAllowed, SignedOut, SlowDown } from '../provider.ts';
-import { retryAfter } from '../retry-after.ts';
+import { retryAfter } from '../wait-after.ts';
 import { Broken, type Heard, type Line } from './line.ts';
 import { pause, PATIENCE, slow, UNITS, type Clock, type Meter, type Rank } from './meter.ts';
 import type { Key } from './sign-in.ts';

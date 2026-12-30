@@ -9,7 +9,7 @@ import { Refusal } from '../../http.ts';
 import type { Net } from '../imap/net.ts';
 import { TooMuch, Trouble } from '../imap/words.ts';
 import { SignedOut } from '../provider.ts';
-import { retryAfter } from '../retry-after.ts';
+import { retryAfter } from '../wait-after.ts';
 import { Line, PAGE, type Heard } from './line.ts';
 
 /**
