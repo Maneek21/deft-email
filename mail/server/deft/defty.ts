@@ -75,7 +75,7 @@ export async function askDefty(deps: Deps, who: Who, thread: string, { key, mess
     throw no;
   }) as { text?: unknown };
   go();
-  const written = typeof said.text === 'string' ? textFrom(said.text.trim(), []) : '';
+  const left: string[] = [], written = typeof said.text === 'string' ? textFrom(said.text.trim(), left) : '';
   if (!written.trim()) throw noOf(new DeftSaysNo(200, 'NOT_WRITTEN', ''));
 
   const ids = given.mails.map((one) => one.id), since = reply ? given.mails[0]!.at : Math.max(...given.mails.map((one) => one.at));
@@ -89,5 +89,5 @@ export async function askDefty(deps: Deps, who: Who, thread: string, { key, mess
     if (newer(here) || db.prepare('SELECT 1 FROM drafts WHERE thread = ? AND person = ? AND sent_at IS NULL').get(here, me)) throw new NoDraft();
   } }).catch((error: unknown) => { if (error instanceof NoDraft) return null; throw error; });
   const late = newer(look(ids).here);
-  return { text: written, draft, notes: [...given.notes, ...(late ? [`Defty did not read ${whose(late)} latest mail. Look at it before you use this.`] : [])] };
+  return { text: written, draft, notes: [...given.notes, ...(left.length ? [`Removed from Defty's answer: ${left.join(' ')}`] : []), ...(late ? [`Defty did not read ${whose(late)} latest mail. Look at it before you use this.`] : [])] };
 }

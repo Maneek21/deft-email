@@ -4,7 +4,7 @@ import { flushSync } from 'react-dom';
 import { Archive, Ban, Bell, BellOff, BookmarkPlus, BookPlus, CalendarPlus, ChevronLeft, ChevronRight, Clock, CornerUpLeft, Download, FileCode, FolderPlus, Forward, ListFilter, Mail, MailOpen, Mails, MessageSquareText, MoveRight, Pencil, Plus, Printer, ReplyAll, Search, ShieldAlert, SquareCheck, Star, Tag, Trash2 } from 'lucide-react';
 import type { Attachment, Remind, ThreadRow } from '../../../shared/types.ts';
 import { Trouble } from '../data/client.ts';
-import { archive, archiveWord, goTo, lacksStar, markRead, moveTo, show, toggleStar, toInbox, waitsFor } from '../lib/actions.ts';
+import { archive, archiveWord, goTo, lacksStar, markRead, moveTo, show, toggleStar, toInbox, visible, waitsFor } from '../lib/actions.ts';
 import { ask, block, download, hasUnread, original, putLabel, regroup, remind, snooze, toggleLabel } from '../lib/deeds.ts';
 import { fits, seldom } from '../lib/also.ts';
 import { editor } from '../lib/back.ts';
@@ -107,7 +107,7 @@ function Palette() {
     // The window gives the keyboard back first, then the command may take it.
     if (i < commands.length) setTimeout(() => commands[i]!.run(), 0);
     else if (i === commands.length + rows.length) setTimeout(() => { set({ box: null }); searchFor(text.trim()); }, 0);
-    else { const row = rows[i - commands.length]!, where = row.places.find((one) => one !== 'sent') ?? 'sent'; goTo(where, { box: null }); show(row.id, true); }
+    else { const row = rows[i - commands.length]!, where = row.places.find((one) => one !== 'sent') ?? 'sent'; if (!visible().includes(row.id)) goTo(where, { box: null }); show(row.id, true); }
   };
   useEffect(() => { list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }); }, [here]);
   const option = (i: number, key: string, inside: React.ReactNode) => <div key={key} id={`palette-${i}`} role="option" aria-selected={i === here} className="palette-row" onPointerMove={() => { if (here !== i) setHere(i); }} onClick={() => run(i)}>{inside}</div>;
@@ -249,7 +249,7 @@ function Over({ overlay }: { overlay: Overlay }) {
     case 'if-nobody': return <Menu label="Remind me if nobody answers" anchor={overlay.anchor} align="end" onClose={() => set((s) => (s.overlay === overlay ? { overlay: null } : {}))} items={remindItems(overlay.run, overlay.on)} />;
     case 'replies': return <RepliesMenu overlay={overlay} />;
     case 'save-reply': return <SaveReply overlay={overlay} />;
-    case 'task': return <TaskCard id={overlay.id} {...(overlay.kept ? { kept: overlay.kept } : {})} />;
+    case 'task': return <TaskCard id={overlay.id} {...(overlay.picked ? { picked: overlay.picked } : {})} {...(overlay.kept ? { kept: overlay.kept } : {})} />;
     case 'save': return <SaveCard id={overlay.id} {...(overlay.picked ? { picked: overlay.picked } : {})} {...(overlay.kept ? { kept: overlay.kept } : {})} />;
     case 'event': return <EventCard id={overlay.id} {...(overlay.invite ? { invite: overlay.invite } : {})} {...(overlay.kept ? { kept: overlay.kept } : {})} {...(overlay.told ? { told: overlay.told } : {})} />;
     case 'files': return <FilesView files={overlay.files} start={overlay.at} message={overlay.message} thread={overlay.thread} {...(overlay.told ? { told: overlay.told } : {})} />;

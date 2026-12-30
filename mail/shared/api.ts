@@ -244,7 +244,7 @@ export const api = {
   /** "I am writing here." Sent every few seconds while an editor is open; it ends by itself. */
   writing: route({ method: 'POST', path: '/api/threads/:id/writing', by: 'team', in: z.object({ on: z.boolean() }), out: Ok }),
 
-  agents: route({ method: 'GET', path: '/api/agents', by: 'agents', out: z.object({ agents: z.array(Agent) }) }),
+  agents: route({ method: 'GET', path: '/api/agents', by: 'agents', out: z.object({ agents: z.array(Agent), gmailApiAgents: z.boolean() }) }),
   newAgent: route({ method: 'POST', path: '/api/agents', by: 'agents', in: Agent.pick({ name: true, mailboxes: true, may: true }), out: z.object({ agent: Agent, key: z.string(), address: z.string() }) }),
   dropAgent: route({ method: 'DELETE', path: '/api/agents/:id', by: 'agents', out: Ok }),
 /** What the agents of this person did, the newest first. No word of a mail is written down in it: `subject` is the one that the thread has now, for those that this person may read. `draft`: the draft, while it has not gone and the person can open it. `action`: what `undo` can turn around until then, for whoever may, and how many threads it was in all: they can stand on two pages. `tried`: with `refused`. */

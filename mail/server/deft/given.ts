@@ -45,13 +45,14 @@ export async function giveDefty(deps: Deps, person: string, file: MailFile, thre
     const read = await wholeMessage(deps, one.id, person).then((it) => (it.missing === null ? wordsOf(deps, it, one === oldest && quotesAnother(file, one)) : null)).catch((error: unknown) => { if (error instanceof Refusal || error instanceof CannotBuild) return null; throw error; });
     const head = `\n\n[${mark}] Mail ${mails.length + 1}\nFrom: ${nameOf(one)}\nSent: ${new Date(one.at).toUTCString()}\n${read?.left.length ? `What a person does not see of it, or not always: ${said(read.left).join('; ')}\n` : ''}\n`, its = read === null ? '(Its words could not be read.)' : read.text.trim() || '(It has no words.)';
     const fits = signs >= head.length + its.length && bytes >= Buffer.byteLength(head + its), part = fits ? its : firstPart(its, signs - head.length - CUT.length, bytes - Buffer.byteLength(head + CUT)).trimEnd();
-    if (!part) break;
+    if (!part || (!fits && part.length < 50)) break;
     const added = `${head}${part}${fits ? '' : CUT}`;
     text += added; signs -= added.length; bytes -= Buffer.byteLength(added);
     mails.push(one);
     if (read === null) unread.push(one); else if (read.left.some(({ why }) => why === 'some' || why === 'perhaps')) doubtful.push(one);
     if (!fits) { cut = one; break; }
   }
+  if (mails.length === 0) throw new Refusal(409, 'too-long', 'This question is too long for Defty to read.', 'Make your question shorter, or ask about fewer messages.');
   if (unread.length === mails.length) throw new Refusal(409, 'nothing-to-read', 'The words of this mail are not here, so there is nothing for Defty to read.', 'Try again in a few minutes.');
   const n = mails.length;
   return {

@@ -18,7 +18,7 @@ type Shown =
   | { kind: 'files'; files: Attachment[]; at: number; message: string; thread: string; /** What Deft had to say, when the person comes back from there. */ told?: string }
   | { kind: 'leave-list'; message: string; thread: string; way: 'press' | 'mail' | 'page'; to: string; from: string }
   /** `kept`: what stood in the card before, when it is opened again. */
-  | { kind: 'task'; id: string; kept?: TaskDraft } | { kind: 'save'; id: string; picked?: { text: string; message: string | null }; kept?: PageDraft } | { kind: 'event'; id: string; invite?: Invite; kept?: EventDraft; told?: string }
+  | { kind: 'task'; id: string; picked?: { text: string; message: string | null }; kept?: TaskDraft } | { kind: 'save'; id: string; picked?: { text: string; message: string | null }; kept?: PageDraft } | { kind: 'event'; id: string; invite?: Invite; kept?: EventDraft; told?: string }
   /** A time for a mail to go out. */
   | { kind: 'later'; title: string; verb: string; anchor: DOMRect | null; run: (at: number) => void }
   /** When to say that nobody has answered. `on`: what was chosen before, and null takes it away. */
@@ -35,7 +35,7 @@ type Shown =
 export type Toast = { id: number; text: string; fix?: string | null | undefined; undo?: (() => void) | undefined; action?: { label: string; run: () => void } | undefined; /** The actions it speaks of. When one is refused, the message goes. */ acts?: string[]; /** Counts down to this moment behind the text. */ until?: number; /** It asks something, and this is the no. */ no?: true };
 
 /** The settings, at one of their parts. */
-export type SetPart = 'boxes' | 'ways' | 'replies' | 'rules' | 'agents' | 'here';
+export type SetPart = 'boxes' | 'ways' | 'replies' | 'rules' | 'agents' | 'here' | 'server';
 export type State = {
   where: Where; box: string | null; label: string | null;
   current: string | null; /** On a phone the thread takes the whole screen. */ opened: boolean;

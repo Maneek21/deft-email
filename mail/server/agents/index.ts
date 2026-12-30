@@ -23,7 +23,7 @@ const agentsOf = (deps: Pick<Deps, 'store' | 'access'>, person: string): Agent[]
 export const routes = (deps: Deps): Routes<'agents'> => {
   const { store: { db, now }, auth, config } = deps;
   return {
-    agents: ({ who }) => ({ agents: agentsOf(deps, who.person.id) }),
+    agents: ({ who }) => ({ agents: agentsOf(deps, who.person.id), gmailApiAgents: config.gmailApiAgents }),
     newAgent({ who, in: { name, mailboxes, may } }) {
       const called = name.replace(/\s+/g, ' ').trim(), boxes = [...new Set(mailboxes)], rights = (['read', 'file', 'draft'] as const).filter((right) => may.includes(right));
       if (!called || called.length > 60) throw new Refusal(400, 'no-name', 'An agent needs a name of up to 60 letters.', 'Give it one that you know again.');

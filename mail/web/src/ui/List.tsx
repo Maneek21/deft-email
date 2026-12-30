@@ -1,9 +1,9 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { AlertCircle, Archive, ArrowUp, Bell, ChevronDown, ChevronRight, Clock, Paperclip, PenLine, RefreshCw, Search, SquareCheck, Star, X } from 'lucide-react';
+import { AlertCircle, Archive, ArrowUp, Bell, ChevronDown, ChevronRight, Clock, Command, Paperclip, PenLine, RefreshCw, Search, SquareCheck, Star, X } from 'lucide-react';
 import type { Group, Mailbox, ThreadRow } from '../../../shared/types.ts';
 import { fetched } from '../data/client.ts';
 import { archive, archiveWord, checkMail, choose, keepPlace, prune, show, targets, toggleSelect, toInbox, visible } from '../lib/actions.ts';
-import { intoThread } from '../lib/commands.ts';
+import { intoThread, MOD, runCommand } from '../lib/commands.ts';
 import { letters, onLetters } from '../lib/letters.ts';
 import { GROUPS, isRead, itemsOf, placeOf, queries, type Item } from '../lib/lists.ts';
 import { framed, get, mail, maySort, set, useApp, useMail, useToday, whenBack } from '../lib/store.ts';
@@ -269,6 +269,7 @@ export function List() {
       {choosing ? <ChosenBar /> : (
         <div className="list-top">
           <div className="grow">{drawer && search === null ? <button type="button" className="title-button" aria-haspopup="dialog" aria-label={`${name}, ${phone ? 'change mailbox' : 'places and mailboxes'}`} onClick={() => set({ overlay: { kind: phone ? 'boxes' : 'menu' } })}>{title}<ChevronDown size={16} aria-hidden="true" /></button> : title}<SyncLine /></div>
+          {!phone && framed && <IconButton icon={Command} label="Commands" keys={`${MOD} K`} onClick={() => runCommand('palette')} />}
           {!phone && <button type="button" className="btn primary" data-tip="New message" data-keys="C" onClick={() => compose('new')}><PenLine size={14} aria-hidden="true" />New<span className="long-word">message</span></button>}
         </div>
       )}

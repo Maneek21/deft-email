@@ -15,9 +15,10 @@ export function offerFor({ store, auth }: Pick<Deps, 'store' | 'auth'>, person: 
   if (had && !now && Math.abs(store.now() - had.at) < (had.offer ? FRESH : NOTHING)) return { last: had.offer, offer: Promise.resolve(had.offer) };
   const one: Known = { at: store.now(), offer: had?.offer ?? null, asking: null };
   one.asking = (auth.call(person, 'platform_context', {}) as Promise<{ defty_writing?: { provider?: unknown; to?: unknown } }>).then(({ defty_writing: said }) => {
-    one.offer = typeof said?.provider === 'string' && typeof said.to === 'string' ? { provider: said.provider.slice(0, 200), to: said.to } : null;
+    const provider = typeof said?.provider === 'string' ? said.provider.trim().slice(0, 200) : '', to = typeof said?.to === 'string' ? said.to.trim() : '';
+    one.offer = provider.length >= 1 && to.length >= 1 && to.length <= 200 ? { provider, to } : null;
     return one.offer;
-  }).catch(() => { one.at = -Infinity; return one.offer; }).finally(() => { one.asking = null; });
+  }).catch(() => { one.at = store.now() - (one.offer === null ? 0 : FRESH - NOTHING); return one.offer; }).finally(() => { one.asking = null; });
   all.set(person, one);
   return { last: had?.offer, offer: one.asking };
 }

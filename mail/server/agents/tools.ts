@@ -58,12 +58,12 @@ const people = (all: string[] | undefined, left: string[]): Address[] | undefine
   return { ...address, name: '' };
 });
 const DraftShape = z.object({
-  draft: z.string(), revision: z.number().int().describe('Give it back when you change the draft.'), mailbox: z.string(), thread: z.string().nullable(), from: z.string(), text: z.string().describe('What is written, without the signature and the quoted mail. Those come by themselves.'),
+  draft: z.string(), key: z.string().describe('The key this draft was started with. Pass it to "write_draft" to read the latest state.'), revision: z.number().int().describe('Give it back when you change the draft.'), mailbox: z.string(), thread: z.string().nullable(), from: z.string(), text: z.string().describe('What is written, without the signature and the quoted mail. Those come by themselves.'),
   changed_by_person: z.boolean().describe('True: it is theirs now, and you can not change it any more.'), asked_to_send: z.boolean().describe('Every change of yours takes the question back.'), saved_at: z.string(), left_out: z.array(z.string()).describe('What was taken out of what you have just written, because the person would not see it.'),
   [MAIL]: z.object({ subject: z.string(), to: z.array(z.string()), cc: z.array(z.string()), bcc: z.array(z.string()), files: z.array(FileShape) }).describe('In an answer this comes from the mail that is answered.'),
 });
 const draftFor = async (draft: Draft, left: string[] = []): Promise<z.input<typeof DraftShape>> => ({
-  draft: draft.id, revision: draft.revision, mailbox: draft.mailbox, thread: draft.thread, from: draft.from, text: draft.html ? (await seenWordsApart(draft.html)).text : '', changed_by_person: draft.edited, asked_to_send: draft.askedToSend !== null, saved_at: time(draft.savedAt), left_out: left,
+  draft: draft.id, key: draft.key ?? draft.id, revision: draft.revision, mailbox: draft.mailbox, thread: draft.thread, from: draft.from, text: draft.html ? (await seenWordsApart(draft.html)).text : '', changed_by_person: draft.edited, asked_to_send: draft.askedToSend !== null, saved_at: time(draft.savedAt), left_out: left,
   [MAIL]: { subject: words(draft.subject), to: draft.to.map(named), cc: draft.cc.map(named), bcc: draft.bcc.map(named), files: draft.files.map(({ id, name, type, size }) => ({ file: id, name: words(name), type, size })) },
 } as z.input<typeof DraftShape>);
 const own = ({ deps, who }: Call, id: string) => { deps.access.must(who, 'read', { draft: id }); return draftRow(deps, id)!; };
@@ -280,10 +280,12 @@ export const TOOLS: Tool[] = [
       deps.access.must(who, 'reply', { draft: id });
       const row = own(call, id), { to = [], cc = [], bcc = [] } = JSON.parse(row.body) as Partial<Draft>;
       if (![...to, ...cc, ...bcc].length) throw wrong('This draft goes to nobody yet.', 'Say with "change_draft" who gets it.');
-      const draft = askToSend(deps, who, id, words(note.replace(/\s+/g, ' ')));
+      const left: string[] = [], cleanNote = words(plainly(note.replace(/\s+/g, ' '), 'the note', left));
+      if (!cleanNote.trim()) throw wrong('The note has no visible text.', 'Write one line for the person.');
+      const draft = askToSend(deps, who, id, cleanNote);
       tellDevices(deps, draft.mailbox, who.person.id, draft.id);
       wrote(deps, who, 'ask', { mailbox: draft.mailbox, thread: draft.thread, of: id });
-      return draftFor(draft);
+      return draftFor(draft, left);
     },
   }),
 ];

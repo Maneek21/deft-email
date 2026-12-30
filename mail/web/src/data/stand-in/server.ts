@@ -883,7 +883,7 @@ export class StandIn {
       return this.answers(id!);
     },
 
-    agents: () => ({ agents: this.agents }),
+    agents: () => ({ agents: this.agents, gmailApiAgents: true }),
     newAgent: (_, one) => { const agent = { ...one, id: this.id('agent'), madeAt: this.now(), usedAt: null }; this.agents.push(agent); return { agent, key: 'ea_made-up-key-that-opens-nothing-0123456789a', address: 'https://email.example/mcp' }; },
     dropAgent: ({ id }) => { this.agents = this.agents.filter((one) => one.id !== id); return { ok: true }; },
     agentLog: (_, given) => { const from = Number(given?.cursor ?? 0); return { did: this.did.slice(from, from + 50).map((one) => ({ ...one, action: one.action && { ...one.action, undone: this.done.has(`undo ${one.action.id}`) } })), cursor: from + 50 < this.did.length ? String(from + 50) : null }; },

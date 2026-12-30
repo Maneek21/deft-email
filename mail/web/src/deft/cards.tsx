@@ -50,17 +50,19 @@ function useProjects(kept: Project[]) {
   return { all, found, more: places?.moreProjects ?? false, words, setWords, busy, away, again, fits: query ? all.filter((one) => one.name.toLowerCase().includes(query)) : places?.projects ?? [] };
 }
 
-export function TaskCard({ id, kept }: { id: string; kept?: TaskDraft }) {
+export function TaskCard({ id, picked, kept }: { id: string; picked?: { text: string; message: string | null }; kept?: TaskDraft }) {
   const was = useCame<TaskDraft>('task'), row = mail.book.row(id), places = useMail((m) => m.deft), me = useMail((m) => m.me?.person), messages = mail.threads.get(id)?.messages ?? [];
   const [guess] = useState(() => (row && me ? guessTask({ row, messages, me: me.id, people: places?.people ?? [], projects: places?.projects ?? [], labels: row.labels.flatMap((one) => mail.book.labels.get(one)?.name ?? []), now: now() }) : null));
-  const [it, setIt] = useState<TaskDraft>(() => was ?? kept ?? { key: uuid(), title: guess?.title ?? '', who: guess?.who ?? me?.id ?? '', due: guess?.due ? toField(guess.due.day).slice(0, 10) : '', project: guess?.project ?? '', text: '', quote: false, found: [] }), [first] = useState(it);
+  const pickedFrom = picked ? messages.find((one) => one.id === picked.message) ?? lastFrom(messages) : null;
+  const pickedText = picked ? (pickedFrom ? `${nameOf(pickedFrom.from)} wrote on ${DATE.format(pickedFrom.at)}:\n\n${picked.text}` : picked.text) : '';
+  const [it, setIt] = useState<TaskDraft>(() => was ?? kept ?? { key: uuid(), title: guess?.title ?? '', who: guess?.who ?? me?.id ?? '', due: guess?.due ? toField(guess.due.day).slice(0, 10) : '', project: guess?.project ?? '', text: pickedText, quote: Boolean(picked), found: [] }), [first] = useState(it);
   const change = (more: Partial<TaskDraft>) => setIt((old) => ({ ...old, ...more })), choice = useProjects(it.found), project = choice.all.find((one) => one.id === it.project) ?? places?.projects[0], mine = lastFrom(messages), link = lastLine(id, it.key);
   usePlaces();
   const people = places?.people.some((one) => one.id === me?.id) || !me ? places?.people ?? [] : [me, ...places?.people ?? []];
   // What is shown is what is sent. Somebody who is not in the list can not be chosen, and is not sent without a word either.
   const who = people.find((one) => one.id === it.who) ?? people.find((one) => one.id === me?.id);
   /** The words of the mail as the tick has put them there. They are nobody's typing. */
-  const quoted = useRef(''), own = (one: TaskDraft) => ({ ...one, text: one.text === quoted.current ? '' : one.text }), leave = useLeave(was !== undefined || differs(own(it), own(first)), close, 'task', () => card);
+  const quoted = useRef(pickedText), own = (one: TaskDraft) => ({ ...one, text: one.text === quoted.current ? '' : one.text }), leave = useLeave(was !== undefined || differs(own(it), own(first)), close, 'task', () => card);
   // What was edited waits for the tick to come back. Without any words the mail's own stand there.
   const quote = (on: boolean) => { if (on && mine && !it.text.trim()) change({ quote: on, text: quoted.current = quoteOf(mine, DATE.format(mine.at)) }); else change({ quote: on }); };
   const ready = it.title.trim() !== '' && project !== undefined, card: TaskDraft = { ...it, project: project?.id ?? it.project, found: choice.found };
@@ -82,7 +84,7 @@ export function TaskCard({ id, kept }: { id: string; kept?: TaskDraft }) {
       {!places?.projects.length && <NoDeft />}
       <div className="goes">
         <div className="goes-head"><span id="task-text">Text of the task</span>{mine && <label className="check"><input type="checkbox" checked={it.quote} onChange={(event) => quote(event.target.checked)} />Quote the mail</label>}</div>
-        {it.quote && <textarea className="input" rows={7} aria-labelledby="task-text" value={it.text} maxLength={19_000} onChange={(event) => change({ text: event.target.value })} />}
+        {it.quote && <textarea className="input" rows={7} aria-labelledby="task-text" value={it.text} maxLength={19_000} onChange={(event) => change({ text: event.target.value })} onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); save(); } }} />}
         <p className="goes-text">{it.quote && <span className="sr-only">At its end stands: </span>}{link}</p>
       </div>
       <p className="source"><Mail size={14} strokeWidth={1.5} aria-hidden="true" /><span>{project && <>Who sees it: <strong>{project.seenBy}</strong>. </>}{who && who.id !== me?.id && <><strong>{who.name}</strong> gets it, and sees it too. </>}{it.quote ? 'They read the text above, but not the mail itself.' : 'The mail itself stays yours.'}{guess?.due && it.due === toField(guess.due.day).slice(0, 10) && <> Date from “{guess.due.words}”.</>}</span></p>

@@ -1,7 +1,7 @@
 /** The editor and what can stand in its place: two versions to choose from, or a mail that is on its way. In a thread it stands at its foot, for a new message in place of the thread. */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { AlertCircle, Bell, ChevronDown, Clock, ImagePlus, MessageSquareText, Paperclip, Send, Trash2, X } from 'lucide-react';
+import { AlertCircle, Archive, Bell, ChevronDown, Clock, ImagePlus, MessageSquareText, Paperclip, Send, Trash2, X } from 'lucide-react';
 import { nameOutside } from '../../../shared/outside.ts';
 import { bareSubject } from '../../../shared/subject.ts';
 import type { Address, Attachment, Remind, Reply, Thread } from '../../../shared/types.ts';
@@ -9,10 +9,10 @@ import { Trouble } from '../data/client.ts';
 import { addFiles, cancelFile } from '../data/upload.ts';
 import type { Body, Writing as Draft } from '../data/versions.ts';
 import type { Upload } from '../data/uploads.ts';
-import { goTo } from '../lib/actions.ts';
+import { archive, goTo } from '../lib/actions.ts';
 import { editor } from '../lib/back.ts';
 import { MOD, openCommands, type Command } from '../lib/commands.ts';
-import { get, mail, sends, set, toast, useApp, useMail } from '../lib/store.ts';
+import { get, mail, maySort, sends, set, toast, useApp, useMail } from '../lib/store.ts';
 import { firstName, many, nameOf } from '../lib/text.ts';
 import { clock, dayDiff, when, whenIn } from '../lib/time.ts';
 import { Slash, type Typed } from '../replies/Slash.tsx';
@@ -212,8 +212,9 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   const pickRemind = () => set({ overlay: { kind: 'if-nobody', anchor: bell.current?.getBoundingClientRect() ?? null, on: remind, run: (when) => write({ remind: when }) } });
 
   // ── Going ──
+  const threadId = one.body.thread, canArchive = useMail((m) => Boolean(threadId && maySort(threadId, m) && m.book.row(threadId)?.places.includes('inbox')));
   /** `since`: when the person saw the mail that they send, if that was before this press. */
-  const go = (at = hour ?? undefined, since = performance.now() - MOMENT) => {
+  const go = (at = hour ?? undefined, since = performance.now() - MOMENT, archiveAfter = false) => {
     setHour(at ?? null);
     if (at && at <= Date.now()) { setHour(null); return setStop({ id: 'changed', text: 'Not sent. The hour you chose has passed. Choose another one, or press Send again and it goes now.', anyway: false }); }
     // Later than that they can have been somewhere else all the while. So it is said once in any case.
@@ -234,7 +235,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
     const first = all.find((x) => !x.anyway || !accepted.current.has(x.id)) ?? null;
     // What the page said under the answer is what goes, also when the text of the answered mail is there again by then.
     if (!first && quote && mode !== 'forward' && thread?.messages.some((x) => x.id === answers && x.missing)) mail.drafts.write(id, { quote: false });
-    if (!first) { setHour(null); return void sendDraft(id, { sure: now.mayHaveGone !== null, ...(at ? { goAt: at } : {}), ...(count > MANY_PEOPLE ? { people: count } : {}) }); }
+    if (!first) { setHour(null); void sendDraft(id, { sure: now.mayHaveGone !== null, ...(at ? { goAt: at } : {}), ...(count > MANY_PEOPLE ? { people: count } : {}) }).then((ok) => { if (ok && archiveAfter && threadId && maySort(threadId)) archive([threadId]); }); return; }
     setStop(first);
     if (first.id !== 'nobody' && first.id !== 'wrong') return;
     // Said at the line where it is wrong, too.
@@ -253,6 +254,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   const offers = useRef<() => Command[]>(() => []);
   offers.current = () => [
     { id: 'write-link', name: 'Add a link', keys: [], group: 'Write', run: startLink }, { id: 'write-remind', name: 'Remind me if nobody answers', keys: [], group: 'Write', run: pickRemind },
+    ...(canArchive ? [{ id: 'send-archive', name: 'Send and archive', keys: ['mod+shift+e'], group: 'Write' as const, run: () => go(undefined, undefined, true) }] : []),
     ...replies.map((reply): Command => ({ id: `reply-${reply.id}`, name: reply.name, note: 'Saved reply', keys: [], group: 'Write', run: () => call(reply) })), { id: 'save-reply', name: 'Save as reply', keys: [], group: 'Write', run: () => void saveReply() },
   ];
   useLayoutEffect(() => { editor.close = () => leave.current(); editor.commands = () => offers.current(); editor.put = (text) => rich.current.put(text); return () => { editor.close = editor.commands = editor.put = null; }; }, []);
@@ -261,6 +263,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
     if (event.nativeEvent.isComposing) return;
     const line = mod && event.shiftKey && ({ c: 'cc', b: 'bcc' } as const)[event.key.toLowerCase()];
     if (line) on(() => copyTo(line));
+    else if (mod && event.shiftKey && event.key.toLowerCase() === 'e' && canArchive) on(event.repeat ? () => {} : () => go(undefined, undefined, true));
     else if (mod && event.key === 'Enter') on(event.repeat ? () => {} : event.shiftKey ? pickTime : () => go());
     else if (mod && event.key.toLowerCase() === 'k' && (event.target as HTMLElement).closest('[data-editor]')) on(rich.current.marked() ? startLink : openCommands);
     else if (event.key === 'Escape' && !event.defaultPrevented) on(stop && (event.target as HTMLElement).closest('.stop') ? () => { setStop(null); rich.current.focus(); } : close);
@@ -280,7 +283,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   const who = <button type="button" className="who-line" data-whole={whole || undefined} data-tip="Change who gets this" onClick={() => { setCopies(cc.length + bcc.length > 0); setBlind(bcc.length > 0); focusOn('to'); setFull(true); }}><span className="quiet">to</span> {line(to)}{cc.length > 0 && <><span className="quiet">, cc</span> {line(cc)}</>}{bcc.length > 0 && <><span className="quiet">, bcc</span> {line(bcc)}</>}{whole && several > 3 && <span className="quiet">, {several} people</span>}{short && <span className="quiet">{short}</span>}<span className="sr-only">. Change</span></button>;
   const kinds = (): MenuItem[] => (['reply', 'all', 'forward'] as const).map((kind) => ({ label: TITLES[kind], on: mode === kind, run: () => { if (kind === mode || !thread) return; takeIn(); keep(); turnInto(id, kind, thread); const next = mail.drafts.all.get(id)!.body; setFull(kind === 'forward'); if (kind === 'forward') focusOn('to'); setCopies((next.cc ?? []).length > 0); setBlind((next.bcc ?? []).length > 0); setStop(null); } }));
   const kind = thread && mode !== 'new' ? <MenuButton label="Kind of answer" items={kinds} className="mode-button">{TITLES[mode]}<ChevronDown size={12} aria-hidden="true" /></MenuButton> : TITLES[mode];
-  const sendButton = <span className="split"><button type="button" className="btn primary" data-tip="Send" data-keys={`${MOD} Enter`} onClick={() => go()}><Send size={14} aria-hidden="true" />Send</button><button type="button" ref={later} className="btn primary split-more" aria-label="Send later" aria-haspopup="dialog" data-tip="Send later" data-keys={`${MOD} Shift Enter`} onClick={pickTime}>{phone ? <Clock size={16} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}</button></span>;
+  const sendButton = <><span className="split"><button type="button" className="btn primary" data-tip="Send" data-keys={`${MOD} Enter`} onClick={() => go()}><Send size={14} aria-hidden="true" />Send</button><button type="button" ref={later} className="btn primary split-more" aria-label="Send later" aria-haspopup="dialog" data-tip="Send later" data-keys={`${MOD} Shift Enter`} onClick={pickTime}>{phone ? <Clock size={16} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}</button></span>{!phone && canArchive && <IconButton icon={Archive} size={15} className="send-archive" label="Send and archive" keys={`${MOD} Shift E`} onClick={() => go(undefined, undefined, true)} />}</>;
   // Of a shared mailbox others see a name that does not stand beside the address here.
   const outside = box?.shared ? nameOutside(box, senders.find((x) => `${x.mailbox} ${x.email}` === sender)?.name ?? box.sendAs.find((x) => x.email === from)?.name ?? '', mail.me?.person.name ?? '') : null;
   const bellButton = <span ref={bell} className="bell"><IconButton icon={Bell} size={phone ? 20 : 15} label="Remind me if nobody answers" aria-haspopup="dialog" aria-pressed={remind !== null} onClick={pickRemind} /></span>;

@@ -164,3 +164,23 @@ test('while mail is looked through, there is a thread for the mail that comes in
   expect(order.indexOf('mail')).toBeLessThan(2);
 });
 test('it is done apart from the server', async () => { expect(await seenWordsApart('<p>Hello<b style="color:#fff">x</b></p>')).toEqual({ text: 'Hello', left: [{ why: 'colour', letters: 1 }] }); });
+test('transparent or ground-alike text-shadow does not rescue white-on-white text', () => {
+  expect(seen(`<p>Hello</p><p style="color:#fff;text-shadow:0 0 0 transparent">${HIDDEN}</p>`)).toEqual({ text: 'Hello', left: [{ why: 'colour', letters: HIDDEN.replaceAll(' ', '').length }] });
+  expect(seen(`<p>Hello</p><p style="color:#fff;text-shadow:0 0 0 rgba(0,0,0,0), 1px 1px #ffffff">${HIDDEN}</p>`)).toEqual({ text: 'Hello', left: [{ why: 'colour', letters: HIDDEN.replaceAll(' ', '').length }] });
+  // A real contrasting shadow (hex, rgba, hsl) still flags perhaps instead of dropping readable shadowed text.
+  expect(seen(`<p>Hello</p><p style="color:#fff;text-shadow:0 0 2px #000">${HIDDEN}</p>`)).toEqual({ text: `Hello\n\n${HIDDEN}`, left: [{ why: 'perhaps', letters: 0 }] });
+  expect(seen(`<p>Hello</p><p style="color:#fff;text-shadow:0 0 2px rgba(0,0,0,1)">${HIDDEN}</p>`)).toEqual({ text: `Hello\n\n${HIDDEN}`, left: [{ why: 'perhaps', letters: 0 }] });
+  expect(seen(`<p>Hello</p><p style="color:#fff;text-shadow:0 0 2px hsl(0,0%,0%)">${HIDDEN}</p>`)).toEqual({ text: `Hello\n\n${HIDDEN}`, left: [{ why: 'perhaps', letters: 0 }] });
+});
+test('braille pattern blank and Cf format characters are stripped and excluded from visible counts', () => {
+  expect(seen('<p>He\u2800llo\u2066!\u2069</p>')).toEqual({ text: 'Hello!', left: [] });
+  expect(seen('<p style="color:#fff">\u2800\u2800\u2066</p>')).toEqual({ text: '', left: [] });
+  // Contextual joiners (ZWNJ/ZWJ) stay intact.
+  expect(seen('<p>क्‍ष 👩‍👧 می‌خواهم</p>').text).toBe('क्‍ष 👩‍👧 می‌خواهم');
+});
+test('multi-stop background-clip:text with a stop alike to the ground flags perhaps', () => {
+  expect(seen(`<p>Hello</p><p style="background:linear-gradient(#00a,#ffffff);background-clip:text;color:transparent">${HIDDEN}</p>`)).toEqual({ text: `Hello\n\n${HIDDEN}`, left: [{ why: 'perhaps', letters: 0 }] });
+  expect(seen(`<p>Hello</p><p style="background:linear-gradient(#ffffff,#00a);background-clip:text;color:transparent">${HIDDEN}</p>`).left.length).toBeGreaterThan(0);
+  // Both stops contrasting against white remain clean.
+  expect(seen('<p style="background:linear-gradient(#a00,#00a);background-clip:text;color:transparent">Hello</p>')).toEqual({ text: 'Hello', left: [] });
+});

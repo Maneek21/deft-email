@@ -7,7 +7,7 @@ const ICONS: Record<string, LucideIcon> = {
   next: MoveRight, previous: MoveRight, open: MailOpen, back: MoveRight, 'message-next': MoveRight, 'message-previous': MoveRight, unfold: MoveRight, fold: MoveRight,
   select: ListChecks, extend: ListChecks, 'extend-up': ListChecks, all: ListChecks, none: ListChecks, 'all-unread': ListChecks, 'all-read': ListChecks, 'all-starred': ListChecks,
   archive: Archive, 'archive-next': Archive, 'archive-previous': Archive, snooze: Clock, remind: Bell, star: Star, label: Tag, move: MoveRight, read: MailOpen, unread: Mail, spam: ShieldAlert,
-  rule: ListFilter, away: CalendarClock, delete: Trash2, undo: Undo2, more: ListChecks, new: PenLine, reply: CornerUpLeft, replyall: ReplyAll, forward: Forward, send: Send, 'send-later': Clock, defty: Sparkles,
+  rule: ListFilter, away: CalendarClock, delete: Trash2, undo: Undo2, more: ListChecks, new: PenLine, reply: CornerUpLeft, replyall: ReplyAll, forward: Forward, send: Send, 'send-archive': Archive, 'send-later': Clock, defty: Sparkles,
   task: SquareCheck, save: BookPlus, event: CalendarPlus, note: Lock, details: PanelRight, search: Search, palette: Command, check: RefreshCw, dark: Moon, settings: Settings,
   help: CircleHelp, 'write-link': Link, 'write-remind': Bell, 'save-reply': BookmarkPlus, labels: Tag, signature: Settings, 'sign-out': LogOut,
 };

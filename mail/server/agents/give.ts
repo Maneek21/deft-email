@@ -34,7 +34,7 @@ export const ThreadShape = z.object({
   thread: z.string(), version: z.number().int().describe('Give it back when you file the thread.'), mailbox: z.string(), at: Time, unread: z.boolean(), starred: z.boolean(), mails: z.number().int(), files: z.number().int(), places: z.array(z.string()),
   group: z.enum(['needs', 'waiting', 'rest']).describe('needs: it needs the person. waiting: they wait for somebody. rest: everything else.'), due: Time.nullable(), snoozed_until: Time.nullable(), labels: z.array(Label),
   waits_for_answer: z.object({ since: Time, until: Time, over: z.boolean().describe('The person was told that nobody has answered.') }).nullable().describe('The person asked to be told if nobody answers. Only they change that.'),
-  draft: z.object({ draft: z.string().nullable(), yours: z.boolean() }).nullable().describe('An answer is being written: by you, or by the person, and then it has no name here.'),
+  draft: z.object({ draft: z.string().nullable(), key: z.string().nullable(), yours: z.boolean() }).nullable().describe('An answer is being written: by you, or by the person, and then it has no name here.'),
 });
 const Head = z.object({ subject: z.string(), people: People });
 /** What the words of a mail lack, or hold and are not always seen. It is ours, so it stands outside of what comes from the mail. */
@@ -59,11 +59,11 @@ const WHY: Record<Unseen['why'], (letters: number) => string> = {
 // ── Rows ────────────────────────────────────────────────────────
 /** What is in the row of a thread and no word of a stranger. */
 function rowOf(deps: Pick<Deps, 'store'>, who: Agent, row: ThreadRow): z.input<typeof ThreadShape> {
-  const { store } = deps, labels = new Map(store.labels(row.mailbox).map((one) => [one.id, one.name])), own = store.db.prepare('SELECT id FROM drafts WHERE thread = ? AND agent = ? AND sent_at IS NULL ORDER BY saved_at DESC').pluck().get(row.id, who.agent) as string | undefined;
+  const { store } = deps, labels = new Map(store.labels(row.mailbox).map((one) => [one.id, one.name])), own = store.db.prepare('SELECT id, key FROM drafts WHERE thread = ? AND agent = ? AND sent_at IS NULL ORDER BY saved_at DESC').get(row.id, who.agent) as { id: string; key: string } | undefined;
   return {
     thread: row.id, version: row.version, mailbox: row.mailbox, at: time(row.at), unread: row.unread, starred: row.starred, mails: row.count, files: row.files, places: row.places, group: row.group, due: row.due === null ? null : time(row.due), snoozed_until: row.snoozedUntil === null ? null : time(row.snoozedUntil),
     labels: row.labels.map((label) => ({ label, name: words(labels.get(label) ?? '') })), waits_for_answer: row.waits ? { since: time(row.waits.since), until: time(row.waits.until), over: row.waits.back !== null } : null,
-    draft: own ? { draft: own, yours: true } : row.draft ? { draft: null, yours: false } : null,
+    draft: own ? { draft: own.id, key: own.key, yours: true } : row.draft ? { draft: null, key: null, yours: false } : null,
   };
 }
 const headOf = (row: ThreadRow): z.input<typeof Head> => ({ subject: words(row.subject), people: row.people.slice(-10).map((one) => (one.me ? 'me' : named(one))) });
