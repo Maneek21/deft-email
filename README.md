@@ -2,7 +2,7 @@
 
 Read and answer your mail next to your chat, tasks, and pages in Deft.
 
-**Active product: [`mail/`](mail/README.md) — version `mail-v0.2.0`.** This is the self-contained Gen-2 Email client (Node.js/Hono, encrypted SQLite, React 19, and stateless MCP) supporting Gmail, Microsoft 365 / Outlook (Graph API), and generic IMAP/SMTP.
+**Active product: [`mail/`](mail/README.md) — version `mail-v0.3.0`.** This is the self-contained Gen-2 Email client (Node.js/Hono, encrypted SQLite, React 19, and stateless MCP) supporting Gmail, Microsoft 365 / Outlook (Graph API), and generic IMAP/SMTP.
 
 ## Ways to run it
 
@@ -22,7 +22,7 @@ Read and answer your mail next to your chat, tasks, and pages in Deft.
 
 ## Legacy Gen-1 Developer Preview (`app/` & `runtime/`)
 
-> The sections below document the earlier, frozen Author Kit preview (`v1.9.0-preview.35`). New deployments should use [`mail/`](mail/README.md) (`mail-v0.2.0`) above.
+> The sections below document the earlier, frozen Author Kit preview (`v1.9.0-preview.35`). New deployments should use [`mail/`](mail/README.md) (`mail-v0.3.0`) above.
 
 ### Email developer preview for Deft
 

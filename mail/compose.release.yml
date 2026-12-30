@@ -4,4 +4,4 @@
 services:
   email:
     build: !reset null
-    image: ghcr.io/maneek21/deft-email:${DEFT_EMAIL_VERSION:-0.2.0}
+    image: ghcr.io/maneek21/deft-email:${DEFT_EMAIL_VERSION:-0.3.0}
