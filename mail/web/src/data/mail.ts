@@ -5,14 +5,14 @@
 import type { Numbered } from '../../../shared/events.ts';
 import type { Address, DeftLink, DeftPerson, Label, Mailbox, Message, Note, Outgoing, PersonPanel, Reply, Thread, ThreadRow } from '../../../shared/types.ts';
 import { Book, type Press } from './book.ts';
-import { call, load, Trouble, type Ask, type Wire } from './client.ts';
-import { Copy, nameOf, whoIs, wipeCopy, type Me, type Who } from './copy.ts';
+import { call, load, request, Trouble, type Ask, type Wire } from './client.ts';
+import { bringWritten, Copy, nameOf, whoIs, wipeCopy, type Me, type Who } from './copy.ts';
 import { Drafts, type DraftHost } from './drafts.ts';
 import type { Names } from './names.ts';
 import type { Name, Out } from './routes.ts';
 import { before, keyOf, type Before, type Do, type Query, type Seen } from './rows.ts';
 import { Keeper, type Locked, type More, type Session } from './session.ts';
-import type { Listening } from './stream.ts';
+import { listen, type Listening } from './stream.ts';
 import type { Tabs } from './tabs.ts';
 import type { Card } from '../deft/drafts.ts';
 import { Uploads, type UploadHost } from './uploads.ts';
@@ -348,10 +348,29 @@ export class Mail {
   private more() { return (this.more_ ??= load(() => import('./mail-more.ts')).catch((error: unknown) => { this.more_ = null; throw error; })); }
   /** After `me`: the stream, what waits, and the lists that are on the screen. */
   async follow() {
-    const { life } = this, how = await this.more().catch(() => null);
-    if (life !== this.life) return;
-    if (how) await how.follow(this);
-    else setTimeout(() => { if (life === this.life && this.phase === 'in') void this.follow(); }, this.wait(2));
+    this.stream?.stop();
+    clearInterval(this.clock);
+    let last = this.world.now();
+    this.clock = setInterval(() => { const now = this.world.now(), slept = now - last > AWAY; last = now; if (slept) this.back_(); void this.reading('left'); }, this.world.hurry ? 20 : 15_000);
+    const life = this.life;
+    this.stream = listen({
+      after: () => this.event ?? 0,
+      open: (after, signal) => request(this.wire, 'events', { in: { after }, signal }, null),
+      tell: (one) => { if (life === this.life) this.hear(one); },
+      opened: (again) => { if (again && life === this.life) void this.again(false); },
+      cut: (error) => life === this.life && !(error instanceof Trouble && !error.passing && error.status > 0),
+      ...(this.world.hurry ? { wait: () => 5 } : {}),
+    });
+    if (!this.line.up) this.beat_();
+    void this.run();
+    this.drafts.saveAll(); this.uploads.run();
+    this.countAgain();
+    void import('./reading.ts').catch(() => {}); void bringWritten();
+    const others = this.more().then((how) => (life === this.life ? how.others(this) : undefined)).catch(() => {});
+    await Promise.all([...[...this.wanted.values()].map((q) => this.load(q)), others]);
+    void this.fill();
+    for (const part of [import('./out.ts'), import('./saving.ts'), import('./upload.ts'), import('./signing.ts')]) void part.catch(() => {});
+    if (this.copy && this.world.indexedDB) { const { indexedDB, now } = this.world, { who } = this.copy; void import('./tidy.ts').then(({ sweep }) => sweep(indexedDB, who, now())).catch(() => {}); }
   }
   private readDrafts(): Promise<void> { const { life } = this; return this.more().then((how) => (life === this.life ? how.readDrafts(this) : undefined)); }
   /** Waits for the first list of drafts, or for the first one after a cut. */

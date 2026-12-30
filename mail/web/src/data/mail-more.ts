@@ -1,37 +1,9 @@
 /** Post-paint async methods of Mail, loaded out of the initial entry bundle. */
 import type { Mailbox } from '../../../shared/types.ts';
-import { request, Trouble } from './client.ts';
-import { bringWritten, type Me } from './copy.ts';
+import { Trouble } from './client.ts';
+import type { Me } from './copy.ts';
 import type { Mail } from './mail.ts';
-import { listen } from './stream.ts';
 import { pressOf, sends, type Waiting } from './waiting.ts';
-
-const AWAY = 60_000;
-
-export async function follow(m: Mail) {
-  m.stream?.stop();
-  clearInterval(m.clock);
-  let last = m.world.now();
-  m.clock = setInterval(() => { const now = m.world.now(), slept = now - last > AWAY; last = now; if (slept) m.back_(); void m.reading('left'); }, m.world.hurry ? 20 : 15_000);
-  const life = m.life;
-  m.stream = listen({
-    after: () => m.event ?? 0,
-    open: (after, signal) => request(m.wire, 'events', { in: { after }, signal }, null),
-    tell: (one) => { if (life === m.life) m.hear(one); },
-    opened: (reopen) => { if (reopen && life === m.life) void again(m, false); },
-    cut: (error) => life === m.life && !(error instanceof Trouble && !error.passing && error.status > 0),
-    ...(m.world.hurry ? { wait: () => 5 } : {}),
-  });
-  if (!m.line.up) m.beat_();
-  void m.run();
-  m.drafts.saveAll(); m.uploads.run();
-  m.countAgain();
-  void import('./reading.ts').catch(() => {}); void bringWritten();
-  await Promise.all([...[...m.wanted.values()].map((q) => m.load(q)), others(m)]);
-  void m.fill();
-  for (const part of [import('./out.ts'), import('./saving.ts'), import('./upload.ts'), import('./signing.ts')]) void part.catch(() => {});
-  if (m.copy && m.world.indexedDB) { const { indexedDB, now } = m.world, { who } = m.copy; void import('./tidy.ts').then(({ sweep }) => sweep(indexedDB, who, now())).catch(() => {}); }
-}
 
 export async function others(m: Mail) {
   const life = m.life, was = new Map(m.outgoing);

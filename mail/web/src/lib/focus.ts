@@ -22,7 +22,14 @@ export const isTyping = (target: EventTarget | null) => target instanceof HTMLEl
 
 let cmds: Promise<typeof import('./commands.ts')> | null = null;
 let onKey_: ((event: KeyboardEvent) => void) | null = null;
-const loadCommands = () => (cmds ??= load(() => import('./commands.ts')).then((m) => { onKey_ = m.onKey; return m; }).catch((error: unknown) => { cmds = null; throw error; }));
+const pending: KeyboardEvent[] = [];
+let typingAhead = false;
+const loadCommands = () => (cmds ??= load(() => import('./commands.ts')).then((m) => {
+  onKey_ = m.onKey;
+  typingAhead = false;
+  while (pending.length) m.onKey(pending.shift()!);
+  return m;
+}).catch((error: unknown) => { pending.length = 0; typingAhead = false; cmds = null; throw error; }));
 export const warmCommands = () => { void loadCommands().catch(() => {}); };
 export const runCommandSoon = (id: string) => { void loadCommands().then((m) => m.runCommand(id)).catch(() => { toast('Email could not be reached.', { fix: 'Try again in a moment.' }); }); };
 export const onKeySoon = (event: KeyboardEvent) => {
@@ -32,7 +39,15 @@ export const onKeySoon = (event: KeyboardEvent) => {
   const modK = (isMac ? event.metaKey : event.ctrlKey) && event.key.toLowerCase() === 'k';
   if (modK && target?.closest?.('[data-editor]')) return;
   if (isTyping(target) && event.key !== 'Escape' && !modK) return;
-  if (modK || event.key === 'Escape' || event.key === '/') event.preventDefault();
+  if (!modK && !event.altKey && !(isMac ? event.ctrlKey : event.metaKey) && event.key === '/') {
+    event.preventDefault();
+    focusSearch();
+    return;
+  }
+  if (event.key === 'Escape') { typingAhead = false; event.preventDefault(); }
+  else if (modK) event.preventDefault();
+  else if (typingAhead) event.preventDefault();
+  else if (!event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === 'c') { typingAhead = true; event.preventDefault(); }
   const altGraph = event.getModifierState('AltGraph');
   const snap = {
     key: event.key, code: event.code, keyCode: event.keyCode, isComposing: event.isComposing,
@@ -41,7 +56,8 @@ export const onKeySoon = (event: KeyboardEvent) => {
     getModifierState: (k: string) => (k === 'AltGraph' ? altGraph : false),
     preventDefault: () => {},
   } as unknown as KeyboardEvent;
-  void loadCommands().then((m) => m.onKey(snap)).catch(() => {});
+  pending.push(snap);
+  void loadCommands().catch(() => {});
 };
 
 export const composeSoon = (mode: 'new' | 'reply' | 'all' | 'forward', more: Partial<Body> = {}) => { void load(() => import('../write/index.tsx')).then((m) => m.compose(mode, more)).catch(() => { toast('Email could not be reached.', { fix: 'Try again in a moment.' }); }); };
