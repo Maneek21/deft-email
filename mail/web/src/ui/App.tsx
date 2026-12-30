@@ -3,11 +3,10 @@ import { Inbox, Menu as MenuIcon, PenLine, Search, type LucideIcon } from 'lucid
 import { fetched } from '../data/client.ts';
 import { goTo } from '../lib/actions.ts';
 import { leaveThread } from '../lib/back.ts';
-import { focusSearch, onKey } from '../lib/commands.ts';
+import { composeSoon, focusSearch, onKeySoon, warmCommands } from '../lib/focus.ts';
 import { calledBefore, closeOverlay, framed, get, idle, isPhone, mail, mainName, set, theme, toast, unsay, useApp, useMail, useToday, WIDE, WIDER } from '../lib/store.ts';
 import { isRead } from '../lib/lists.ts';
 import { many, names } from '../lib/text.ts';
-import { compose } from '../write/index.tsx';
 import { bringSetup, Setup } from '../setup/index.tsx';
 import { bringMenus, useMedia, usePhone } from './bits.tsx';
 import { ChosenBar, List, Nothing, Results } from './List.tsx';
@@ -22,7 +21,7 @@ const Overlays = part(() => import('./Overlays.tsx'), (it) => it.Overlays, { say
 export const BarItem = ({ icon: Icon, label, run, on }: { icon: LucideIcon; label: string; run: () => void; on?: boolean }) => <button type="button" onClick={run} aria-current={on ? 'page' : undefined}><Icon size={20} strokeWidth={1.5} aria-hidden="true" /><span>{label}</span></button>;
 function BottomBar() {
   const where = useApp((s) => s.where), search = useApp((s) => s.search !== null);
-  return <nav className="bottom" aria-label="Main actions"><BarItem icon={Inbox} label="Inbox" run={() => goTo('inbox')} on={where === 'inbox' && !search} /><BarItem icon={Search} label="Search" run={focusSearch} on={search} /><button type="button" className="bottom-main" onClick={() => compose('new')}><PenLine size={20} strokeWidth={1.7} aria-hidden="true" /><span>Write</span></button><BarItem icon={MenuIcon} label="Places" run={() => set({ overlay: { kind: 'menu' } })} /></nav>;
+  return <nav className="bottom" aria-label="Main actions"><BarItem icon={Inbox} label="Inbox" run={() => goTo('inbox')} on={where === 'inbox' && !search} /><BarItem icon={Search} label="Search" run={focusSearch} on={search} /><button type="button" className="bottom-main" onClick={() => composeSoon('new')}><PenLine size={20} strokeWidth={1.7} aria-hidden="true" /><span>Write</span></button><BarItem icon={MenuIcon} label="Places" run={() => set({ overlay: { kind: 'menu' } })} /></nav>;
 }
 
 /** What happened without a press, for a screen reader. Presses are said by the messages at the foot. */
@@ -70,7 +69,7 @@ function Home() {
   const setup = chosen ?? (empty ? 'connect' : null), over = setup !== null && (phone || empty), canAsk = useMail((m) => Boolean(m.deft?.defty));
   // The panel of Defty has the question and what was typed. While it is open its mail stays under the settings, out of sight.
   const under = useApp((s) => s.asking !== null) && setup !== null;
-  useLayoutEffect(() => { addEventListener('keydown', onKey); return () => removeEventListener('keydown', onKey); }, []);
+  useLayoutEffect(() => { addEventListener('keydown', onKeySoon); warmCommands(); return () => removeEventListener('keydown', onKeySoon); }, []);
   const [calm, setCalm] = useState(false);
   useEffect(() => { idle(() => { for (const one of [Thread, ThreadBar, ChosenBar, SignIn, Overlays, Rail, Results, Nothing, Places, PersonRow]) one.ahead(); bringMenus(); setCalm(true); }); }, []);
   // Once there is something to read, so that nothing of it makes the first list wait.

@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { Archive, Bell, CalendarClock, Clock, Command, FileText, Folder, Inbox, Mails, Menu as MenuIcon, PanelLeftClose, PanelLeftOpen, Send, ShieldAlert, Star, Tag, Trash2, type LucideIcon } from 'lucide-react';
 import type { Label, Where } from '../../../shared/types.ts';
 import { goTo } from '../lib/actions.ts';
-import { MOD, runCommand } from '../lib/commands.ts';
+import { MOD, runCommandSoon } from '../lib/focus.ts';
 import { asksToSend, draftsOf, outgoing, waitingOf, WHERE } from '../lib/lists.ts';
 import { framed, get, LARGE, mail, set, useApp, useMail } from '../lib/store.ts';
 import { Avatar, IconButton, Kbd, LOGO, MenuButton, useMedia } from './bits.tsx';
@@ -50,7 +50,7 @@ export function Sidebar() {
   const toggle = <IconButton icon={wide ? PanelLeftClose : PanelLeftOpen} label={wide ? 'Narrow menu' : 'Wide menu'} onClick={() => set({ wide: !wide })} />;
   return <aside className="sidebar" data-narrow={!wide || undefined} aria-label="Menu">
     <div className="brand">{wide ? <img src={dark ? LOGO.dark : LOGO.light} alt="Deft" height={28} width={92} /> : <img src={LOGO.icon} alt="Deft" height={22} width={27} />}{menu.room && !bare && toggle}</div>
-    {!bare && <button type="button" className={wide ? 'side-search' : 'icon-button'} aria-label={wide ? undefined : 'Commands'} data-tip={wide ? undefined : 'Commands'} data-keys={`${MOD} K`} onClick={() => runCommand('palette')}><Command size={16} strokeWidth={1.5} aria-hidden="true" />{wide && <><span className="grow">Commands</span><Kbd keys={[MOD, 'K']} /></>}</button>}
+    {!bare && <button type="button" className={wide ? 'side-search' : 'icon-button'} aria-label={wide ? undefined : 'Commands'} data-tip={wide ? undefined : 'Commands'} data-keys={`${MOD} K`} onClick={() => runCommandSoon('palette')}><Command size={16} strokeWidth={1.5} aria-hidden="true" />{wide && <><span className="grow">Commands</span><Kbd keys={[MOD, 'K']} /></>}</button>}
     <div className="side-scroll">{bare ? null : wide ? <Places /> : <nav aria-label="Main places" className="places">
       <MainPlaces />
       <button type="button" className="nav-row" aria-label="All places, mailboxes and labels" data-tip="All places, mailboxes and labels" aria-haspopup="dialog" onClick={() => set({ overlay: { kind: 'menu' } })}><MenuIcon size={16} strokeWidth={1.5} aria-hidden="true" /></button></nav>}</div>

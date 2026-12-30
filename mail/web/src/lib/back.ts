@@ -5,9 +5,9 @@
  * and the history follows the page until both say the same.
  */
 import { useLayoutEffect, useRef } from 'react';
-import { putAway } from '../write/index.tsx';
+import { load } from '../data/client.ts';
 import type { Command } from './commands.ts';
-import { asks, closeOverlay, get, isPhone, mail, PHONE, set, subscribe, type State } from './store.ts';
+import { asks, closeOverlay, get, isPhone, mail, PHONE, set, subscribe, toast, type State } from './store.ts';
 
 /** The settings, or a mailbox that is being connected. What was opened out of the settings goes back to them. Without any mailbox there is nothing under it. */
 export const leaveSetup = (): unknown => asks(get().typed, leaveSetup) || set(({ setup }) => ({ setup: (typeof setup === 'object' ? setup?.from : setup === 'connect' && mail.me?.mailboxes.length ? 'settings' : null) ?? null }));
@@ -22,7 +22,7 @@ const LAYERS: { on: (s: State) => boolean; away: () => unknown }[] = [
   // Beside the list a thread covers nothing.
   { on: (s) => isPhone() && s.opened && !s.alone, away: leaveThread },
   { on: (s) => s.asking !== null, away: () => set({ asking: null }) },
-  { on: (s) => s.writing !== null, away: () => (editor.close ?? putAway)() },
+  { on: (s) => s.writing !== null, away: () => (editor.close ? editor.close() : void load(() => import('../write/index.tsx')).then((m) => m.putAway()).catch(() => { toast('Email could not be reached.', { fix: 'Try again in a moment.' }); })) },
   { on: (s) => s.setup !== null, away: leaveSetup },
   // A window that was asked for and is not there yet.
   { on: (s) => s.overlay !== null && !windows.length, away: closeOverlay },

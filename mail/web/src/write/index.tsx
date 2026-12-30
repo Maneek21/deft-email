@@ -7,7 +7,7 @@ import type { Mailbox } from '../../../shared/types.ts';
 import { fetched } from '../data/client.ts';
 import type { Body } from '../data/versions.ts';
 import { show } from '../lib/actions.ts';
-import { isTyping } from '../lib/commands.ts';
+import { isTyping } from '../lib/focus.ts';
 import { calledBefore, get, isPhone, mail, sends, set, subscribe, toast } from '../lib/store.ts';
 
 export type Mode = 'new' | 'reply' | 'all' | 'forward';

@@ -110,13 +110,29 @@ export async function several(api: Api, ids: string[], rank: Rank, signal: Abort
   const messages: RemoteMessage[] = [], later: string[] = [];
   let bytes = 0, done = 0;
   while (done < ids.length && !(done > 0 && enough?.(done, bytes))) {
-    const some = ids.slice(done, done + AT_ONCE), all = await Promise.allSettled(some.map((id) => one(api, id, rank, bytes >= 2 * HELD ? 0 : large, signal))), unsaid: { id: string; why: unknown }[] = [];
-    const wrong = all.flatMap((it) => (it.status === 'rejected' ? [it.reason as unknown] : []));
-    if (wrong.length) throw wrong.find((error) => error instanceof SignedOut) ?? wrong[0];
-    all.forEach((it, i) => {
-      const mail = (it as PromiseFulfilledResult<RemoteMessage | null | Unsaid>).value;
-      if (mail instanceof Unsaid) unsaid.push({ id: some[i]!, why: mail.why }); else if (mail) { messages.push(mail); bytes += mail.raw?.length ?? 0; }
-    });
+    const headOnly = bytes >= 2 * HELD || large === 0;
+    const some = ids.slice(done, done + (headOnly ? 50 : AT_ONCE)), unsaid: { id: string; why: unknown }[] = [];
+    if (headOnly) {
+      try {
+        const all = await api.many<Mail>(some.map((id) => getting(id, 'metadata')), rank, signal);
+        all.forEach((it, i) => {
+          if (it instanceof No) { if (!isGone(it)) unsaid.push({ id: some[i]!, why: it }); }
+          else if (!isHidden(it.labelIds ?? [])) messages.push(remote(it));
+        });
+      } catch (error) {
+        if (isFinal(error, signal)) throw error;
+        if (!done) throw error;
+        return { messages, done, later, broke: error };
+      }
+    } else {
+      const all = await Promise.allSettled(some.map((id) => one(api, id, rank, large, signal)));
+      const wrong = all.flatMap((it) => (it.status === 'rejected' ? [it.reason as unknown] : []));
+      if (wrong.length) throw wrong.find((error) => error instanceof SignedOut) ?? wrong[0];
+      all.forEach((it, i) => {
+        const mail = (it as PromiseFulfilledResult<RemoteMessage | null | Unsaid>).value;
+        if (mail instanceof Unsaid) unsaid.push({ id: some[i]!, why: mail.why }); else if (mail) { messages.push(mail); bytes += mail.raw?.length ?? 0; }
+      });
+    }
     if (unsaid.length === some.length && !await answers(api, [...later, ...some], rank, signal)) { if (!done) throw unsaid[0]!.why; return { messages, done, later, broke: unsaid[0]!.why }; }
     later.push(...unsaid.map(({ id }) => id));
     done += some.length;
@@ -154,6 +170,15 @@ async function since(api: Api, startHistoryId: string, historyTypes: string[], r
 const pointNow = async (api: Api, rank: Rank, signal: AbortSignal): Promise<string> => (await api.ask<{ historyId: string }>({ is: 'profile', path: 'profile' }, rank, signal)).historyId;
 /** Which of Google's hidden labels this mailbox has. */
 const hidden = async (api: Api, rank: Rank, signal: AbortSignal): Promise<string[]> => (await api.ask<{ labels?: { id: string }[] }>({ is: 'labels', path: 'labels' }, rank, signal)).labels?.flatMap(({ id }) => (isHidden([id]) ? [id] : [])) ?? [];
+async function listEach(labels: readonly string[], run: (label: string) => Promise<string[]>): Promise<[string, string[]][]> {
+  const out: [string, string[]][] = [];
+  for (let i = 0; i < labels.length; i += AT_ONCE) {
+    const chunk = labels.slice(i, i + AT_ONCE);
+    const got = await Promise.all(chunk.map(async (label): Promise<[string, string[]]> => [label, await run(label)]));
+    out.push(...got);
+  }
+  return out;
+}
 /**
  * Every mail that is there, the newest first. The pages of a list are made while others change the mailbox: when a mail is deleted for good in between, another one can fall between two pages.
  * The history tells whether that happened. Then it is listed again, and what any of the lists has counts.
@@ -163,7 +188,8 @@ export async function everything(api: Api, rank: Rank, signal: AbortSignal): Pro
   let ids: string[] = [];
   for (let round = 0; round < 4; round++) {
     const began = await pointNow(api, rank, signal);
-    for (const label of await hidden(api, rank, signal)) for (const id of await list(api, { labelIds: label }, rank, signal)) not.add(id);
+    const hiddenLabels = await hidden(api, rank, signal);
+    for (const [, hiddenIds] of await listEach(hiddenLabels, (label) => list(api, { labelIds: label }, rank, signal))) for (const id of hiddenIds) not.add(id);
     ids = await list(api, {}, rank, signal);
     for (const id of ids) found.add(id);
     const { deleted } = await since(api, began, ['messageDeleted'], rank, signal);
@@ -183,7 +209,7 @@ export async function states(api: Api, rank: Rank, signal: AbortSignal): Promise
   const counts = labels.map(({ id }) => id).filter((label) => isOwn(label) || ['INBOX', 'SENT', 'SPAM', 'TRASH', 'UNREAD', 'STARRED'].includes(label)), lists = new Map(counts.map((label) => [label, new Set<string>()]));
   for (let round = 0, due = counts; due.length && round < 4; round++) {
     const began = round ? await pointNow(api, rank, signal) : first;
-    for (const label of due) for (const id of await list(api, { labelIds: label }, rank, signal)) lists.get(label)!.add(id);
+    for (const [label, labelIds] of await listEach(due, (one) => list(api, { labelIds: one }, rank, signal))) for (const id of labelIds) lists.get(label)!.add(id);
     const { deleted, lost } = await since(api, began, ['labelRemoved', 'messageDeleted'], rank, signal);
     due = deleted.size ? counts : counts.filter((label) => lost.has(label));
   }

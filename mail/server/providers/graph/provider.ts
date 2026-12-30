@@ -43,8 +43,8 @@ export class GraphProvider implements MailProvider {
   async check(signal: AbortSignal) {
     // First alone: when the sign-in is over, one question is enough to know it.
     const sendAs = await this.#sendAs(signal);
-    await this.#folders.now('person', signal);
-    this.largest = await this.#limit(sendAs[0]!.email, signal);
+    const [, largest] = await Promise.all([this.#folders.now('person', signal), this.#limit(sendAs[0]!.email, signal)]);
+    this.largest = largest;
     return { email: sendAs[0]!.email, sendAs, labels: this.#folders.give() };
   }
   /** The main address first, then the others of the mailbox: https://learn.microsoft.com/en-us/graph/api/resources/user. Personal accounts have no list of them there. */

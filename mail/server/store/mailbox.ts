@@ -113,6 +113,25 @@ CREATE INDEX messages_loose ON messages (topic, at) WHERE loose = 1;
 `, `
 -- Since when it is in this file. What a person did since then they did to this very mail, whatever it was called.
 ALTER TABLE messages ADD COLUMN came INTEGER NOT NULL DEFAULT 0;
+`, `
+-- Order search and deepening without full table scans.
+CREATE INDEX IF NOT EXISTS messages_by_at ON messages (at DESC, id);
+CREATE INDEX IF NOT EXISTS messages_partial_at ON messages (at DESC) WHERE whole = 0;
+-- Skip rebuilding sums when updated columns hold the same values.
+DROP TRIGGER sums_from;
+DROP TRIGGER sums_to;
+CREATE TRIGGER sums_from BEFORE UPDATE OF thread, place, unread, starred, labels, mine, head ON messages
+  WHEN OLD.thread IS NOT NEW.thread OR OLD.place IS NOT NEW.place OR OLD.unread IS NOT NEW.unread
+    OR OLD.starred IS NOT NEW.starred OR OLD.labels IS NOT NEW.labels OR OLD.mine IS NOT NEW.mine OR OLD.head IS NOT NEW.head
+  BEGIN
+  UPDATE sums SET n = sums.n - a.n, unread = sums.unread - a.unread FROM adds a WHERE a.id = OLD.id AND sums.thread = a.thread AND sums.what = a.what;
+END;
+CREATE TRIGGER sums_to AFTER UPDATE OF thread, place, unread, starred, labels, mine, head ON messages
+  WHEN OLD.thread IS NOT NEW.thread OR OLD.place IS NOT NEW.place OR OLD.unread IS NOT NEW.unread
+    OR OLD.starred IS NOT NEW.starred OR OLD.labels IS NOT NEW.labels OR OLD.mine IS NOT NEW.mine OR OLD.head IS NOT NEW.head
+  BEGIN
+  INSERT INTO sums SELECT thread, what, n, unread FROM adds WHERE id = NEW.id ON CONFLICT DO UPDATE SET n = n + excluded.n, unread = unread + excluded.unread;
+END;
 `];
 
 /** What the reader of mail made of one message. The store keeps it and does not look into `parts`. */
@@ -360,6 +379,10 @@ export class MailFile {
     const row = this.#here('SELECT * FROM messages WHERE name = ?').get(id) as Row | undefined;
     return row ? stored(row) : null;
   }
+  messageById(id: number): StoredMessage | null {
+    const row = this.#here('SELECT * FROM messages WHERE id = ?').get(id) as Row | undefined;
+    return row ? stored(row) : null;
+  }
   byRef(ref: string): StoredMessage | null {
     const row = this.#here('SELECT * FROM messages WHERE ref = ?').get(ref) as Row | undefined;
     return row ? stored(row) : null;
@@ -417,10 +440,11 @@ export class MailFile {
     }).immediate();
   }
   labels(): Label[] {
-    return (this.#here('SELECT id, kind, name, color FROM labels ORDER BY name COLLATE NOCASE').all() as Pick<Label, 'id' | 'kind' | 'name' | 'color'>[]).map((label) => {
-      const color = this.#there('SELECT color FROM label_colors WHERE label = ?').get(label.id) as { color: string } | undefined;
-      return { ...label, mailbox: this.mailbox, color: color?.color ?? label.color, unread: total(this.counts(`label:${label.id}`)).unread };
-    });
+    const rows = this.#here('SELECT id, kind, name, color FROM labels ORDER BY name COLLATE NOCASE').all() as Pick<Label, 'id' | 'kind' | 'name' | 'color'>[];
+    if (!rows.length) return [];
+    const colors = new Map((this.#there('SELECT label, color FROM label_colors WHERE mailbox = ?').all(this.mailbox) as { label: string; color: string }[]).map((one) => [one.label, one.color]));
+    const unread = new Map((this.#here("SELECT list, sum(unread) AS unread FROM counts WHERE list LIKE 'label:%' GROUP BY list").all() as { list: string; unread: number }[]).map((one) => [one.list, one.unread]));
+    return rows.map((label) => ({ ...label, mailbox: this.mailbox, color: colors.get(label.id) ?? label.color, unread: unread.get(`label:${label.id}`) ?? 0 }));
   }
   labelRef(id: string): string | null { return (this.#here('SELECT ref FROM labels WHERE id = ?').get(id) as { ref: string } | undefined)?.ref ?? null; }
   /** Where the sync stands: small values under names the sync chooses. */
@@ -584,7 +608,9 @@ export class MailFile {
   #hangsOn(row: Row): { id: number; near: number } | null {
     // Spam goes with nothing. What was put there later stays where it was.
     if (row.remote_place === 'spam') return row.hangs !== null && this.#mail(row.hangs) ? { id: row.hangs, near: row.near! } : null;
-    const one = paired(row), fits = (id: number, judge: typeof goesWith) => judge(one, paired(this.#mail(id)!));
+    const seen = new Map<number, Paired>([[row.id, paired(row)]]);
+    const pairOf = (id: number) => { let it = seen.get(id); if (!it) { it = paired(this.#mail(id)!); seen.set(id, it); } return it; };
+    const one = pairOf(row.id), fits = (id: number, judge: typeof goesWith) => judge(one, pairOf(id));
     const named = this.#here(`SELECT m.id, n.near FROM names n JOIN messages m ON m.message_id = n.id WHERE n.message = ? AND m.id <> n.message AND m.remote_place <> 'spam' AND m.keyed = 0 ORDER BY n.near, ${RANK}`).all(row.id) as { id: number; near: number }[];
     for (const some of Map.groupBy(named, (it) => it.near).values()) { const able = some.filter(({ id }) => fits(id, goesWith)); if (able.length) return able.find(({ id }) => fits(id, goesTo)) ?? able[0]!; }
     if (row.message_id !== null) {

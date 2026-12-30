@@ -72,7 +72,7 @@ export async function find(deps: Pick<Deps, 'store'>, mailbox: string, terms: Te
     });
   };
   const allowed = (id: number) => (!here || here.has(id)) && (!text || text.few !== null || text.has(id)) && !not.some((one) => one.has(id));
-  const load = (id: number): StoredMessage | null => { const row = sql(file, 'SELECT name FROM messages WHERE id = ?').get(id) as { name: string } | undefined; return row ? file.message(row.name) : null; };
+  const load = (id: number): StoredMessage | null => file.messageById(id);
 
   // The newest first. A few hits are fetched and put in order; for many it is quicker to walk along the time and to look at who is among them.
   const steps = function* (): Generator<{ id: number; at: number }[]> {
