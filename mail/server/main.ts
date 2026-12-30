@@ -88,7 +88,7 @@ export async function start(config: Config, options: Options = {}): Promise<Runn
   const stopping = new AbortController();
   try {
     const inside = new EventEmitter<Inside>().setMaxListeners(0);
-    const access = createAccess(store);
+    const access = createAccess(store, { gmailApiAgents: config.gmailApiAgents });
     const providers = openProviders(config, store, options.fake ?? false);
     const backup = createBackup(config, store, pack.version, log);
     const deps: Deps = { config, store, access, inside, providers, backup, log, stopping: stopping.signal, auth: auth.createAuth({ config, store, access, inside, log }), events: events.createEvents({ store, inside }) };
@@ -99,14 +99,25 @@ export async function start(config: Config, options: Options = {}): Promise<Runn
       const one = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, () => done(one)) as Server;
       one.once('error', (error: NodeJS.ErrnoException) => fail(error.code === 'EADDRINUSE' ? new CannotStart(`Port ${config.port} is taken by another program. Stop it, or choose another port with DEFT_EMAIL_PORT.`) : error));
     });
-    ending.push(() => new Promise<void>((done) => { server.close(() => done()); server.closeAllConnections(); }));
+    const closeHttp = () => new Promise<void>((done) => {
+      server.close(() => done());
+      server.closeIdleConnections?.();
+    });
+    let stoppingHttp: Promise<void> | undefined;
     backup.start();
     for (const part of Object.values(parts)) { const end = part.start?.(deps); if (end) ending.push(end); }
     let stopped: Promise<void> | undefined;
     return {
       deps, url: `http://${config.host.includes(':') ? `[${config.host}]` : config.host}:${(server.address() as AddressInfo).port}`,
-      // The last thing begun is the first to end, and the files are closed when nobody writes any more.
-      stop: () => stopped ??= (async () => { stopping.abort(); for (const end of ending.reverse()) await end(); store.close(); })(),
+      // Stop accepting new requests first, let in-flight work and parts finish, then close lingering sockets and files.
+      stop: () => stopped ??= (async () => {
+        stopping.abort();
+        stoppingHttp ??= closeHttp();
+        for (const end of ending.reverse()) await end();
+        server.closeAllConnections();
+        await stoppingHttp;
+        store.close();
+      })(),
     };
   } catch (error) {
     stopping.abort();
@@ -121,7 +132,11 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
     const config = readConfig(process.env);
     const running = await start(config);
     console.log(`Email is ready at ${config.url} (listening on ${running.url}). It belongs to ${config.deft.url}.`);
-    const stop = () => { running.stop().then(() => process.exit(0), () => process.exit(1)); };
+    const stop = () => {
+      const watchdog = setTimeout(() => { console.error('Shutdown exceeded 20s; exiting.'); process.exit(1); }, 20_000);
+      watchdog.unref();
+      running.stop().then(() => { clearTimeout(watchdog); process.exit(0); }, () => { clearTimeout(watchdog); process.exit(1); });
+    };
     process.once('SIGINT', stop).once('SIGTERM', stop);
   } catch (error) {
     // Words for the owner of the server. Anything else is a fault and shows where it is.

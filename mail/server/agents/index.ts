@@ -29,6 +29,7 @@ export const routes = (deps: Deps): Routes<'agents'> => {
       if (!called || called.length > 60) throw new Refusal(400, 'no-name', 'An agent needs a name of up to 60 letters.', 'Give it one that you know again.');
       if (!boxes.length) throw new Refusal(400, 'no-mailbox', 'This agent has no mailbox.', 'Choose at least one.');
       if (!rights.length) throw new Refusal(400, 'no-right', 'This agent may do nothing.', 'Choose at least one thing that it may do.');
+      if (!config.gmailApiAgents && boxes.some((id) => deps.store.mailbox(id)?.kind === 'gmail')) throw new Refusal(403, 'gmail-agents-off', 'The owner of this server has switched off agents for mailboxes connected through Google.', 'Connect the mailbox with an app password, or ask the owner of the server.');
       const { key, hash } = auth.newKey(), id = newId('a');
       db.transaction(() => {
         if ((db.prepare('SELECT count(*) FROM agents WHERE person = ? AND ended_at IS NULL').pluck().get(who.person.id) as number) >= AGENTS) throw new Refusal(409, 'many-agents', `You have ${AGENTS} agents already.`, 'End one that you do not use any more.');

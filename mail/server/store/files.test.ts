@@ -201,7 +201,7 @@ describe('the backup', () => {
     expect(readdirSync(join(filesFolder(backups), 'letters'))).toEqual(['one.txt']);
   });
 
-  test('a file that is dropped while the backup is made still goes along', async () => {
+  test('a file that is dropped while the backup is made still goes along', { timeout: 60_000 }, async () => {
     const one = backup();
     let needed = 0;
     // The file goes a little later each time, until the copy was quicker at least once, however slow the computer is.

@@ -50,9 +50,16 @@ export function useSaving(form: RefObject<HTMLElement | null>): { busy: boolean;
   const [busy, turn] = useState(false), at = useRef<Element | null>(null), here = useRef(true);
   useEffect(() => { here.current = true; return () => { here.current = false; halt(); }; }, []);
   useLayoutEffect(() => {
-    // Meanwhile it is in the window, and Escape and Tab do there what they always do.
-    const box = form.current?.closest<HTMLElement>('.dialog'), was = at.current as HTMLElement | null;
-    if (busy) { box?.focus({ preventScroll: true }); return; }
+    // Meanwhile it is in the window, and Escape and Tab do there what they always do. Inline forms fall back to the form element itself so Space cannot scroll the page off it.
+    const dialog = form.current?.closest<HTMLElement>('.dialog');
+    const box = dialog ?? form.current;
+    const was = at.current as HTMLElement | null;
+    if (busy) {
+      if (box && !dialog && !box.hasAttribute('tabindex')) { box.setAttribute('tabindex', '-1'); box.dataset.busyTab = ''; }
+      box?.focus({ preventScroll: true });
+      return;
+    }
+    if (box && 'busyTab' in box.dataset) { box.removeAttribute('tabindex'); delete box.dataset.busyTab; }
     at.current = null;
     if (was?.isConnected && (document.activeElement === document.body || document.activeElement === box)) was.focus({ preventScroll: true });
   }, [busy, form]);

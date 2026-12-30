@@ -29,6 +29,12 @@ describe('addresses', () => {
   });
   test('a setting that is there and empty is not set', () => {
     expect(read({ DEFT_API_URL: '', DEFT_EMAIL_WORKSPACE: '', DEFT_EMAIL_URL: '', DEFT_EMAIL_PORT: '', DEFT_EMAIL_HOST: '', DEFT_EMAIL_GOOGLE_ID: '', DEFT_EMAIL_GOOGLE_SECRET: '', DEFT_EMAIL_PRIVATE_HOSTS: '' }))
-      .toMatchObject({ url: 'http://127.0.0.1:8790', deft: { api: 'https://team.example' }, workspace: null, port: 8790, host: '127.0.0.1', google: null, net: { allowPrivate: [] } });
+      .toMatchObject({ url: 'http://127.0.0.1:8790', deft: { api: 'https://team.example' }, workspace: null, port: 8790, host: '127.0.0.1', google: null, net: { allowPrivate: [] }, gmailApiAgents: true });
+  });
+  test('DEFT_EMAIL_GMAIL_API_AGENTS defaults on, accepts on/off aliases, and rejects other values', () => {
+    expect(read({}).gmailApiAgents).toBe(true);
+    for (const on of ['', 'on', 'ON', 'true', '1']) expect(read({ DEFT_EMAIL_GMAIL_API_AGENTS: on }).gmailApiAgents, on).toBe(true);
+    for (const off of ['off', 'OFF', 'false', '0']) expect(read({ DEFT_EMAIL_GMAIL_API_AGENTS: off }).gmailApiAgents, off).toBe(false);
+    expect(no({ DEFT_EMAIL_GMAIL_API_AGENTS: 'maybe' })).toBe('DEFT_EMAIL_GMAIL_API_AGENTS must be on or off.');
   });
 });

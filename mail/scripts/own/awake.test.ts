@@ -64,7 +64,7 @@ async function wire(to: number) {
 test.each(['at once', 'a moment later'])('after a night asleep new mail comes, though every line to the mail server is dead: the network is there %s, with the same address', async (when) => {
   const path = mkdtempSync(join(tmpdir(), 'deft-email-')), deft = await startFakeDeft(), imap = await fakeImap(), smtp = await fakeSmtp(), line = await wire(imap.port), clock = { at: 0, net: 'x' };
   imap.can = PLAIN;
-  const running = await start({ url: 'http://127.0.0.1:8790', deft: { url: deft.url, api: deft.url }, workspace: null, host: '127.0.0.1', port: 0, ...filesIn(path), backups: null, google: null, microsoft: null, net: testNet() }, { page: null, log: () => {} });
+  const running = await start({ url: 'http://127.0.0.1:8790', deft: { url: deft.url, api: deft.url }, workspace: null, host: '127.0.0.1', port: 0, ...filesIn(path), backups: null, google: null, microsoft: null, net: testNet(), gmailApiAgents: true }, { page: null, log: () => {} });
   const { inside, store } = running.deps, renew = () => { for (const id of store.db.prepare('SELECT id FROM mailboxes').pluck().all() as string[]) inside.emit('mailbox', id); };
   const end = watch(renew, { now: () => Date.now() + clock.at, net: () => clock.net }, 50, 1000);
   try {

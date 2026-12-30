@@ -1,0 +1,213 @@
+name: Mail client release
+
+# Publishes a multi-arch GHCR image and GitHub Release for each `mail-v*` tag.
+# Tags `v1.9.0-preview.*` belong to the legacy app/ and runtime/ preview and are ignored.
+on:
+  push:
+    tags: ['mail-v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing mail-vX.Y.Z tag to build and publish'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  packages: write
+  id-token: write
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: maneek21/deft-email
+
+concurrency:
+  group: mail-release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  verify-tag:
+    name: Verify tag and checks
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      minor: ${{ steps.meta.outputs.minor }}
+    steps:
+      - name: Resolve release tag
+        id: meta
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          TAG="${INPUT_TAG:-$REF_NAME}"
+          if ! [[ "$TAG" =~ ^mail-v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "::error::Release tag must match mail-vX.Y.Z (got: $TAG)"
+            exit 1
+          fi
+          VERSION="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
+          MINOR="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "minor=$MINOR" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ steps.meta.outputs.tag }}
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.23.2
+
+      - name: Check tag matches mail/package.json
+        env:
+          EXPECTED: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          ACTUAL="$(node -p "require('./mail/package.json').version")"
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "::error::Tag version ($EXPECTED) does not match mail/package.json ($ACTUAL)"
+            exit 1
+          fi
+
+      - name: Install, typecheck, and verify version consistency
+        working-directory: mail
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          npm run check
+          npx vitest run test/version.test.ts
+
+  publish:
+    name: Build, verify, and publish
+    needs: verify-tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.verify-tag.outputs.tag }}
+
+      - name: Resolve tagged commit SHA
+        id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push multi-arch image
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: mail
+          file: mail/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: true
+          sbom: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.verify-tag.outputs.version }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.verify-tag.outputs.minor }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/Maneek21/deft-email
+            org.opencontainers.image.version=${{ needs.verify-tag.outputs.version }}
+            org.opencontainers.image.revision=${{ steps.commit.outputs.sha }}
+            org.opencontainers.image.licenses=AGPL-3.0-only
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke-test published image hardening and /healthz
+        env:
+          IMAGE_REF: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          docker pull "$IMAGE_REF"
+          CID=""
+          cleanup() {
+            if [ -n "$CID" ]; then
+              docker rm -f "$CID" >/dev/null 2>&1 || true
+            fi
+          }
+          trap cleanup EXIT
+          CID="$(docker run -d \
+            --init \
+            --read-only \
+            --cap-drop=ALL \
+            --security-opt no-new-privileges:true \
+            -p 127.0.0.1:8790:8790 \
+            -e DEFT_URL=https://team.example \
+            -e DEFT_EMAIL_URL=https://email.team.example \
+            "$IMAGE_REF")"
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8790/healthz | grep -q '"ok":true'; then
+              break
+            fi
+            sleep 1
+          done
+          if ! curl -sf http://127.0.0.1:8790/healthz | grep -q '"ok":true'; then
+            echo "::error::Container failed /healthz check"
+            docker logs "$CID" || true
+            exit 1
+          fi
+          [ "$(docker exec "$CID" id -u)" = 10001 ]
+          [ "$(docker inspect "$CID" --format '{{.HostConfig.ReadonlyRootfs}}')" = true ]
+          [ "$(docker exec "$CID" grep CapEff /proc/1/status | tr -d '[:space:]')" = CapEff:0000000000000000 ]
+          docker stop "$CID" >/dev/null
+          [ "$(docker inspect "$CID" --format '{{.State.ExitCode}}')" = 0 ]
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.verify-tag.outputs.tag }}
+          VERSION: ${{ needs.verify-tag.outputs.version }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          COMMIT_SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --tags --force >/dev/null 2>&1 || true
+          HIGHEST="$(git tag -l 'mail-v*' | grep -E '^mail-v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+          LATEST_FLAG=""
+          if [ "$TAG" = "$HIGHEST" ]; then
+            LATEST_FLAG="--latest"
+          fi
+          NOTES="$(mktemp)"
+          cat <<EOF > "$NOTES"
+          ## Deft Email ${VERSION}
+
+          Multi-arch Docker image (\`linux/amd64\`, \`linux/arm64\`):
+
+          \`\`\`
+          ${REGISTRY}/${IMAGE_NAME}:${VERSION}
+          ${REGISTRY}/${IMAGE_NAME}@${DIGEST}
+          \`\`\`
+
+          - Source commit: \`${COMMIT_SHA}\`
+          - Setup guide: [mail/README.md](https://github.com/Maneek21/deft-email/blob/${TAG}/mail/README.md)
+
+          ### Team server (prebuilt image, requires Docker Compose >= v2.24.0)
+
+          \`\`\`sh
+          git clone -c advice.detachedHead=false --branch ${TAG} https://github.com/Maneek21/deft-email
+          cd deft-email/mail
+          echo DEFT_URL=https://team.example >> .env
+          echo DEFT_EMAIL_URL=https://email.team.example >> .env
+          echo COMPOSE_FILE=compose.yml:compose.release.yml >> .env
+          docker compose up -d --wait
+          \`\`\`
+          EOF
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file "$NOTES" --title "Email ${VERSION}" $LATEST_FLAG
+          else
+            gh release create "$TAG" --notes-file "$NOTES" --title "Email ${VERSION}" --verify-tag $LATEST_FLAG
+          fi
+          rm -f "$NOTES"

@@ -1,10 +1,12 @@
 {
   "name": "deft-email",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
-  "engines": { "node": ">=22.22.2" },
+  "engines": {
+    "node": ">=22.22.2"
+  },
   "scripts": {
     "check": "tsc -p tsconfig.json && tsc -p tsconfig.web.json && tsc -p tsconfig.worker.json",
     "test": "vitest run && vitest run --config scripts/vitest.config.ts",

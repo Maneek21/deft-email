@@ -36,6 +36,7 @@ services:
       DEFT_EMAIL_GOOGLE_SECRET: ${DEFT_EMAIL_GOOGLE_SECRET:-}
       DEFT_EMAIL_MICROSOFT_ID: ${DEFT_EMAIL_MICROSOFT_ID:-}
       DEFT_EMAIL_MICROSOFT_SECRET: ${DEFT_EMAIL_MICROSOFT_SECRET:-}
+      DEFT_EMAIL_GMAIL_API_AGENTS: ${DEFT_EMAIL_GMAIL_API_AGENTS:-}
 
   # Only when there is no proxy yet. It gets the certificate by itself.
   caddy:

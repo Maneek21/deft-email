@@ -12,7 +12,7 @@ import { rig, type Page, type Rig } from '../../test/help/server.ts';
 import { startFakeDeft, type FakeDeft } from '../../test/fake-deft/index.ts';
 import type { Deps, Part, Routes } from '../http.ts';
 import { notFound, Refusal } from '../http.ts';
-import { timeOf, tooOld } from './backup.ts';
+import { createBackup, LOW_DISK, timeOf, tooOld } from './backup.ts';
 import { vault } from './cipher.ts';
 import { openFile } from './file.ts';
 import { filesFolder, keepFile } from './files.ts';
@@ -404,4 +404,35 @@ describe('restore', () => {
     expect([empty.code, empty.stderr.trim()]).toEqual([1, `There is no backup in ${data}. Say which backup: npm run restore -- <file>`]);
     await begin();
   });
+});
+
+test('low-disk warning triggers below 500 MB free and clears when space returns', async () => {
+  await begin();
+  const { data } = filesIn(place.path);
+  let free: number | null = LOW_DISK - 1;
+  const logged: string[] = [];
+  const checker = createBackup({ data, backups }, one!.store, '0.2.0', (line) => logged.push(line), () => free);
+  await checker.run();
+  expect(checker.status().backup.problem).toBe(`The disk of ${data} is almost full (less than 500 MB free). Make room on it.`);
+  free = LOW_DISK;
+  expect(checker.status().backup.problem).not.toContain('almost full');
+  free = null;
+  expect(checker.status().backup.problem).not.toContain('almost full');
+  // Without backups configured, a full data disk still warns.
+  free = 10;
+  const noBackup = createBackup({ data, backups: null }, one!.store, '0.2.0', (line) => logged.push(line), () => free);
+  noBackup.start();
+  expect(logged.some((line) => line.includes('almost full'))).toBe(true);
+  expect(noBackup.status().backup.problem).toContain('almost full');
+  await noBackup.stop();
+  await checker.stop();
+});
+
+test('failed backup copy removes .part sidecars and keeps worker error detail', async () => {
+  const { copyFile } = await import('./copy.ts');
+  const data = filesIn(place.path).data;
+  const target = join(backups, 'email-2026-12-30T10-00-00-000Z.backup');
+  // Non-existent source DB triggers failure after creating .part file.
+  expect(() => copyFile({ from: join(data, 'missing.db'), to: target, key: Buffer.alloc(32, 1) })).toThrow();
+  expect(readdirSync(backups).filter((name) => name.includes('.part'))).toEqual([]);
 });
