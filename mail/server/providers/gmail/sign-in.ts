@@ -7,6 +7,7 @@ import type { House, Tokens } from '../../mailboxes/away.ts';
 import type { Net } from '../imap/net.ts';
 import { TooMuch, Trouble } from '../imap/words.ts';
 import { SignedOut } from '../provider.ts';
+import { retryAfter } from '../wait-after.ts';
 import { Line, PAGE, type Heard } from './line.ts';
 
 /** Reads, sends, files, and knows the labels and the addresses to send from. It can not delete for good. `gmail.settings.basic` is not needed: `sendAs.list` takes this one too, says Google's description of the API. */
@@ -28,19 +29,19 @@ const badClient = () => new Trouble('google-app', 'Google does not accept the ap
 export const signedOut = () => new SignedOut('Google does not let us into this mailbox any more.', 'Sign in with Google again. Nothing is lost.');
 
 /** Whatever Google says here is not repeated: it is answered to a request that holds secrets. */
-function no({ status, headers, ...rest }: Heard): Error {
+function no({ status, headers, ...rest }: Heard, now: number): Error {
   const { error, error_subtype: kind } = read({ status, headers, ...rest });
   if (error === 'invalid_grant') return kind === 'invalid_rapt' ? new SignedOut('Your company wants you to sign in at Google again from time to time.', 'Sign in with Google again. Nothing is lost.') : signedOut();
   if (error === 'admin_policy_enforced' || error === 'org_internal') return new SignedOut('Your company does not let this app into your mail.', 'Ask the person who runs your company’s Google account to allow it.');
   if (error === 'invalid_client' || error === 'unauthorized_client' || error === 'deleted_client' || error === 'redirect_uri_mismatch') return badClient();
-  if (status === 429 || status === 403) return new TooMuch(Math.min(60 * 60_000, Math.max(Number(headers['retry-after']) * 1000 || 0, 60_000)), 'Google asks us to wait before we sign in again.', 'Nothing to do. It is tried again by itself.');
+  if (status === 429 || status === 403) return new TooMuch(retryAfter(headers['retry-after'], now, { date: headers.date, min: 60_000, max: 60 * 60_000 }) ?? 60_000, 'Google asks us to wait before we sign in again.', 'Nothing to do. It is tried again by itself.');
   return away();
 }
 
 async function ask(line: Line, client: Client, form: Record<string, string>, now: () => number, signal: AbortSignal): Promise<{ access: Access; refresh: string | null; said: Record<string, unknown> }> {
   if (!client.id) throw new Trouble('google-app', 'This server has no app at Google any more.', 'Ask the person who runs this server to put it back.');
   const answer = await line.ask({ to: 'token', method: 'POST', path: '/token', headers: FORM, body: new URLSearchParams({ client_id: client.id, client_secret: client.secret, ...form }).toString(), most: LONG, ms: 30_000 }, signal);
-  if (answer.status !== 200) throw no(answer);
+  if (answer.status !== 200) throw no(answer, now());
   const said = read(answer), token = text(said.access_token);
   if (!token) throw away();
   return { access: { token, until: now() + (Number(said.expires_in) || 3600) * 1000 }, refresh: text(said.refresh_token), said };

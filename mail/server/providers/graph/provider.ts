@@ -27,10 +27,12 @@ export class GraphProvider implements MailProvider {
   readonly away: MailProvider['away'] = { read: (signal, two) => away.read(this.#api, signal, two), set: (one, signal, two) => away.set(this.#api, one, signal, two) };
   /** Known after `check`, when Microsoft says it. */
   largest: number | null = null;
-  readonly #email: string; readonly #line: Line; readonly #key: Key; readonly #api: Api; readonly #folders: Folders; readonly #reading: Reading; readonly #outbox: Outbox; readonly #drafts: Drafts;
+  readonly #email: string; readonly #line: Line; readonly #key: Key; readonly #api: Api; readonly #folders: Folders; readonly #reading: Reading; readonly #outbox: Outbox; readonly #drafts: Drafts; readonly #meter: Meter; #closed = false;
 
   constructor({ email, signIn, client, net, keep, meter = meterOf(email) }: Settings) {
     this.#email = email;
+    this.#meter = meter;
+    this.#meter.retain();
     this.#line = new Line(net, client.at);
     this.#key = new Key(this.#line, client, signIn, keep, meter.time.now);
     this.#api = new Api(this.#line, this.#key, meter);
@@ -105,5 +107,5 @@ export class GraphProvider implements MailProvider {
   dropLabel(ref: string, signal: AbortSignal) { return this.#folders.drop(ref, signal); }
   search(query: string, limit: number, signal: AbortSignal): Promise<Ref[]> { return search(this.#api, this.#folders, this.#email, query, limit, signal); }
 
-  async close(): Promise<void> { this.#reading.drop(); await this.#key.close(); this.#line.close(); }
+  async close(): Promise<void> { this.#reading.drop(); await this.#key.close(); this.#line.close(); if (!this.#closed) { this.#closed = true; this.#meter.release(); } }
 }

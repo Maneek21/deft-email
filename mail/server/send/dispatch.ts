@@ -158,11 +158,11 @@ async function dispatch(deps: Deps, row: OutgoingRow, signal: AbortSignal, pause
         : { is: 'answered', ref: null, people: mail.to.map((email) => ({ email, is: 'unsure', text: null })) };
   }
   // What was answered is only known here. When the disk has no room for it, it is written as soon as there is some.
-  for (;;) {
+  for (let tries = 0; ; tries++) {
     try { write(deps, row.id, provider, result, { size: mail.wire.length, waitMs, heard, way }, rests); return; }
     catch (error) {
       if (outgoingRow(deps, row.id)?.state !== 'sending') throw error;
-      deps.log(`send: an answer could not be written down: ${(error as { code?: string }).code ?? (error as Error).name}`);
+      if (tries === 0 || tries % 20 === 0) deps.log(`send: an answer could not be written down${tries ? ` (attempt ${tries + 1})` : ''}: ${(error as { code?: string }).code ?? (error as Error).name}`);
       if (signal.aborted || deps.stopping.aborted) return;
       await pause(SECOND);
     }
