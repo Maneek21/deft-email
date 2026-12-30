@@ -48,16 +48,16 @@ export const wentAt = (deps: Pick<Deps, 'store'>, thread: string, copy: string):
 export function sort(deps: Pick<Deps, 'store'>, mailbox: string, threads: Iterable<string>): Changed {
   const file = fileOf(deps, mailbox), { db, now } = deps.store, own = ownOf(deps, mailbox), all: Changed[] = [];
   let called: string[] | undefined;
-  const kept = sql(file, 'SELECT m.id, s.robot, s.signs FROM messages m LEFT JOIN core_signs s ON s.message = m.id WHERE m.name = ?'), before = sql(file, 'SELECT guess FROM threads WHERE id = ?');
+  const before = sql(file, 'SELECT guess FROM threads WHERE id = ?');
   const over = db.prepare('SELECT at, ended_by AS "by" FROM groups WHERE thread = ? AND ended_at IS NOT NULL'), nameOf = sql(file, 'SELECT name FROM addresses WHERE email = ?');
-  const newest = sql(file, `SELECT m.name FROM (SELECT id, name, at, mine FROM messages WHERE thread = ? ORDER BY at DESC, name DESC LIMIT ${LOOK}) m LEFT JOIN core_signs s ON s.message = m.id
-    WHERE m.mine = 1 OR s.message IS NULL OR s.robot = 0 OR s.signs ->> '$.invite' IS NOT NULL ORDER BY m.at DESC, m.name DESC LIMIT ${COUNT}`).pluck();
+  const newest = sql(file, `SELECT m.id, m.name, s.robot, s.signs FROM (SELECT id, name, at, mine FROM messages WHERE thread = ? ORDER BY at DESC, name DESC LIMIT ${LOOK}) m LEFT JOIN core_signs s ON s.message = m.id
+    WHERE m.mine = 1 OR s.message IS NULL OR s.robot = 0 OR s.signs ->> '$.invite' IS NOT NULL ORDER BY m.at DESC, m.name DESC LIMIT ${COUNT}`);
   const peopleIn = db.prepare('SELECT name, email FROM outgoing_people WHERE outgoing = ? AND field = ? ORDER BY email');
   for (const thread of new Set(threads)) {
     // A person chose a group, and that is over: only what came in after the choice says something new. After the file was filled again that is known of the mail that ended it.
-    const choice = over.get(thread) as { at: number; by: string | null } | undefined, some = (newest.all(thread) as string[]).reverse().map((name) => file.message(name)!), ender = choice?.by ? file.message(choice.by) : null, first = ender?.thread === thread ? ender : null;
-    const turns = (choice ? some.filter((one) => one.since > choice.at || one.id === first?.id || (first && one.at > first.at)) : some).map((one): { since: number; mail: Mail } => {
-      const row = kept.get(one.id) as { id: number; robot: number | null; signs: string | null };
+    const choice = over.get(thread) as { at: number; by: string | null } | undefined, meta = (newest.all(thread) as { id: number; name: string; robot: number | null; signs: string | null }[]).reverse();
+    const some = meta.map((row) => ({ row, one: file.message(row.name)! })), ender = choice?.by ? file.message(choice.by) : null, first = ender?.thread === thread ? ender : null;
+    const turns = (choice ? some.filter(({ one }) => one.since > choice.at || one.id === first?.id || (first && one.at > first.at)) : some).map(({ row, one }): { since: number; mail: Mail } => {
       let signs = row.signs === null ? null : JSON.parse(row.signs) as Signs, robot = row.robot === 1;
       if (!signs || signs.form !== FORM || signs.whole !== one.whole) {
         const said = saidBy(one, file.part<View>(one.id, 'view'), called ??= calledOf(deps, mailbox));

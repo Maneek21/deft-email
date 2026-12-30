@@ -115,7 +115,8 @@ export function keep(deps: Deps, mailbox: string): Keeper {
       for (const { ref } of it.labels) strangers.delete(ref);
       also(it);
       file.setState('met', true);
-      if (JSON.stringify(file.labels()) !== shown) events.say({ is: 'labels', mailbox, labels: file.labels() }, { mailbox });
+      const after = file.labels();
+      if (JSON.stringify(after) !== shown) events.say({ is: 'labels', mailbox, labels: after }, { mailbox });
     });
   };
   /** Only the labels, over the line that is open. */

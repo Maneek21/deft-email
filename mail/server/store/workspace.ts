@@ -345,4 +345,11 @@ CREATE TABLE grants_now (
 INSERT INTO grants_now SELECT person, kind, id, sealed, state FROM grants;
 DROP TABLE grants;
 ALTER TABLE grants_now RENAME TO grants;
+`, `
+-- Indexes for outgoing triggers, draft/outgoing answer lookups, wish cascade moves, and event pruning.
+CREATE INDEX IF NOT EXISTS outgoing_draft ON outgoing (draft);
+CREATE INDEX IF NOT EXISTS drafts_answers ON drafts (mailbox, answers) WHERE answers IS NOT NULL;
+CREATE INDEX IF NOT EXISTS outgoing_box_answers ON outgoing (mailbox, answers) WHERE answers IS NOT NULL;
+CREATE INDEX IF NOT EXISTS wishes_message ON wishes (message);
+CREATE INDEX IF NOT EXISTS events_at ON events (at);
 `];
