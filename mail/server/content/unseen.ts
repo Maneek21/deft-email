@@ -234,11 +234,8 @@ function whyUnseen(look: Look, n: number): { why: Exclude<Unseen['why'], 'signs'
   return { why: one && !visibleShadow ? 'colour' : null, odd: look.odd || piled || ground.some((under) => same(text, under, FAINT)) || clip < size * 0.8 || left < from - size / 2 || right > to + size || right < from + size / 2 || left > to - size / 2 || (signs && n > 2) };
 }
 
-/**
- * Signs without a shape, as Unicode itself lists them, and those that only carry a number. The joiners below are looked at one by one.
- * Not every sign that Unicode calls a format is one of them: the number and verse signs of Arabic, Syriac and Kaithi are drawn, and people read them. Nor is the blank of Braille: a person sees the gap.
- */
-const SIGNS = /[[\p{Default_Ignorable_Code_Point}\ufff9-\uffff]--[\u200c\u200d\u180b-\u180d\u180f\ufe00-\ufe0f]]+/gv, TAGGED = /[\u{e0000}-\u{e0fff}]+/gu;
+/** Letters that take no room, and those that only carry a number. */
+const SIGNS = /[[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\u2800\u3164\ufeff\uffa0\ufff9-\uffff\u{1d173}-\u{1d17a}\p{Cf}]--[\u200c\u200d]]+/gv, TAGGED = /[\u{e0000}-\u{e0fff}]+/gu;
 /** Joiners, and signs that choose the form of the letter before them. They belong into words of some languages and into pictures of faces, one at a time and behind the right letter. */
 const JOINERS = /[\u200c\u200d\u180b-\u180d\u180f\ufe00-\ufe0f]+/g, JOINED = /[[\p{L}\p{M}\p{Extended_Pictographic}\p{Emoji_Modifier}]--\p{Script=Latin}]$/v, FACE = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}]$/u;
 /** A text without the signs that nobody sees in it. `coded`: how many of them can stand for letters. Mail of every kind is filled up with the others. */
@@ -257,7 +254,7 @@ function plainly(text: string): { text: string; coded: number } {
 }
 export const withoutSigns = (text: string): string => plainly(text).text;
 
-const count = (text: string): number => text.replace(/[\s\u2800]/g, '').replace(SIGNS, '').length;
+const count = (text: string): number => text.replace(/\s/g, '').replace(SIGNS, '').length;
 type Looks = Map<El, Look & Box>;
 /** How high everything is that stands in each box, and which boxes hold more than has room in them, as far as that can be told without a browser. Walks once through all of them. */
 function measure(root: El, looks: Looks): { high: Map<El, number>; full: Set<El> } {
