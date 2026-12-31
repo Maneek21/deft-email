@@ -87,6 +87,12 @@ describe('the thread', () => {
     expect((await maya.ask('send', { params: { id: draft }, in: { revision, key: uuid() } })).status).toBe(200);
     expect((await rowOf(maya, thread)).asks).toBeUndefined();
   });
+  test('blanks do not push the words of a note out of sight, not those of Braille either', async () => {
+    const { maya, agent, draft } = await drafted();
+    await agent.must('ask_to_send', { draft, note: `Says yes.${'\u2800'.repeat(200)} \n\u2800The price is new.` });
+    expect((await maya.ask('drafts')).body.drafts.find((it: any) => it.id === draft).askedToSend.note).toBe('Says yes. The price is new.');
+    expect((await agent.does('ask_to_send', { draft, note: '\u2800\u2800' })).text).toBe('The note has no visible text. Write one line for the person.');
+  });
   test('a draft that goes to nobody is not asked for', async () => {
     const { mailbox, agent } = await drafted(), { draft } = await agent.must('write_draft', { key: uuid(), kind: 'new', mailbox, text: 'x' });
     expect((await agent.does('ask_to_send', { draft, note: 'x' })).text).toBe('This draft goes to nobody yet. Say with "change_draft" who gets it.');
