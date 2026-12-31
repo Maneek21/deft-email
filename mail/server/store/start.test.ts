@@ -1,9 +1,11 @@
 /** The start: settings, the lock, the master key and what lies on the disk. Runs on Windows too. */
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { withDisk } from '../../test/help/disk.ts';
 import { addMailbox, addPerson, filesIn, folder, newMail, storeIn } from '../../test/help/store.ts';
@@ -70,6 +72,27 @@ describe('the lock', () => {
       const got = await Promise.all(two.map((one) => new Promise<number[]>((done) => one.stdout.once('data', (text: Buffer) => done(JSON.parse(text.toString()) as number[])))));
       expect(got.flat().sort((a, b) => a - b)).toEqual(Array.from({ length: 10 }, (_, i) => i));
     } finally { for (const one of two) one.kill('SIGKILL'); await Promise.all(ended); }
+  });
+});
+
+describe('a start that fails', () => {
+  /** The whole server in a process of its own, as Docker starts it. It has a mail part whose clock runs already when the start fails. */
+  const begins = async (more = '') => {
+    const harm = `import { EventEmitter } from 'node:events'; import http from 'node:http'; const { on } = EventEmitter.prototype;
+      EventEmitter.prototype.on = function (name, run) { if (name === 'wishes') throw new Error('this part does not begin'); return on.call(this, name, run); }; ${more}`;
+    const one = spawn(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(harm)}`, fileURLToPath(new URL('../main.ts', import.meta.url))], { env: { ...process.env, DEFT_URL: 'https://team.example', DEFT_EMAIL_DATA: place.path, DEFT_EMAIL_PORT: '0' }, stdio: ['ignore', 'ignore', 'pipe'] });
+    let said = '';
+    one.stderr.on('data', (text: Buffer) => { said += text; });
+    const limit = setTimeout(() => one.kill('SIGKILL'), 15_000), [code] = await once(one, 'close') as [number | null];
+    clearTimeout(limit);
+    return { code, said };
+  };
+  test('ends the process with the words and not with 0, whatever has begun already: only then it is started again', { timeout: 30_000 }, async () => {
+    expect(await begins()).toEqual({ code: 1, said: expect.stringContaining('this part does not begin') });
+  });
+  test('ends it also when the door does not close, after the time that a stop may take', { timeout: 30_000 }, async () => {
+    // The 20 seconds go by faster here.
+    expect(await begins('http.Server.prototype.close = function () { return this; }; const later = globalThis.setTimeout; globalThis.setTimeout = (run, ms, ...all) => later(run, ms === 20_000 ? 300 : ms, ...all);')).toEqual({ code: 1, said: expect.stringContaining('this part does not begin') });
   });
 });
 
