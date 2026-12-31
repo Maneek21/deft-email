@@ -1,6 +1,5 @@
-/** What of the copy comes after the first list. A write waits for this part (`late` in copy.ts), so nothing that a person pressed or wrote may be in here. */
+/** What of the copy comes after the first list. A write waits for this part (`late` in copy.ts), so nothing that a person pressed, wrote or chose may be in here. */
 import type { Message, Reply, Thread, ThreadRow } from '../../../shared/types.ts';
-import type { Upload } from './uploads.ts';
 import { answer, DAYS, type Copy, type Me, type RowKept, type Store, type TextKept } from './copy.ts';
 
 type PictureKept = { key: string; thread: string; blob: Blob };
@@ -59,16 +58,8 @@ export async function keepPicture(copy: Copy, message: Message, file: string, bl
   await copy.in(['pictures'], 'readwrite', (store) => { store('pictures').put({ key: `${message.id}/${file}`, thread: message.thread, blob } satisfies PictureKept); });
 }
 
-export async function keepFile(copy: Copy, one: Upload): Promise<boolean> {
-  return (await copy.words(['files'], (store) => { store('files').put(one); return true; })) ?? false;
-}
-
 export async function hasFile(copy: Copy, id: string): Promise<boolean | null> {
   return copy.in(['files'], 'readonly', async (store) => await answer(store('files').getKey(id)) !== undefined);
-}
-
-export async function dropFiles(copy: Copy, ids: string[]) {
-  await copy.in(['files'], 'readwrite', (store) => { for (const id of ids) store('files').delete(id); });
 }
 
 export async function keepReplies(copy: Copy, all: Reply[]) {
@@ -77,10 +68,6 @@ export async function keepReplies(copy: Copy, all: Reply[]) {
 
 export async function replies(copy: Copy): Promise<Reply[] | null> {
   return await copy.in(['about'], 'readonly', async (store) => await answer(store('about').get('replies')) as Reply[] | undefined) ?? null;
-}
-
-export async function show(copy: Copy, email: string, on: boolean) {
-  await copy.in(['about'], 'readwrite', async (store) => { const all = new Set(await answer(store('about').get('shows')) as string[] | undefined); if (on) all.add(email); else all.delete(email); store('about').put([...all], 'shows'); });
 }
 
 export type { RowKept };
