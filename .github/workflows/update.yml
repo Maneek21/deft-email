@@ -1,0 +1,34 @@
+name: Update with data, own computer
+on:
+  push:
+    branches: ['check/update-own-236cfa42']
+permissions:
+  contents: read
+concurrency:
+  group: update-own-236cfa42
+  cancel-in-progress: true
+jobs:
+  own:
+    name: ${{ matrix.on }} from ${{ matrix.from }}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        on: [windows-latest, macos-latest, ubuntu-latest]
+        from: [refs/tags/mail-v0.1.2, refs/tags/mail-v0.2.0, c334e89925920ca5d1eba906aff4990e1d428c79]
+    defaults:
+      run:
+        working-directory: mail
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/try-update.ts "${{ matrix.from }}" 236cfa42f43309cbae50a4801335a3ef43466684
+        shell: bash
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          SAME_FORM: ${{ startsWith(matrix.from, 'c334e899') && '1' || '' }}
