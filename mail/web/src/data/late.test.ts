@@ -5,6 +5,8 @@ import type { Browser, Tab } from './stand-in/browser.ts';
 
 /** The parts that can not be had now. */
 const away = vi.hoisted(() => new Set<string>());
+/** The pauses of the copy are real ones: 1, 2 and 4 seconds. */
+const PAUSES = 12_000;
 vi.mock('./client.ts', async (original) => {
   const real = await original<typeof import('./client.ts')>();
   return { ...real, load: (part: () => Promise<unknown>) => ([...away].some((name) => String(part).includes(`/${name}.ts`)) ? Promise.reject(new real.Trouble('not-loaded', 'A part of Email could not be loaded.', 'It tries again by itself.', 503)) : real.load(part)) };
@@ -50,13 +52,13 @@ test('what is pressed before they are here is written down', async () => {
   await until(async () => (await it.waits(tab)).length === 1);
   expect(tab.mail.atRisk()).toBe(0);
 });
-test('what the server said meanwhile is written down as soon as they are here, and the number of an event never without it', async () => {
+test('what the server said meanwhile is written down as soon as they are here, and the number of an event never without it', { timeout: 20_000 }, async () => {
   away.add('copy-more');
   const { it, until, settle } = await browser(), tab = await it.open(), id = first(tab);
   await settle();
   expect([await kept(tab, 'rows', id), await kept(tab, 'about', 'event')]).toEqual([undefined, undefined]);
   away.clear();
-  await until(async () => await kept(tab, 'rows', id) && await kept(tab, 'about', 'event') === tab.mail.event);
+  await until(async () => await kept(tab, 'rows', id) && await kept(tab, 'about', 'event') === tab.mail.event, PAUSES);
 });
 test('the drafts, what is on its way and what Deft has are asked for once more, and so is everything when the server has lost the thread', async () => {
   away.add('mail-more');
