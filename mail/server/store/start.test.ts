@@ -80,7 +80,9 @@ describe('a start that fails', () => {
   const begins = async (more = '') => {
     const harm = `import { EventEmitter } from 'node:events'; import http from 'node:http'; const { on } = EventEmitter.prototype;
       EventEmitter.prototype.on = function (name, run) { if (name === 'wishes') throw new Error('this part does not begin'); return on.call(this, name, run); }; ${more}`;
-    const one = spawn(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(harm)}`, fileURLToPath(new URL('../main.ts', import.meta.url))], { env: { ...process.env, DEFT_URL: 'https://team.example', DEFT_EMAIL_DATA: filesIn(place.path).data, DEFT_EMAIL_KEY_FILE: filesIn(place.path).keyFile, DEFT_EMAIL_PORT: '0' }, stdio: ['ignore', 'ignore', 'pipe'] });
+    // Nothing of the settings in the shell of whoever runs this: a backup folder that is named there would be written to, and tidied.
+    const shell = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^DEFT_/i.test(name)));
+    const one = spawn(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(harm)}`, fileURLToPath(new URL('../main.ts', import.meta.url))], { env: { ...shell, DEFT_URL: 'https://team.example', DEFT_EMAIL_DATA: filesIn(place.path).data, DEFT_EMAIL_KEY_FILE: filesIn(place.path).keyFile, DEFT_EMAIL_PORT: '0' }, stdio: ['ignore', 'ignore', 'pipe'] });
     let said = '';
     one.stderr.on('data', (text: Buffer) => { said += text; });
     const limit = setTimeout(() => one.kill('SIGKILL'), 15_000), [code] = await once(one, 'close') as [number | null];
