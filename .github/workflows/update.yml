@@ -1,0 +1,53 @@
+name: Update of a server, as the guide says it
+on:
+  push:
+    branches: ['check/update-server']
+permissions:
+  contents: read
+concurrency:
+  group: update-server
+  cancel-in-progress: true
+jobs:
+  server:
+    name: from ${{ matrix.from.name }}
+    # The test servers are written for the Dovecot of this one, as in mail-beside.yml.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        from: [{ name: 0.1.2, get: '--branch mail-v0.1.2' }, { name: 0.2.0, get: '--branch mail-v0.2.0' }, { name: main of 31 December, get: '', same: '1' }]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: Maneek21/Deft
+          ref: a713d4b5da948af88c854c6cac963d47e4bbb413 # v0.3.0-preview.174
+          path: deft
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.23.2
+      # A copy of the project on this machine, in which the new version has its tag already and main is as it was on 31 December.
+      - name: Email in the version from before, as somebody has it on a server
+        run: |
+          git clone -q --bare https://github.com/Maneek21/deft-email /tmp/origin.git
+          git -C /tmp/origin.git tag -f mail-v0.3.0 ee1e87d24c5f3cdf7d3b8dcd74e44809dac5354a
+          git -C /tmp/origin.git update-ref refs/heads/main c334e89925920ca5d1eba906aff4990e1d428c79
+          sudo git clone -q -c advice.detachedHead=false ${{ matrix.from.get }} --no-tags file:///tmp/origin.git /srv/deft-email
+          sudo git -C /srv/deft-email fetch -q origin 'refs/tags/mail-v0.1.*:refs/tags/mail-v0.1.*' 'refs/tags/mail-v0.2.0:refs/tags/mail-v0.2.0'
+          sudo git -C /srv/deft-email describe --tags
+      - run: npm ci --no-audit --no-fund
+        working-directory: mail
+      - run: sudo apt-get update -q && sudo DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends dovecot-core dovecot-imapd dovecot-lmtpd postfix openssl libnss3-tools fonts-dejavu-core
+      - run: sudo systemctl stop postfix dovecot || true
+      - run: sudo env "PATH=$PATH" npx playwright install --with-deps chromium
+        working-directory: mail
+      - name: To the new version and back
+        working-directory: mail
+        run: sudo env "PATH=$PATH" REAL_SERVERS=1 SAME_FORM="${{ matrix.from.same }}" DEFT_FOLDER="$GITHUB_WORKSPACE/deft" EMAIL_FOLDER=/srv/deft-email/mail node test/beside/update.ts
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: update from ${{ matrix.from.name }}
+          path: mail/test-results/update
+          retention-days: 14
