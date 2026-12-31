@@ -1,0 +1,45 @@
+name: Quick
+on:
+  push:
+    branches: ['check/quick-316']
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: mail
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 13
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.23.2
+      - run: npm ci --no-audit --no-fund
+      - name: Exercise the disk indicator with two test fixtures
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync,writeFileSync } from 'node:fs';
+          const f='server/store/backup.test.ts', s=readFileSync(f,'utf8');
+          const header=s.slice(0,s.indexOf("describe('the drill'"));
+          const start=s.indexOf("test('low-disk warning");
+          if(start<0 || !header.includes('const begin =')) throw Error('scenario');
+          writeFileSync('server/store/sample.test.ts',header+`
+            for (const mode of ['standard','fixed','separate']) for(let n=0;n<36;n++) test(mode+' '+n, async()=>{
+              const at=Date.now();
+              if(mode==='standard') await begin();
+              else one=await rig({path:place.path,deft,config:{backups},parts:{send:sender},now:()=>at});
+              const { data }=filesIn(place.path);
+              const dir=mode==='separate'?join(place.path,'second'):backups;
+              if(dir!==backups) mkdirSync(dir);
+              const other=createBackup({data,backups:dir},one!.store,'0.3.0',()=>{},()=>LOW_DISK-1);
+              await other.run();
+              const problem=other.status().backup.problem ?? '';
+              console.log('SAMPLE',mode,n,problem.includes('almost full')?'LOW':problem.match(/SQLITE_[A-Z_]+/)?.[0] ?? 'OTHER');
+              if(mode==='separate') expect(problem).toContain('almost full');
+              await other.stop();
+            });
+          `);
+          NODE
+          npx vitest run server/store/sample.test.ts --reporter=verbose
