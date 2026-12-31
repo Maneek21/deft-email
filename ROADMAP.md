@@ -1,6 +1,6 @@
 # Email roadmap
 
-## Current state: Gen-2 Email (`mail/`, `mail-v0.2.0`)
+## Current state: Gen-2 Email (`mail/`, `mail-v0.3.0`)
 
 Active development lives in [`mail/`](mail/README.md), the self-contained Gen-2 Email client paired with Deft `0.3.0-preview.174+`.
 
