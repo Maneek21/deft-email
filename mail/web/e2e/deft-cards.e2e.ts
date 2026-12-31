@@ -23,6 +23,23 @@ test('nobody knows whether the task was made: the page says so, and the same aga
   expect(sent[1]).toEqual(sent[0]);
 });
 
+test('Ctrl and Enter send a card, but not while a word is still being put together, as in Japanese', async ({ page }) => {
+  await open(page);
+  await openRow(page, 'proof');
+  await newTask(page);
+  const card = page.getByRole('dialog', { name: 'New task' }), text = card.getByRole('textbox', { name: 'Text of the task' });
+  await card.getByLabel('Quote the mail').check();
+  await text.fill('校正刷り');
+  await text.dispatchEvent('keydown', { key: 'Enter', ctrlKey: true, isComposing: true, bubbles: true, cancelable: true });
+  await settled(page);
+  await expect(card).toBeVisible();
+  expect(await asked(page, /task$/)).toEqual([]);
+  await text.press('Control+Enter');
+  await expect(card).toHaveCount(0);
+  await expect(toasts(page)).toContainText('The task is in Deft.');
+  expect(await asked(page, /task$/)).toHaveLength(1);
+});
+
 test('what nobody knows comes into view, also where the thread stands at its newest mail', async ({ page }) => {
   test.skip(!isPhone(page));
   await page.setViewportSize({ width: 320, height: 640 });
