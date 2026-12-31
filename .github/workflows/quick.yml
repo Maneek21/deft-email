@@ -1,0 +1,18 @@
+name: Compose, there and back
+on:
+  push:
+    branches: ['check/compose-again']
+permissions:
+  contents: read
+jobs:
+  tiny:
+    name: ${{ matrix.v }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        v: [own, v2.24.7, v2.30.3, v2.35.1, v2.36.2, v2.37.3, v2.39.4, v2.40.3, v5.0.0]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - run: V=${{ matrix.v }} bash again.sh
