@@ -86,6 +86,7 @@ export async function start(config: Config, options: Options = {}): Promise<Runn
   const store = openStore(config, { now: options.now, say: log, parts: migrations });
   const ending: (() => void | Promise<void>)[] = [];
   const stopping = new AbortController();
+  let door: Server | undefined;
   try {
     const inside = new EventEmitter<Inside>().setMaxListeners(0);
     const access = createAccess(store, { gmailApiAgents: config.gmailApiAgents });
@@ -99,6 +100,7 @@ export async function start(config: Config, options: Options = {}): Promise<Runn
       const one = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, () => done(one)) as Server;
       one.once('error', (error: NodeJS.ErrnoException) => fail(error.code === 'EADDRINUSE' ? new CannotStart(`Port ${config.port} is taken by another program. Stop it, or choose another port with DEFT_EMAIL_PORT.`) : error));
     });
+    door = server;
     const closeHttp = () => new Promise<void>((done) => {
       server.close(() => done());
       server.closeIdleConnections?.();
@@ -121,7 +123,11 @@ export async function start(config: Config, options: Options = {}): Promise<Runn
     };
   } catch (error) {
     stopping.abort();
+    // The door can be open already when a part does not begin. Nobody is to hear from it that all is well.
+    const closed = new Promise<void>((done) => { if (door) door.close(() => done()); else done(); });
+    door?.closeAllConnections();
     for (const end of ending.reverse()) await end();
+    await closed;
     store.close();
     throw error;
   }
