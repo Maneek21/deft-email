@@ -909,10 +909,12 @@ export class Mail {
     return last.here ? this.outgoing.get(out.id) ?? out : null;
   }
   /** Asks the mail servers now. */
-  async check(mailboxes: Mailbox[]) { await (await this.more()).check(this, mailboxes); }
+  async check(mailboxes: Mailbox[]) { const { visit } = this, how = await this.more(); if (visit === this.visit) await how.check(this, mailboxes); }
   /** It counts at once. When it could not be saved it is as before, and that is said. */
   async setting(change: Partial<Me['settings']>) {
-    const how = await this.more().catch(() => null);
+    const { visit } = this, how = await this.more().catch(() => null);
+    // Somebody else may have signed in here meanwhile. It is not theirs.
+    if (visit !== this.visit) return;
     if (how) return how.setting(this, change);
     this.onSay({ text: 'This setting was not saved. Email could not be reached.', fix: 'Choose it again when Email can be reached.' });
   }
