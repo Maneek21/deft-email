@@ -263,7 +263,8 @@ export function List() {
         }} />
       {search !== null ? <IconButton icon={X} size={14} label="Close search" className="tiny" onClick={() => set({ search: null })} /> : <kbd aria-hidden="true">/</kbd>}</div>
   );
-  const ready = phase === 'in' && (written ? known : isRead(mail, { where, box, label }));
+  // What is here can be a part of it: a draft that this device has kept, or a mail that waits.
+  const ready = phase === 'in' && (written ? known : isRead(mail, { where, box, label })), lost = written && !known && lacks;
   return (
     <section className="list" aria-label="Mail list">
       {choosing ? <ChosenBar /> : (
@@ -276,7 +277,8 @@ export function List() {
       {field && <div className="search-wrap">{field}</div>}
       {search !== null ? <Results text={search} /> : <>
         {amiss && !waits && <Notices />}
-        {items.length && !waits ? <Rows key={`${where} ${box} ${label}`} items={items} flat={flat} /> : written && !known && lacks ? <Broken missing again={() => location.reload()} /> : waits || !ready || filling ? <Skeleton flat={flat} />
+        {lost && <Broken missing again={() => location.reload()} />}
+        {items.length && !waits ? <Rows key={`${where} ${box} ${label}`} items={items} flat={flat} /> : lost ? null : waits || !ready || filling ? <Skeleton flat={flat} />
           : <Nothing />}
       </>}
     </section>

@@ -71,6 +71,28 @@ test('Drafts and Scheduled say when the part they need does not come, and show w
   quiet.length = 0;
 });
 
+test('a draft that is here already is not taken for all of them while the part that brings the others does not come', async ({ page, quiet }) => {
+  let away = true;
+  await page.route('**/assets/mail-more-*.js*', (route) => (away ? route.abort() : route.continue()));
+  await open(page);
+  await fresh(page);
+  await page.getByLabel('Subject').fill('Plan');
+  await saved(page);
+  await page.getByRole('button', { name: 'Close, keep as draft' }).click();
+  await goTo(page, 'Drafts');
+  const says = page.locator('.list').getByRole('alert'), mine = page.locator('.list .row').filter({ hasText: 'Plan' });
+  await expect(says).toContainText(/This part could not be loaded\s*Email may have been updated meanwhile\./);
+  await expect(again(page)).toBeInViewport();
+  // Both are to be seen, the words above it.
+  await expect(mine).toBeInViewport();
+  const over = (await says.boundingBox())!, under = (await mine.boundingBox())!;
+  expect(over.y + over.height).toBeLessThanOrEqual(under.y + 1);
+  away = false;
+  await expect.poll(async () => { await page.clock.runFor(5000); return says.count(); }, { timeout: 10_000 }).toBe(0);
+  await expect(mine).toBeInViewport();
+  quiet.length = 0;
+});
+
 test('an editor that was opened before its file was here stays the same one, whatever changes around it', async ({ page }) => {
   await page.route('**/assets/Thread-*.js*', async (route) => { await new Promise((go) => setTimeout(go, 600)); await route.continue(); });
   await open(page);
