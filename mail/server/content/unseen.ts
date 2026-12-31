@@ -238,7 +238,7 @@ function whyUnseen(look: Look, n: number): { why: Exclude<Unseen['why'], 'signs'
  * Signs without a shape, as Unicode itself lists them, and those that only carry a number. The joiners below are looked at one by one.
  * Not every sign that Unicode calls a format is one of them: the number and verse signs of Arabic, Syriac and Kaithi are drawn, and people read them. Nor is the blank of Braille: a person sees the gap.
  */
-const SIGNS = /[[\p{Default_Ignorable_Code_Point}\ufff9-\uffff\u{13430}-\u{1343f}]--[\u200c\u200d\u180b-\u180d\u180f\ufe00-\ufe0f]]+/gv, TAGGED = /[\u{e0000}-\u{e0fff}]+/gu;
+const SIGNS = /[[\p{Default_Ignorable_Code_Point}\ufff9-\uffff]--[\u200c\u200d\u180b-\u180d\u180f\ufe00-\ufe0f]]+/gv, TAGGED = /[\u{e0000}-\u{e0fff}]+/gu;
 /** Joiners, and signs that choose the form of the letter before them. They belong into words of some languages and into pictures of faces, one at a time and behind the right letter. */
 const JOINERS = /[\u200c\u200d\u180b-\u180d\u180f\ufe00-\ufe0f]+/g, JOINED = /[[\p{L}\p{M}\p{Extended_Pictographic}\p{Emoji_Modifier}]--\p{Script=Latin}]$/v, FACE = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}]$/u;
 /** A text without the signs that nobody sees in it. `coded`: how many of them can stand for letters. Mail of every kind is filled up with the others. */

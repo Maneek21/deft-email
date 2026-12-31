@@ -6,7 +6,7 @@ import { GONE, goneTip, isDone, linkTo, localDay, useBeside, useWaiting } from '
 import { useBegun } from '../deft/begun.ts';
 import { notesOf, waitingNotes } from '../deft/notes.ts';
 import { show } from '../lib/actions.ts';
-import { composing, into, intoThread } from '../lib/commands.ts';
+import { into, intoThread } from '../lib/commands.ts';
 import { addNote } from '../lib/deeds.ts';
 import { calledBefore, mail, set, useApp, useMail, whenBack } from '../lib/store.ts';
 import { dayDiff, dueWord, when, whenFull } from '../lib/time.ts';
@@ -75,7 +75,7 @@ function Notes({ id, shared }: { id: string; shared: boolean }) {
     {notes.map((one) => line(one.id, one.who, when(one.at), one.text, shared && one.own))}
     {me && waiting.map((one, i) => line(`waiting-${i}`, me.id, shared && one.shared ? 'Saving, for the team' : 'Saving, for you alone', one.text, shared && !one.shared))}
     <form className="note-form" onSubmit={(event) => { event.preventDefault(); say(); }}>
-      <textarea ref={field} id="team-note" className="input" rows={2} maxLength={10_000} aria-label={shared ? 'Private note for the team' : 'Private note'} placeholder={notes.length ? (shared ? 'Answer, or add a note' : 'Add a note') : shared ? 'A note only your team can see' : 'A note only you can see'} value={text} onChange={(event) => write(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !composing(event.nativeEvent)) { event.preventDefault(); say(); } if (event.key === 'Escape' && !event.currentTarget.closest('[role="dialog"]')) { event.preventDefault(); intoThread(id); } }} />
+      <textarea ref={field} id="team-note" className="input" rows={2} maxLength={10_000} aria-label={shared ? 'Private note for the team' : 'Private note'} placeholder={notes.length ? (shared ? 'Answer, or add a note' : 'Add a note') : shared ? 'A note only your team can see' : 'A note only you can see'} value={text} onChange={(event) => write(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); say(); } if (event.key === 'Escape' && !event.currentTarget.closest('[role="dialog"]')) { event.preventDefault(); intoThread(id); } }} />
       {text.trim() && <button type="submit" className="btn secondary small">Add note</button>}
     </form>
   </section>;

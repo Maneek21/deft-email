@@ -8,7 +8,7 @@ import { archive, archiveWord, goTo, lacksStar, markRead, moveTo, show, toggleSt
 import { ask, block, download, hasUnread, original, putLabel, regroup, remind, snooze, toggleLabel } from '../lib/deeds.ts';
 import { fits, seldom } from '../lib/also.ts';
 import { editor } from '../lib/back.ts';
-import { boxCommands, COMMANDS, composing, searchFor, type Command, type CommandGroup } from '../lib/commands.ts';
+import { boxCommands, COMMANDS, searchFor, type Command, type CommandGroup } from '../lib/commands.ts';
 import { GROUPS, placeOf } from '../lib/lists.ts';
 import { printThread } from '../lib/print.ts';
 import { asks, closeOverlay, get, isPhone, mail, maySend, maySort, set, useApp, useMail, type Overlay } from '../lib/store.ts';
@@ -115,7 +115,7 @@ function Palette() {
   const heads = q ? [] : [...new Set(commands.map((one) => one.group))];
   return <Dialog title="Commands" hideTitle onClose={close} width={560} className="palette" first="input">
     <div className="palette-field"><Search size={16} strokeWidth={1.5} aria-hidden="true" /><input role="combobox" aria-expanded="true" aria-controls="palette-list" aria-activedescendant={total ? `palette-${here}` : undefined} aria-label="Search commands and mail" placeholder="Do something, or find a thread" autoComplete="off" spellCheck={false} value={text} onChange={(event) => { setText(event.target.value); setHere(0); }}
-      onKeyDown={(event) => { if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); if (total) setHere((here + (event.key === 'ArrowDown' ? 1 : total - 1)) % total); } if (event.key === 'Enter' && total && !composing(event.nativeEvent)) { event.preventDefault(); run(here); } }} /><kbd aria-hidden="true">Esc</kbd></div>
+      onKeyDown={(event) => { if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); if (total) setHere((here + (event.key === 'ArrowDown' ? 1 : total - 1)) % total); } if (event.key === 'Enter' && total && !event.nativeEvent.isComposing) { event.preventDefault(); run(here); } }} /><kbd aria-hidden="true">Esc</kbd></div>
     <div ref={list} id="palette-list" role="listbox" aria-label="Commands and mail" className="palette-list" tabIndex={-1}>
       {q ? commands.length > 0 && <div role="group" aria-label="Commands">{commands.map(line)}</div> : heads.map((head) => <div key={head} role="group" aria-label={head}><p aria-hidden="true" className="menu-heading">{head}</p>{commands.map((one, i) => (one.group === head ? line(one, i) : null))}</div>)}
       {rows.length > 0 && <div role="group" aria-label="Mail on this device"><p aria-hidden="true" className="menu-heading">Mail on this device</p>{rows.map((one, n) => option(commands.length + n, one.id, <><Mail size={16} strokeWidth={1.5} aria-hidden="true" /><span className="grow ellipsis">{one.subject}</span><span className="quiet small-text ellipsis">{names(one)}</span></>))}</div>}

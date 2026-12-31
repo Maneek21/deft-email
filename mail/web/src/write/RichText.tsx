@@ -2,7 +2,7 @@
 import { useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react';
 import { Bold, Ellipsis, Italic, Link, List, ListOrdered, RemoveFormatting, TextQuote, type LucideIcon } from 'lucide-react';
 import Squire from 'squire-rte';
-import { composing, isMac, MOD } from '../lib/commands.ts';
+import { isMac, MOD } from '../lib/commands.ts';
 import { toast } from '../lib/store.ts';
 import { many } from '../lib/text.ts';
 import { IconButton, MenuButton, type MenuItem } from '../ui/bits.tsx';
@@ -220,7 +220,7 @@ export function RichText({ start, label, placeholder, api, ...host }: { start: s
     else if (html && text !== '') { const words = foreign(html); if (words) own(() => squire.current.insertHTML(words, true)); }
     else if (text) own(() => squire.current.insertPlainText(text, true));
   };
-  const onKey = (event: React.KeyboardEvent) => { if (!composing(event.nativeEvent) && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && asked.current.keys?.current?.(event.key)) { event.preventDefault(); event.stopPropagation(); } };
+  const onKey = (event: React.KeyboardEvent) => { if (!event.nativeEvent.isComposing && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && asked.current.keys?.current?.(event.key)) { event.preventDefault(); event.stopPropagation(); } };
   return <div className="rich" data-placeholder={placeholder} onKeyDownCapture={onKey}><div ref={box} className="editor" data-editor role="textbox" aria-multiline="true" aria-label={label} spellCheck onPasteCapture={onPaste} /></div>;
 }
 
@@ -255,6 +255,6 @@ export function LinkForm({ start, onDone }: { start: string; onDone: (address: s
   const [text, setText] = useState(start), field = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => { field.current!.focus(); field.current!.select(); }, []);
   // No form of its own: it can stand in one, and a browser does not hear a form inside of a form.
-  return <div className="link-form"><input ref={field} className="input" type="text" inputMode="url" autoCapitalize="off" spellCheck={false} aria-label="Address of the link" placeholder="Paste or type an address" value={text} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onDone(null); } else if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey && !composing(event.nativeEvent)) { event.preventDefault(); if (text.trim() || start) onDone(addressOf(text)); } }} />
+  return <div className="link-form"><input ref={field} className="input" type="text" inputMode="url" autoCapitalize="off" spellCheck={false} aria-label="Address of the link" placeholder="Paste or type an address" value={text} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onDone(null); } else if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey && !event.nativeEvent.isComposing) { event.preventDefault(); if (text.trim() || start) onDone(addressOf(text)); } }} />
     <button type="button" className="btn secondary small" disabled={!text.trim() && !start} onClick={() => onDone(addressOf(text))}>{start ? 'Change' : 'Add link'}</button>{start && <button type="button" className="btn ghost small" onClick={() => onDone('')}>Remove</button>}</div>;
 }

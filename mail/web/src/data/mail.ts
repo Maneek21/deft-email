@@ -348,13 +348,10 @@ export class Mail {
 
   private more_: Promise<typeof import('./mail-more.ts')> | null = null;
   private more() { return (this.more_ ??= load(() => import('./mail-more.ts')).catch((error: unknown) => { this.more_ = null; throw error; })); }
-  /** That part did not come. Whoever waits for what it brings says so. */
-  lacks = false;
   /** Runs one of them. As long as that part can not be had, it is tried again after a pause. */
   private async sure(run: (how: typeof import('./mail-more.ts')) => unknown): Promise<void> {
     const { life } = this, how = await this.more().catch(() => null);
     if (life !== this.life) return;
-    if (this.lacks === Boolean(how)) { this.lacks = !how; this.changed(); }
     if (how) await run(how); else setTimeout(() => { if (life === this.life) void this.sure(run); }, this.wait(3));
   }
   /** After `me`: the stream, what waits, and the lists that are on the screen. */
@@ -909,12 +906,10 @@ export class Mail {
     return last.here ? this.outgoing.get(out.id) ?? out : null;
   }
   /** Asks the mail servers now. */
-  async check(mailboxes: Mailbox[]) { const { visit } = this, how = await this.more(); if (visit === this.visit) await how.check(this, mailboxes); }
+  async check(mailboxes: Mailbox[]) { await (await this.more()).check(this, mailboxes); }
   /** It counts at once. When it could not be saved it is as before, and that is said. */
   async setting(change: Partial<Me['settings']>) {
-    const { visit } = this, how = await this.more().catch(() => null);
-    // Somebody else may have signed in here meanwhile. It is not theirs.
-    if (visit !== this.visit) return;
+    const how = await this.more().catch(() => null);
     if (how) return how.setting(this, change);
     this.onSay({ text: 'This setting was not saved. Email could not be reached.', fix: 'Choose it again when Email can be reached.' });
   }

@@ -3,7 +3,7 @@ import { AlertCircle, Archive, ArrowUp, Bell, ChevronDown, ChevronRight, Clock, 
 import type { Group, Mailbox, ThreadRow } from '../../../shared/types.ts';
 import { fetched } from '../data/client.ts';
 import { archive, archiveWord, checkMail, choose, keepPlace, prune, show, targets, toggleSelect, toInbox, visible } from '../lib/actions.ts';
-import { composing, intoThread, MOD, runCommand } from '../lib/commands.ts';
+import { intoThread, MOD, runCommand } from '../lib/commands.ts';
 import { letters, onLetters } from '../lib/letters.ts';
 import { GROUPS, isRead, itemsOf, placeOf, queries, type Item } from '../lib/lists.ts';
 import { framed, get, mail, maySort, set, useApp, useMail, useToday, whenBack } from '../lib/store.ts';
@@ -12,7 +12,7 @@ import { firstName, gist, names, pieces, unanswered } from '../lib/text.ts';
 import { enter, leave } from '../search/enter.ts';
 import { compose } from '../write/index.tsx';
 import { IconButton, usePhone } from './bits.tsx';
-import { Broken, Later, part } from './Part.tsx';
+import { Later, part } from './Part.tsx';
 import { LabelMark, useWideMenu } from './Shell.tsx';
 import { STATE } from '../lib/sending.ts';
 
@@ -234,7 +234,7 @@ export function List() {
   const phone = usePhone(), { wide } = useWideMenu();
   const rev = useMail((m) => m.rev), where = useApp((s) => s.where), box = useApp((s) => s.box), label = useApp((s) => s.label), collapsed = useApp((s) => s.collapsed), search = useApp((s) => s.search), choosing = useApp((s) => s.selected.size > 0);
   const news = useApp((s) => s.news !== null), found = useApp((s) => s.found), chosen = useApp((s) => s.selected);
-  const phase = useMail((m) => m.phase), labels = useMail((m) => m.book.labels), written = where === 'drafts' || where === 'scheduled', filling = useMail((m) => !written && fills(m, box ?? (label ? m.book.labels.get(label)?.mailbox : null) ?? null)), known = useMail((m) => m.written || !m.line.up), lacks = useMail((m) => m.lacks);
+  const phase = useMail((m) => m.phase), labels = useMail((m) => m.book.labels), written = where === 'drafts' || where === 'scheduled', filling = useMail((m) => !written && fills(m, box ?? (label ? m.book.labels.get(label)?.mailbox : null) ?? null)), known = useMail((m) => m.written || !m.line.up);
   useEffect(() => { if (phase === 'in') mail.look(queries({ where, box, label })); }, [phase, where, box, label]);
   // Its label was deleted, here or somewhere else.
   const gone = phase === 'in' && label !== null && !labels.has(label);
@@ -255,7 +255,7 @@ export function List() {
         onChange={(event) => set({ search: event.target.value })} onKeyDown={(event) => {
           if (event.key === 'Escape') { event.preventDefault(); set({ search: null }); event.currentTarget.blur(); }
           const text = search?.trim();
-          if ((event.key !== 'ArrowDown' && event.key !== 'Enter') || composing(event.nativeEvent) || !text) return;
+          if ((event.key !== 'ArrowDown' && event.key !== 'Enter') || event.nativeEvent.isComposing || !text) return;
           event.preventDefault();
           // A hit of what stands in the field now. Those of the question before may still be on the screen.
           const open = event.key === 'Enter', { found, box } = get(), [first] = found?.text === text && found.box === box ? visible() : [];
@@ -276,7 +276,7 @@ export function List() {
       {field && <div className="search-wrap">{field}</div>}
       {search !== null ? <Results text={search} /> : <>
         {amiss && !waits && <Notices />}
-        {items.length && !waits ? <Rows key={`${where} ${box} ${label}`} items={items} flat={flat} /> : written && !known && lacks ? <Broken missing again={() => location.reload()} /> : waits || !ready || filling ? <Skeleton flat={flat} />
+        {items.length && !waits ? <Rows key={`${where} ${box} ${label}`} items={items} flat={flat} /> : waits || !ready || filling ? <Skeleton flat={flat} />
           : <Nothing />}
       </>}
     </section>

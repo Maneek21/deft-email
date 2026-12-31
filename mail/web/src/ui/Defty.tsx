@@ -15,7 +15,7 @@ import { useBegun } from '../deft/begun.ts';
 import { usePlaces } from '../deft/look.ts';
 import { noting, questionOf } from '../deft/notes.ts';
 import { editor, windowOpen } from '../lib/back.ts';
-import { composing, isTyping } from '../lib/commands.ts';
+import { isTyping } from '../lib/commands.ts';
 import { get, isPhone, mail, maySend, set, toast, useApp, useMail } from '../lib/store.ts';
 import { firstName, many } from '../lib/text.ts';
 import { whenIn } from '../lib/time.ts';
@@ -148,7 +148,7 @@ export function Defty({ id }: { id: string }) {
     editor.put(what);
   };
 
-  return <section ref={box} className="defty" aria-label="Defty" tabIndex={-1} aria-describedby={`${name}-goes`} onKeyDown={(event) => { if (event.key === 'Escape' && !composing(event.nativeEvent)) { event.preventDefault(); event.stopPropagation(); close(); } }}>
+  return <section ref={box} className="defty" aria-label="Defty" tabIndex={-1} aria-describedby={`${name}-goes`} onKeyDown={(event) => { if (event.key === 'Escape' && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); close(); } }}>
     <div className="defty-head"><DeftyMark size={24} /><h3 className="grow">Ask Defty</h3><IconButton icon={X} label="Close Defty" keys="Esc" onClick={close} /></div>
     <div className="defty-body">
       <p id={`${name}-goes`}>{offer === null ? 'Defty can not be asked right now.' : !messages || offer === undefined ? 'Asking Deft whose AI would write.' : <>Defty reads {one ? 'this message' : read.length < here.length ? `the newest ${read.length} of these ${many(here.length, 'message')}` : `these ${read.length} messages`}. {one ? 'Its' : 'Their'} text goes to <strong>{offer.provider}</strong>{/your workspace/.test(offer.provider) ? '' : ', the AI provider of your workspace'}.</>}</p>
@@ -165,7 +165,7 @@ export function Defty({ id }: { id: string }) {
       </div>}
       {locked && !busy ? <><p>{WHY.defty}</p><div className="defty-asks"><button type="button" className="btn primary small" disabled={!up} onClick={() => void allow('defty', { is: 'defty' }, id, () => box.current !== null)}>Allow in Deft</button></div></> : (may || busy) && <>
       <label className="defty-field" htmlFor={`${name}-field`}>What should Defty do?</label>
-      <textarea ref={field} id={`${name}-field`} className="input" rows={2} maxLength={OWN_WORDS} placeholder="Say yes, and propose Friday" value={text} readOnly={busy} onChange={(event) => write(event.target.value)} onKeyDown={(event) => { if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.repeat && event.key === 'Enter' && !composing(event.nativeEvent)) { event.preventDefault(); if (up && offer && answered && !busy) void ask(words ? 'ask' : sends ? 'reply' : 'agreed', words); } }} />
+      <textarea ref={field} id={`${name}-field`} className="input" rows={2} maxLength={OWN_WORDS} placeholder="Say yes, and propose Friday" value={text} readOnly={busy} onChange={(event) => write(event.target.value)} onKeyDown={(event) => { if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.repeat && event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); if (up && offer && answered && !busy) void ask(words ? 'ask' : sends ? 'reply' : 'agreed', words); } }} />
       {busy ? <div className="defty-asks"><p className="grow defty-busy" role="status"><span className="ring" aria-hidden="true" />Defty is reading and writing. This can take a minute.</p><button type="button" data-stop className="btn secondary small" onClick={stop}><Square size={12} aria-hidden="true" />Stop</button></div>
         : <div className="defty-asks">{(['reply', 'agreed', 'ask'] as const).filter((want) => want !== 'reply' || sends).map((want) => <button key={want} type="button" className={`btn small ${want === 'reply' ? 'primary' : 'secondary'}`} disabled={!up || !offer || !answered || (want === 'ask' && !words)} onClick={() => void ask(want, words)}>{NAMES[want]}</button>)}</div>}
       </>}

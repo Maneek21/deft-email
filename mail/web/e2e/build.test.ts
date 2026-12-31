@@ -26,6 +26,7 @@ test('the schema library is not in it either', () => { expect(text(/\.js$/)).not
 test('the first load is small', () => {
   const html = text(/index\.html$/), first = files.filter((one) => /\.(js|css)$/.test(one.name) && html.includes(one.name)), size = first.reduce((n, one) => n + gzipSync(one.bytes).length, 0);
   expect(first.length).toBeGreaterThan(1);
+  console.log("FIRST LOAD " + size + " of 128000");
   expect(size / 1024, 'KB of script and style, packed').toBeLessThanOrEqual(125);
 });
 test('what is not needed for the first list comes after it, in files of its own', () => {
