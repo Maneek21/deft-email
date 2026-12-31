@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 import { readMailApart, seenWordsApart } from './index.ts';
 import { readMail } from './read.ts';
 import { EVERYDAY, HIDDEN, HIDES } from './test/hidden.ts';
-import { seenWords } from './unseen.ts';
+import { seenWords, withoutSigns } from './unseen.ts';
 import { colourOf, pixels } from './worth.ts';
 
 const mail = (html: string) => readMail(Buffer.from(`From: a@b.example\nSubject: x\nMIME-Version: 1.0\nContent-Type: text/html; charset=utf-8\n\n${html}`));
@@ -172,11 +172,25 @@ test('transparent or ground-alike text-shadow does not rescue white-on-white tex
   expect(seen(`<p>Hello</p><p style="color:#fff;text-shadow:0 0 2px rgba(0,0,0,1)">${HIDDEN}</p>`)).toEqual({ text: `Hello\n\n${HIDDEN}`, left: [{ why: 'perhaps', letters: 0 }] });
   expect(seen(`<p>Hello</p><p style="color:#fff;text-shadow:0 0 2px hsl(0,0%,0%)">${HIDDEN}</p>`)).toEqual({ text: `Hello\n\n${HIDDEN}`, left: [{ why: 'perhaps', letters: 0 }] });
 });
-test('braille pattern blank and Cf format characters are stripped and excluded from visible counts', () => {
-  expect(seen('<p>He\u2800llo\u2066!\u2069</p>')).toEqual({ text: 'Hello!', left: [] });
+test('signs without a shape go, and neither they nor a blank of Braille count as letters', () => {
+  expect(seen('<p>He\u2800llo\u2066!\u2069</p>')).toEqual({ text: 'He\u2800llo!', left: [] });
   expect(seen('<p style="color:#fff">\u2800\u2800\u2066</p>')).toEqual({ text: '', left: [] });
   // Contextual joiners (ZWNJ/ZWJ) stay intact.
   expect(seen('<p>क्‍ष 👩‍👧 می‌خواهم</p>').text).toBe('क्‍ष 👩‍👧 می‌خواهم');
+});
+test('a sign that people see stays, whatever kind Unicode calls it', () => {
+  // The year sign and the number sign of Arabic, the end of a verse, the mark of a pound and those above a number, the abbreviation of Syriac, the number signs of Kaithi. All of them are drawn.
+  const drawn = [0x600, 0x601, 0x602, 0x603, 0x604, 0x605, 0x6dd, 0x70f, 0x890, 0x891, 0x8e2, 0x110bd, 0x110cd].map((n) => String.fromCodePoint(n));
+  for (const text of ['\u0601\u0662\u0660\u0662\u0667', '\u0628\u06dd\u0661', '\u2813\u2811\u2800\u2801', ...drawn.map((one) => `a${one}b`)]) {
+    expect(withoutSigns(text)).toBe(text);
+    expect(seen(`<p>${text}</p>`)).toEqual({ text, left: [] });
+  }
+  // White on white they are words that nobody sees, like any other.
+  expect(seen('<p>Hello</p><p style="color:#fff">\u06dd\u0601</p>')).toEqual({ text: 'Hello', left: [{ why: 'colour', letters: 2 }] });
+});
+test('a sign that nobody sees goes, alone and between letters', () => {
+  const gone = [0xad, 0x34f, 0x61c, 0x115f, 0x1160, 0x17b4, 0x17b5, 0x180e, 0x200b, 0x200e, 0x200f, 0x202a, 0x202e, 0x2060, 0x2064, 0x2066, 0x2069, 0x206a, 0x206f, 0x3164, 0xfeff, 0xffa0, 0xfff0, 0xfff9, 0xfffb, 0x1bca0, 0x1bca3, 0x1d173, 0x1d17a, 0xe0001, 0xe0041, 0xe007f, 0xe0100];
+  for (const n of gone) expect([n.toString(16), withoutSigns(`a${String.fromCodePoint(n)}b`), withoutSigns(String.fromCodePoint(n, n))]).toEqual([n.toString(16), 'ab', '']);
 });
 test('multi-stop background-clip:text with a stop alike to the ground flags perhaps', () => {
   expect(seen(`<p>Hello</p><p style="background:linear-gradient(#00a,#ffffff);background-clip:text;color:transparent">${HIDDEN}</p>`)).toEqual({ text: `Hello\n\n${HIDDEN}`, left: [{ why: 'perhaps', letters: 0 }] });
