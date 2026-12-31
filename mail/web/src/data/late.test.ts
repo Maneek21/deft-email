@@ -3,13 +3,13 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { answer } from './copy.ts';
 import type { Browser, Tab } from './stand-in/browser.ts';
 
-/** The parts that can not be had now. */
-const away = vi.hoisted(() => new Set<string>());
+/** The parts that can not be had now, and what one of them waits for that comes. */
+const away = vi.hoisted(() => new Set<string>()), slow = vi.hoisted(() => ({ until: null as Promise<void> | null }));
 /** The pauses of the copy are real ones: 1, 2 and 4 seconds. */
 const PAUSES = 12_000;
 vi.mock('./client.ts', async (original) => {
   const real = await original<typeof import('./client.ts')>();
-  return { ...real, load: (part: () => Promise<unknown>) => ([...away].some((name) => String(part).includes(`/${name}.ts`)) ? Promise.reject(new real.Trouble('not-loaded', 'A part of Email could not be loaded.', 'It tries again by itself.', 503)) : real.load(part)) };
+  return { ...real, load: (part: () => Promise<unknown>) => ([...away].some((name) => String(part).includes(`/${name}.ts`)) ? Promise.reject(new real.Trouble('not-loaded', 'A part of Email could not be loaded.', 'It tries again by itself.', 503)) : slow.until && String(part).includes('/mail-more.ts') ? slow.until.then(() => real.load(part)) : real.load(part)) };
 });
 const all: Browser[] = [];
 /** A browser that has loaded nothing yet. `like`: the same one, after a new start. */
@@ -20,7 +20,7 @@ async function browser(like?: Browser) {
   all.push(it);
   return { ...how, it };
 }
-afterEach(() => { away.clear(); all.splice(0).forEach((one) => one.close()); });
+afterEach(() => { away.clear(); slow.until = null; all.splice(0).forEach((one) => one.close()); });
 const kept = async ({ mail }: Tab, store: 'rows' | 'about', key: string) => mail.copy!.in([store], 'readonly', (all) => answer(all(store).get(key)) as Promise<unknown>);
 const first = ({ mail }: Tab) => [...mail.book.base.values()].find((row) => row.places.includes('inbox'))!.id;
 
@@ -95,6 +95,25 @@ test('what waited to be written down goes in its order, also when something else
   const old = copy.save({ event: last + 1 }, now), gone = copy.forgetMail();
   await Promise.all([old, gone]);
   expect([await kept(tab, 'about', 'event'), await kept(tab, 'rows', id)]).toEqual([undefined, undefined]);
+});
+test('a setting that waited for its part does not go to whoever signs in next', async () => {
+  away.add('mail-more');
+  const { it, until, settle } = await browser(), tab = await it.open(), { mail } = tab;
+  let go = () => {};
+  slow.until = new Promise((done) => { go = done; });
+  away.clear();
+  void mail.setting({ theme: 'dark' });
+  void mail.check(mail.me!.mailboxes);
+  const asked = () => it.asked(/^(PATCH|PUT|POST) .*(settings|check)/).length, before = asked();
+  await mail.signOut();
+  it.server.turn('signInAs', 'tomas');
+  it.signedIn();
+  void mail.enter();
+  await until(() => mail.phase === 'in' && mail.me?.person.id === 'tomas');
+  const theirs = mail.me!.settings.theme;
+  go();
+  await settle(100);
+  expect([before, asked(), mail.me!.settings.theme]).toEqual([0, 0, theirs]);
 });
 test('what the server said meanwhile is written down as soon as they are here, and the number of an event never without it', { timeout: 20_000 }, async () => {
   away.add('copy-more');
