@@ -52,6 +52,22 @@ test('what is pressed before they are here is written down', async () => {
   await until(async () => (await it.waits(tab)).length === 1);
   expect(tab.mail.atRisk()).toBe(0);
 });
+test('a mail waits for as long as a part does not come, and goes once when it is here', async () => {
+  away.add('mail-more');
+  const one = await browser(), tab = await one.it.open();
+  void tab.mail.send(one.write(tab));
+  await one.until(async () => (await one.it.waits(tab)).length === 1);
+  // Far more than the few tries that a server gets which can not do it.
+  await one.settle(400);
+  expect([tab.mail.waiting.length, tab.mail.waiting[0]?.tried, tab.said, one.it.asked(/\/send$/)]).toEqual([1, undefined, [], []]);
+  // Something else in the same line goes on meanwhile.
+  tab.mail.act([first(tab)], { do: 'star' });
+  await one.until(() => one.it.asked(/\/actions$/).length === 1);
+  away.clear();
+  await one.until(() => !tab.mail.waiting.length);
+  await one.settle(100);
+  expect(one.it.asked(/\/send$/)).toHaveLength(1);
+});
 test('what the server said meanwhile is written down as soon as they are here, and the number of an event never without it', { timeout: 20_000 }, async () => {
   away.add('copy-more');
   const { it, until, settle } = await browser(), tab = await it.open(), id = first(tab);
