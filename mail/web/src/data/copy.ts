@@ -149,6 +149,10 @@ export class Copy {
       return null;
     })();
   }
+  /** How often the mail in it was thrown away. */
+  private turn = 0;
+  /** Every line that writes with that part goes through here and waits for the same promise, also when something else has brought the part meanwhile: so nothing overtakes what was asked for before it. What waited while the mail was thrown away does not bring it back. */
+  private async after(work: (how: More) => Promise<unknown>): Promise<void> { const { turn } = this, how = await this.late(); if (how && turn === this.turn) await work(how); }
 
   /** The list of the texts that lie here, for a change to it in the same transaction. Every tab writes into it. */
   async index<T>(stores: readonly Store[], work: (store: (name: Store) => IDBObjectStore, texts: Map<string, number>) => T | Promise<T>): Promise<T | null> {
@@ -167,7 +171,7 @@ export class Copy {
   /** What the server said. The number of the last event is written together with what it brought, never before, and an older answer writes over nothing newer. */
   async save(change: { rows?: ThreadRow[]; gone?: string[]; event?: number; me?: Me }, now: number) {
     this.seenAt = Math.max(this.seenAt, now);
-    await (more ?? await this.late())?.save(this, change, now);
+    await this.after((how) => how.save(this, change, now));
   }
   drop(store: (name: Store) => IDBObjectStore, texts: Map<string, number>, ids: string[]) {
     const pictures = store('pictures').index('thread');
@@ -188,16 +192,16 @@ export class Copy {
   /** Texts for threads whose rows are kept. */
   async keepThreads(threads: Thread[], now: number, opened = false) {
     if (opened) for (const one of threads) this.opened.set(one.id, now);
-    await (more ?? await this.late())?.keepThreads(this, threads, now, false);
+    await this.after((how) => how.keepThreads(this, threads, now, false));
   }
   /** The person looked at it, so it stays for 30 days wherever it is. */
   async open(row: ThreadRow, now: number) {
     this.opened.set(row.id, now);
-    await (more ?? await this.late())?.openRow(this, row, now);
+    await this.after((how) => how.openRow(this, row, now));
   }
 
   async picture(...all: Rest<More['picture']>): Promise<Blob | null> { return await (more ?? await bringMore())?.picture(this, ...all) ?? null; }
-  async keepPicture(...all: Rest<More['keepPicture']>) { await (more ?? await this.late())?.keepPicture(this, ...all); }
+  async keepPicture(...all: Rest<More['keepPicture']>) { await this.after((how) => how.keepPicture(this, ...all)); }
 
   // ── What the person pressed ─────────────────────────────────────
   /** Gives back its number, or null when it is not kept. Two tabs can press in the same moment: then the second one gets the next number that is free. */
@@ -257,17 +261,18 @@ export class Copy {
   async endWriting(...all: Rest<Written['endWriting']>): Promise<boolean | null> { const how = written ?? await bringWritten(); return how ? how.endWriting(this, ...all) : null; }
   /** Everything that is written, and the files that still go up, as every tab has left them. Null: nothing is kept. */
   async written(): Promise<{ writing: Writing[]; files: Upload[] } | null> { return this.in(['writing', 'files'], 'readonly', async (store) => { const [writing, files] = await Promise.all([answer(store('writing').getAll()) as Promise<Writing[]>, answer(store('files').getAll()) as Promise<Upload[]>]); return { writing, files }; }); }
+  // What the person chose is written down at once, and here: a page that is closed before the late part came must not bring it back.
   /** False when it is not kept. */
-  async keepFile(one: Upload): Promise<boolean> { return await (more ?? await bringMore())?.keepFile(this, one) ?? false; }
+  async keepFile(one: Upload): Promise<boolean> { return (await this.words(['files'], (store) => { store('files').put(one); return true; })) ?? false; }
   /** Whether it still waits here. Null: nobody can say. */
   async hasFile(id: string): Promise<boolean | null> { return await (more ?? await bringMore())?.hasFile(this, id) ?? null; }
-  async dropFiles(ids: string[]) { await (more ?? await this.late())?.dropFiles(this, ids); }
-  async keepReplies(all: Reply[]) { await (more ?? await this.late())?.keepReplies(this, all); }
+  async dropFiles(ids: string[]) { await this.in(['files'], 'readwrite', (store) => { for (const id of ids) store('files').delete(id); }); }
+  async keepReplies(all: Reply[]) { await this.after((how) => how.keepReplies(this, all)); }
   async replies(): Promise<Reply[] | null> { return await (more ?? await bringMore())?.replies(this) ?? null; }
-  async show(email: string, on: boolean) { await (more ?? await this.late())?.show(this, email, on); }
+  async show(email: string, on: boolean) { await this.in(['about'], 'readwrite', async (store) => { const all = new Set(await answer(store('about').get('shows')) as string[] | undefined); if (on) all.add(email); else all.delete(email); store('about').put([...all], 'shows'); }); }
   /** The mail goes, what the person wrote, pressed and chose stays. */
   async forgetMail() {
-    this.opened.clear(); this.texts.clear(); this.seenAt = 0;
+    this.turn++; this.opened.clear(); this.texts.clear(); this.seenAt = 0;
     await this.in(['about', 'rows', 'threads', 'pictures', 'writing'], 'readwrite', async (store) => {
       const about = store('about');
       for (const name of ['rows', 'threads', 'pictures'] as const) store(name).clear();
@@ -279,6 +284,7 @@ export class Copy {
   close() { this.over = true; this.db?.close(); this.db = null; }
   /** Everything goes, at once (never depends on a lazy chunk so offline sign-out/refusal always wipes). */
   async wipe() {
+    this.turn++;
     await this.in(STORES, 'readwrite', (store) => { for (const name of STORES) store(name).clear(); });
     this.close();
     if (this.factory) await wipeCopy(this.who, this.factory);

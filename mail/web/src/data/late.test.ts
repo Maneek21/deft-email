@@ -68,6 +68,34 @@ test('a mail waits for as long as a part does not come, and goes once when it is
   await one.settle(100);
   expect(one.it.asked(/\/send$/)).toHaveLength(1);
 });
+test('a file that was taken out, and pictures that were switched off, are written down at once', async () => {
+  away.add('copy-more');
+  const { it, settle, file } = await browser(), tab = await it.open(), copy = tab.mail.copy!, shows = () => kept(tab, 'about', 'shows');
+  expect(await copy.keepFile({ id: 'f1', draft: 'd1', name: 'plan.pdf', type: 'application/pdf', size: 3, inline: false, bytes: file('plan.pdf', 3), state: 'waiting', sent: 0, problem: null })).toBe(true);
+  await copy.show('ana@paper.example', true);
+  expect([(await it.store(tab)).files.length, await shows()]).toEqual([1, ['ana@paper.example']]);
+  void copy.dropFiles(['f1']); void copy.show('ana@paper.example', false);
+  await settle();
+  // The page is closed here, and that part never came.
+  expect([(await it.store(tab)).files, await shows()]).toEqual([[], []]);
+});
+test('what waited to be written down goes in its order, also when something else brings that part, and never after the mail was thrown away', { timeout: 20_000 }, async () => {
+  away.add('copy-more');
+  const { it, until, settle } = await browser(), tab = await it.open(), id = first(tab), copy = tab.mail.copy!, last = tab.mail.event! + 5, now = it.clock;
+  await settle();
+  away.clear();
+  // Whoever reads asks for it at once, while those who write still pause.
+  expect(await copy.replies()).toBe(null);
+  void copy.save({ event: last }, now);
+  await settle();
+  expect([await kept(tab, 'about', 'event'), await kept(tab, 'rows', id)]).toEqual([undefined, undefined]);
+  await until(async () => await kept(tab, 'about', 'event') === last, PAUSES);
+  expect(await kept(tab, 'rows', id)).toBeTruthy();
+  // Asked for before, and it comes to its turn after.
+  const old = copy.save({ event: last + 1 }, now), gone = copy.forgetMail();
+  await Promise.all([old, gone]);
+  expect([await kept(tab, 'about', 'event'), await kept(tab, 'rows', id)]).toEqual([undefined, undefined]);
+});
 test('what the server said meanwhile is written down as soon as they are here, and the number of an event never without it', { timeout: 20_000 }, async () => {
   away.add('copy-more');
   const { it, until, settle } = await browser(), tab = await it.open(), id = first(tab);
