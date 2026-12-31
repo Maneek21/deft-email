@@ -1,0 +1,200 @@
+name: Quick
+on:
+  push:
+    branches: ['check/quick-328']
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: mail
+jobs:
+  browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        revision: [da8f97bee0f90ae0396da43efe749f1d84463157]
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      options: --ipc=host --init
+    runs-on: ubuntu-latest
+    timeout-minutes: 13
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ matrix.revision }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.23.2
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: Initial page
+        run: |
+          node --input-type=module <<'JS'
+          import {readFileSync,readdirSync} from 'node:fs'
+          import {gzipSync} from 'node:zlib'
+          const html=readFileSync('dist/web/index.html','utf8')
+          const files=readdirSync('dist/web/assets').filter(f=>/\.(js|css)$/.test(f)&&html.includes(f))
+          const size=files.reduce((n,f)=>n+gzipSync(readFileSync('dist/web/assets/'+f)).length,0)
+          console.log('First load in bytes',size)
+          if(files.length<2||size>128000)process.exitCode=1
+          JS
+      - name: Browser compatibility samples
+        run: |
+          cat > samples.mjs <<'JS'
+          import {chromium} from 'playwright'
+          import {rig} from './test/help/server.ts'
+          import {resolve} from 'node:path'
+          const browser=await chromium.launch({args:['--disable-dev-shm-usage']})
+          const wait=ms=>new Promise(r=>setTimeout(r,ms))
+          const profiles=['normal','prefix','blank','document','404','500','offline']
+          const time=()=>Date.now()
+          async function sample(mode,warm,i) {
+           const port=8150+i,url='http://localhost:'+port
+           const app=await rig({page:resolve('dist/web'),config:{port,url}})
+           const page=await browser.newPage({viewport:{width:1440,height:900},serviceWorkers:'block'})
+           let phase='prepare',hits=0,requests=0,errors=0
+           try {
+            page.setDefaultTimeout(12000)
+            const u=await app.signIn('u_maya'),{id,box}=app.connect('u_maya','paper'+i+'@studio.example')
+            box.deliver({subject:'Paper samples',text:'The new samples are here.'})
+            await app.live(id)
+            await u.ask('settings',{in:{undoSeconds:5}})
+            await page.addInitScript(s=>{if(window===top&&!sessionStorage.started){sessionStorage.started='yes';localStorage.setItem('deft-email:session',s)}},JSON.stringify({session:u.session,until:Date.now()+86400000,who:null,name:''}))
+            const list=page.locator('.row[data-row]').first(),compose=page.locator('.composer'),editor=page.getByRole('textbox',{name:'Message'}), title='Sample book '+i
+            if(warm){await page.goto(url);await list.waitFor();await wait(900)}
+            const transient=['short','volatile','long'].includes(mode)
+            const asset=transient?/\/assets\/(written|saving)-[^/]+\.js/:/\/assets\/written-[^/]+\.js/
+            const events=[]
+            let start=0,available=false
+            if(mode==='volatile')await page.addInitScript(()=>Object.defineProperty(window,'indexedDB',{get(){throw new DOMException('Unavailable','SecurityError')}}))
+            await page.route(asset,async r=>{
+              hits++
+              if(mode==='normal')return r.continue()
+              if(transient){
+                if(r.request().url().includes('/assets/written-'))return mode==='short'&&!available?r.abort():r.continue()
+                if(start){
+                  const elapsed=time()-start
+                  if(!events.length||elapsed-events.at(-1)>500)events.push(elapsed)
+                  if(mode!=='long'&&events.length>=3)available=true
+                }
+                return available?r.continue():r.abort()
+              }
+              if(mode==='offline')return r.abort()
+              if(mode==='document')return r.fulfill({contentType:'text/html',body:'<!doctype html><title>Home</title>'})
+              if(+mode)return r.fulfill({status:+mode,body:''})
+              const contentType='application/javascript'
+              if(mode==='blank')return r.fulfill({contentType,body:''})
+              const bytes=await (await r.fetch()).body()
+              return r.fulfill({contentType,body:bytes.subarray(0,Math.floor(bytes.length/2))})
+            })
+            page.on('pageerror',()=>errors++)
+            page.on('request',r=>{if(/\/api\/drafts/.test(r.url())&&r.method()!=='GET')requests++})
+            phase='list'
+            await page.goto(url);await list.waitFor();await wait(500)
+            phase='compose'
+            await page.keyboard.press('c')
+            await page.getByRole('combobox',{name:'To',exact:true}).pressSequentially('paper@desk.example,')
+            await page.locator('.to-chip').first().waitFor()
+            await page.getByLabel('Subject').fill(title)
+            await editor.click();await page.keyboard.type('Two more copies please.')
+            await wait(1200)
+            const snapshot=async()=>{
+              const storage=mode==='volatile'?false:await page.evaluate(async title=>{
+               const matches=[]
+               for(const {name} of await indexedDB.databases()){
+                const db=await new Promise((ok,no)=>{const r=indexedDB.open(name);r.onsuccess=()=>ok(r.result);r.onerror=no})
+                for(const key of ['writing'])if(db.objectStoreNames.contains(key)){
+                 const rows=await new Promise((ok,no)=>{const r=db.transaction(key).objectStore(key).getAll();r.onsuccess=()=>ok(r.result);r.onerror=no})
+                 if(JSON.stringify(rows).includes(title)&&JSON.stringify(rows).includes('Two more copies'))matches.push(key)
+                }
+                db.close()
+               }
+               return matches.length>0
+              },title)
+              const drafts=await u.ask('drafts'), out=await u.ask('outgoing')
+              if(drafts.status!==200||out.status!==200)throw Error('snapshot')
+              const visible=await editor.isVisible()&&(await editor.innerText()).includes('Two more copies')
+              return {visible,storage,server:JSON.stringify([drafts.body,out.body]).includes(title),sent:box.went.length,notice:await page.locator('.toast:visible,.notice:visible,[role=alert]:visible,.composer .stop:visible').count()>0}
+            }
+            phase='edit'
+            const edited=await snapshot()
+            phase='press'
+            await page.evaluate(()=>{
+              const seen=new Set()
+              const m=window.observed={notices:0,closed:false,ms:null}
+              document.addEventListener('click',()=>{m.t=performance.now()},{capture:true,once:true})
+              new MutationObserver(()=>{
+                if(!m.t)return
+                for(const el of document.querySelectorAll('.toast'))if(el.textContent.includes('Not sent yet.'))seen.add(el)
+                m.notices=seen.size
+                const el=document.querySelector('.composer')
+                if(!el)m.closed=true
+                else if(m.closed&&el.innerText.includes('Two more copies')&&m.ms===null)m.ms=Math.round(performance.now()-m.t)
+              }).observe(document.body,{childList:true,subtree:true,characterData:true})
+            })
+            start=time()
+            await compose.getByRole('button',{name:'Send',exact:true}).click()
+            if(transient){
+              phase='timing'
+              if(mode==='long'){
+                await wait(34500)
+                const pending=await snapshot()
+                if(!pending.storage||pending.sent||pending.visible||events.length<6)throw Error('waiting '+JSON.stringify([edited.storage,pending.storage,events]))
+                available=true
+              }
+              const until=time()+(mode==='long'?31000:18000)
+              while(time()<until&&!box.went.length)await wait(200)
+              await wait(1600)
+              const state=await page.evaluate(()=>window.observed)
+              console.log('Intervals',mode,JSON.stringify([events,state,edited.storage,box.went.length]))
+              if(!state.closed||state.ms!==null||state.notices||box.went.length!==1||!available||(mode!=='long'&&(events.length!==3||edited.storage)))throw Error('timing')
+              return {timing:true}
+            }
+            await wait(2200)
+            const early=await snapshot()
+            await wait(33000)
+            const settled=await snapshot()
+            const observed=await page.evaluate(()=>window.observed)
+            const warned=observed.notices===1&&observed.closed&&observed.ms!==null
+            console.log('Observation',Number(warm),i,observed.ms,observed.notices,settled.visible)
+            phase='return'
+            await page.unroute(asset);await page.reload();await list.waitFor();await wait(9000)
+            const end=await snapshot()
+            if(mode==='normal'){
+              if(!hits||end.sent!==1||observed.ms!==null||observed.notices)throw Error('control')
+            }else{
+              if(!hits||!warned||!settled.visible||settled.sent||end.sent||!end.server)throw Error('recovery')
+              phase='open'
+              if(!await editor.isVisible()){
+                await page.keyboard.press('g');await page.keyboard.press('d')
+                await page.locator('.row',{hasText:title}).locator('[data-main]').click()
+              }
+              await editor.waitFor()
+              if(!(await editor.innerText()).includes('Two more copies'))throw Error('text')
+              phase='finish'
+              await compose.getByRole('button',{name:'Send',exact:true}).click()
+              await wait(9500)
+              if(box.went.length!==1)throw Error('delivery')
+              console.log('Complete',Number(warm),i,end.sent,box.went.length)
+            }
+            return {hits,requests,errors,edited,early,settled,end}
+           }catch(e){return {phase,error:e.name,detail:String(e.message).split('\n')[0].slice(0,75)}}
+           finally {await page.close();await app.stop()}
+          }
+          try{
+          const timings=await Promise.all(['short','volatile','long'].map((mode,i)=>sample(mode,false,10+i)))
+          for(const warm of [false,true]){
+           const rows=[]
+           for(let i=0;i<profiles.length;i+=4)rows.push(...await Promise.all(profiles.slice(i,i+4).map((m,n)=>sample(m,warm,i+n))))
+           const invalid=rows.filter(r=>r.error)
+           if(invalid.length){console.log('Fixture',invalid);process.exitCode=1;continue}
+           const stat=r=>[r.hits>0,r.requests>0,r.errors>0,...['edited','early','settled','end'].flatMap(k=>Object.values(r[k]))].map(Number)
+           const metrics=rs=>rs.map(stat).reduce((a,b)=>a.map((x,i)=>x+b[i]))
+           console.log('Sample',Number(warm),JSON.stringify([metrics(rows.slice(0,1)),metrics(rows.slice(1,3)),metrics(rows.slice(3))]))
+          }
+          const problems=timings.filter(r=>r.error)
+          if(problems.length){console.log('Timings',problems);process.exitCode=1}
+          } finally {await browser.close()}
+          JS
+          node samples.mjs
