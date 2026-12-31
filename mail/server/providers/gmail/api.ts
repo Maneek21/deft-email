@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { Trouble } from '../imap/words.ts';
 import { NotAllowed, SignedOut, SlowDown } from '../provider.ts';
 import { retryAfter } from '../wait-after.ts';
-import { Broken, type Heard, type Line } from './line.ts';
+import { Broken, TooLong, type Heard, type Line } from './line.ts';
 import { pause, PATIENCE, slow, UNITS, type Clock, type Meter, type Rank } from './meter.ts';
 import type { Key } from './sign-in.ts';
 
@@ -34,8 +34,8 @@ export const isGone = (error: unknown): boolean => error instanceof No && error.
 const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE;
 /** So often a busy Google is asked again, and one that is not well. */
 const ROUNDS = 5, SICK = 3;
-/** Google advises at most 50 calls in one batch, and warns that more are refused. So much of a minute goes at once. */
-const TOGETHER = 50, SHARE = 1000;
+/** Google advises at most 50 calls in one batch, and warns that more are refused. So much of a minute goes at once, and one answer to all of them is no larger than this. */
+const TOGETHER = 50, SHARE = 1000, LARGEST_BATCH = 16 * 1024 * 1024;
 /** Above this a mail goes up as bytes beside its thread id. The largest is what Google's description of the API names as `maxSize`. */
 const SMALL = 1024 * 1024;
 export const LARGEST = 36_700_160;
@@ -96,10 +96,10 @@ export class Api {
     return parse<T>(answer.body);
   }
 
-  /** Many small calls that may be done twice. Each has its own answer, in their order: what Google said, or its no in words. */
+  /** Many small calls that may be done twice. Each has its own answer, in their order: what Google said, or its no in words. When the answers together are too large, fewer are asked for at once, down to one. */
   async many<T>(calls: Call[], rank: Rank, signal: AbortSignal): Promise<(T | No)[]> {
     const answers = new Map<number, T | No>(), cost = (at: number) => UNITS[calls[at]!.is], sick = new Map<number, number>();
-    let left = calls.map((_, at) => at), used = '', /** The sign-in that Google did not take for one of them. It is renewed once. */ old: string | undefined;
+    let left = calls.map((_, at) => at), together = TOGETHER, used = '', /** The sign-in that Google did not take for one of them. It is renewed once. */ old: string | undefined;
     for (let round = 0; left.length; round++) {
       const again: number[] = [];
       let busy = false, wait: number | null = null;
@@ -107,10 +107,14 @@ export class Api {
         // Asked to wait: what has not left yet waits too.
         if (busy) { again.push(...left.slice(from)); break; }
         const some: number[] = [];
-        for (let units = 0; from < left.length && some.length < TOGETHER && units + cost(left[from]!) <= SHARE; from++) { some.push(left[from]!); units += cost(left[from]!); }
+        for (let units = 0; from < left.length && some.length < together && units + cost(left[from]!) <= SHARE; from++) { some.push(left[from]!); units += cost(left[from]!); }
         const mark = `deft${randomBytes(18).toString('hex')}`;
         const body = some.map((at) => { const { method = 'GET', json, ...rest } = calls[at]!, text = json ? JSON.stringify(json) : ''; return `--${mark}\r\nContent-Type: application/http\r\nContent-ID: <c${at}>\r\n\r\n${method} ${address(rest)} HTTP/1.1\r\n${json ? `Content-Type: application/json\r\nContent-Length: ${Buffer.byteLength(text)}\r\n` : ''}\r\n${text}\r\n`; }).join('');
-        const answer = await this.#again(some.reduce((sum, at) => sum + cost(at), 0), rank, signal, (token) => { used = token; return this.#line.ask({ to: 'mail', method: 'POST', path: '/batch', headers: { Authorization: `Bearer ${token}`, 'Content-Type': `multipart/mixed; boundary=${mark}` }, body: `${body}--${mark}--\r\n`, most: 16 * 1024 * 1024 }, signal); }, {}, old);
+        const answer: Heard | null = await this.#again(some.reduce((sum, at) => sum + cost(at), 0), rank, signal, (token) => { used = token; return this.#line.ask({ to: 'mail', method: 'POST', path: '/batch', headers: { Authorization: `Bearer ${token}`, 'Content-Type': `multipart/mixed; boundary=${mark}` }, body: `${body}--${mark}--\r\n`, most: LARGEST_BATCH }, signal); }, {}, old).catch((error: unknown) => { if (error instanceof TooLong) return null; throw error; });
+        if (!answer) {
+          if (some.length > 1) { from -= some.length; together = Math.ceil(some.length / 2); } else answers.set(some[0]!, new No('too-long', 'This answer of Google is too large.', 'Open the mail in Gmail.', 413));
+          continue;
+        }
         if (answer.status >= 300) throw inWords(this.#read(answer));
         const parts = partsOf(answer), readParts = new Map<number, Said>();
         let anyBusy = false;
