@@ -71,19 +71,19 @@ export async function runLane(m: Mail, lane: Lane): Promise<void> {
         if (!(error instanceof Trouble)) throw error;
         if (error.code === 'server-restored') return;
         if (error.code === 'busy') { m.aside.set(one.n, Date.now() + soon); continue; }
-        // Deft was certainly not asked when the server says that it is away, and nobody was when a part of this page did not come. Any other silence leaves it open what was done.
-        const lacks = error.code === 'not-loaded', tried = now.tried || (error.passing && error.code !== 'deft-away' && !lacks), left = sends(one) && now.left;
+        // Deft was certainly not asked when the server says that it is away. Any other silence leaves it open what was done.
+        const tried = now.tried || (error.passing && error.code !== 'deft-away'), left = sends(one) && now.left;
         if (tried || is === 'gone') { m.waiting = m.waiting.map((x) => (x.n === one.n ? { ...x, tried: true, ...(is === 'gone' ? { left: true } : {}) } : x)); m.changed(); }
         if (error.passing && error.silent) { void m.copy?.release(one.n, m.name, tried); if (m.line.up) again(m.wait(m.tries[lane]++)); return; }
         // Nothing is taken from this person until Deft can be asked again, so nothing is lost by waiting for it.
         if (lane === 'mail' && error.code === 'deft-away') { m.waitsForDeft(true); void m.copy?.release(one.n, m.name, tried); again(m.wait(m.tries[lane]++)); return; }
         // A server that answers but cannot do it is asked a few times, so that it does not hold up the rest for ever.
-        // A mail that has left is asked about for as long as it takes, with growing pauses, and the rest goes on meanwhile. So is a part of this page that does not come: that is no answer to what was pressed.
-        if (error.passing && (left || is === 'gone' || lacks || m.tries[lane] < 5)) {
+        // A mail that has left is asked about for as long as it takes, with growing pauses, and the rest goes on meanwhile.
+        if (error.passing && (left || is === 'gone' || m.tries[lane] < 5)) {
           void m.copy?.release(one.n, m.name, tried);
           const n = m.fails.get(one.n) ?? 0;
           m.fails.set(one.n, n + 1);
-          if ((left || is === 'gone' || lacks) && n >= 2) { m.tries[lane] = 0; m.aside.set(one.n, Date.now() + m.wait(n)); continue; }
+          if ((left || is === 'gone') && n >= 2) { m.tries[lane] = 0; m.aside.set(one.n, Date.now() + m.wait(n)); continue; }
           again(m.wait(m.tries[lane]++));
           return;
         }
