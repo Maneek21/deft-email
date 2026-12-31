@@ -74,7 +74,6 @@ export const COMMANDS: Command[] = [
   { id: 'forward', name: 'Forward', keys: ['f'], group: 'Write', run: () => compose('forward'), ready: answers },
   // The editor has its own keys. They stand here for the map.
   { id: 'send', name: 'Send', keys: ['mod+Enter'], group: 'Write', run: () => {}, ready: () => false, hidden: true },
-  { id: 'send-archive', name: 'Send and archive', keys: ['mod+shift+e'], group: 'Write', run: () => {}, ready: () => false, hidden: true },
   { id: 'send-later', name: 'Send later', keys: ['mod+shift+Enter'], group: 'Write', run: () => {}, ready: () => false, hidden: true },
 
   { id: 'defty', name: 'Ask Defty', keys: ['d'], group: 'With Deft', run: askDefty, ready: () => open() && Boolean(mail.deft?.defty) },
