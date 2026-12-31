@@ -1,0 +1,98 @@
+name: Quick
+on:
+  push:
+    branches: ['check/quick-319']
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: mail
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 13
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      options: --ipc=host --init
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.23.2
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: Exercise the phone with different timer schedules
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync } from 'node:fs';
+          const f = 'web/e2e/answers.e2e.ts', s = readFileSync(f,'utf8');
+          const start = s.indexOf("test('an answer without");
+          const end = s.indexOf("test('leaving", start);
+          if (start < 0 || end <= start) throw Error('scenario');
+          const walk = s.slice(start,end);
+          const front = `
+            const reports: string[] = [];
+            page.on('console', one => { if (one.text().startsWith('SAMPLE ')) reports.push(one.text()); });
+            await page.evaluate(mode => {
+              const sim = window.standIn;
+              const base = sim.fetch;
+              const prior = sim.now;
+              if (mode === 'whole') Object.assign(sim, { now: () => Math.trunc(prior()) });
+              let stream = 0;
+              const bridge = globalThis.__pwClock.controller._embedder;
+              const native = bridge.setTimeout.bind(bridge);
+              bridge.setTimeout = (cb,ms) => native(cb, ms === undefined && !Number.isInteger(Date.now()) ? 250 : ms);
+              sim.fetch = (input,init) => {
+                const path = String(input);
+                if(path.includes('/events') && !sim.offline) stream = Date.now();
+                if (path.endsWith('/actions') && !sim.offline) {
+                  const response = base(input,init);
+                  response.then(r => { if(!r.ok) r.clone().json().then(body => console.log('SAMPLE ACTION '+JSON.stringify(body.error?.fix))); });
+                  return response;
+                }
+                if (!path.endsWith('/invite') || sim.offline) return base(input,init);
+                const t = Date.now();
+                const response = base(input,init);
+                const out = [...sim.outgoing.values()].find(x => x.kind === 'invite-answer');
+                response.then(r => r.clone().json().then(body => {
+                  console.log('SAMPLE ' + JSON.stringify({ stream, t, code:r.status, at:out?.goesAt, why:body.error?.fix }));
+                }));
+                return response;
+              };
+            }, mode);
+          `;
+          const back = `
+            await expect.poll(() => reports.length).toBeGreaterThan(0);
+            const action = reports.filter(x=>x.startsWith('SAMPLE ACTION '));
+            for (const line of action) {
+              console.log('ACTION',mode,n,line);
+              const issues=JSON.parse(JSON.parse(line.slice(14)));
+              expect(issues.every(i=>i.expected==='int' && i.code==='invalid_type')).toBe(true);
+            }
+            if(action.length) {
+              const extra = quiet.filter(s=>s.includes('POST /api/actions ZodError'));
+              expect(extra.length).toBe(action.length);
+              quiet.splice(0,quiet.length,...quiet.filter(s=>!extra.includes(s)));
+              reports.splice(0,reports.length,...reports.filter(x=>!action.includes(x)));
+            }
+            console.log('RESULT', mode, n, reports.length, reports[0], new Set(reports.map(line=>JSON.parse(line.slice(7)).at)).size);
+            expect(reports.length).toBeGreaterThan(0);
+            const first = JSON.parse(reports[0].slice(7));
+            if (mode === 'whole') { expect(first.code).toBe(200); expect(action).toHaveLength(0); }
+            expect(new Set(reports.map(line=>JSON.parse(line.slice(7)).at)).size).toBe(1);
+            
+            if (first.code === 500) {
+              expect(Number.isInteger(first.stream)).toBe(false);
+              expect(Number.isInteger(first.at)).toBe(false);
+              expect(first.at - first.t).toBe(10000);
+              expect(first.why).toContain('goesAt');
+              expect(quiet.every(s => s.includes('walk-1/invite ZodError'))).toBeTruthy();
+              expect(quiet.length).toBeGreaterThan(0);
+              quiet.length = 0;
+            }
+          `;
+          const scenario = walk.replace("test('an answer without", "test(mode + ' ' + n + ' an answer without").replace('async ({ page })', 'async ({ page, quiet })').replace('await open(page);','await open(page);'+front).replace("expect(all[0]!.body!.answer).toBe('yes');",x=>x+back);
+          writeFileSync('web/e2e/sample.e2e.ts',s.slice(0,s.indexOf("test('an answer to"))+"for (const mode of ['paced','whole']) for(let n=0; n<(18); n++) "+scenario);
+          NODE
+          npx playwright test web/e2e/sample.e2e.ts --project=phone --reporter=list
+
