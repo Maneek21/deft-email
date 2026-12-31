@@ -1,0 +1,62 @@
+name: Quick
+on:
+  push:
+    branches: ['check/quick-301']
+permissions:
+  contents: read
+concurrency:
+  group: check/quick-301
+  cancel-in-progress: true
+defaults:
+  run:
+    working-directory: mail
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/1]
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      options: --ipc=host --init
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.23.2
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: npx playwright test -c web/playwright.config.ts --project=desk web/e2e/deft-cards.e2e.ts web/e2e/writing.e2e.ts web/e2e/ends.e2e.ts -g 'Ctrl_and_Enter|nothing_that_also|the_line_goes_right' --shard=${{ matrix.part }}
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: failures ${{ strategy.job-index }}
+          path: mail/test-results
+          if-no-files-found: ignore
+
+  types:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.23.2
+      - run: npm ci --no-audit --no-fund
+      - run: npm run check
+  quick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        what: ["web/src/data/late.test.ts", "server/providers/gmail/gmail.test.ts server/http.test.ts web/e2e/build.test.ts"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.23.2
+      - run: npm ci --no-audit --no-fund
+      - run: npx vitest run --reporter=dot ${{ matrix.what }}
