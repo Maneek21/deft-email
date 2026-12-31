@@ -223,7 +223,8 @@ test('a late answer to the old session does not end the new one', async () => {
   await settle(mail);
   const late = hold(/checkNow|\/check$/);
   server.turn('signOutAll', 'ended');
-  void mail.check([mail.me!.mailboxes[0]!]).catch(() => {});
+  // It goes in this moment, while nobody here knows yet that the session has ended.
+  void mail.call('checkNow', { at: { id: mail.me!.mailboxes[0]!.id } }).catch(() => {});
   await until(() => mail.phase === 'signed-out' && late.held);
   await signInAgain(mail);
   late.go();
