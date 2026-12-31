@@ -1,0 +1,46 @@
+name: Shaky page tests, 20 times each
+on:
+  push:
+    branches: ['check/again-twenty']
+permissions:
+  contents: read
+concurrency:
+  group: again-twenty
+  cancel-in-progress: true
+jobs:
+  again:
+    name: ${{ matrix.at.name }}, ${{ matrix.workers }} at once
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        at: [{ name: 'main c334e899', sha: c334e89925920ca5d1eba906aff4990e1d428c79 }, { name: '0.1.2', sha: cac967dd02589355bc39644272fce126a1983e7b }]
+        # As in the full checks, and a machine with twice as much to do.
+        workers: [4, 8]
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      options: --ipc=host --init
+    defaults:
+      run:
+        working-directory: mail
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ matrix.at.sha }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.23.2
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: The two that were red in 76
+        run: npx playwright test -c web/playwright.config.ts --project=desk --project=phone web/e2e/typed-signed-out.e2e.ts:403 web/e2e/typed-signed-out.e2e.ts:416 --repeat-each=20 --workers=${{ matrix.workers }} --reporter=line
+      - name: The three that were red in 74, 75 and 76
+        if: always()
+        run: npx playwright test -c web/playwright.config.ts --project=desk --project=phone web/e2e/first-day.e2e.ts:628 web/e2e/first-day.e2e.ts:703 web/e2e/touch.e2e.ts:159 --repeat-each=20 --workers=${{ matrix.workers }} --reporter=line --output=test-results/others
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: failures ${{ matrix.at.name }} ${{ matrix.workers }}
+          path: mail/test-results
+          if-no-files-found: ignore
