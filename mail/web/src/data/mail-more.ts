@@ -1,7 +1,5 @@
 /** What of `Mail` comes after the first list. Whoever needs it asks until it is here (`sure` in mail.ts) or says that it is not. */
 import type { Mailbox } from '../../../shared/types.ts';
-import { Trouble } from './client.ts';
-import type { Me } from './copy.ts';
 import type { Mail } from './mail.ts';
 import { keyOf } from './rows.ts';
 
@@ -57,18 +55,4 @@ export function countNow(m: Mail, life: number) {
     const asked = m.book.asking();
     void m.call('threads', { in: { ...whole, limit: 1 } }).then((page) => { if (life !== m.life) return; if (!m.book.counts(group ? whole : q, page, asked)) m.countAgain(); m.changed(); }).catch(() => {});
   }
-}
-
-export async function setting(m: Mail, change: Partial<Me['settings']>) {
-  if (!m.me) return;
-  const old = m.me.settings, mine = ++m.choices, last = () => mine === m.choices;
-  m.choosing++;
-  m.patchMe((me) => ({ settings: { ...me.settings, ...change } })); m.changed();
-  try { const settings = await m.call('settings', { in: change }); if (last()) m.patchMe(() => ({ settings })); }
-  catch (error) {
-    if (!(error instanceof Trouble)) throw error;
-    m.patchMe(({ settings }) => ({ settings: { ...settings, ...Object.fromEntries(Object.entries(change).filter(([name, value]) => settings[name as keyof typeof settings] === value).map(([name]) => [name, old[name as keyof typeof old]])) } }));
-    m.onSay({ text: `This setting was not saved. ${error.text}`, fix: error.silent ? 'Choose it again when Email can be reached.' : error.fix });
-  } finally { m.choosing--; }
-  m.changed();
 }

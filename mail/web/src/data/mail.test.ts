@@ -1244,3 +1244,24 @@ test('two pages are on their way to Deft at once, and each comes back with its o
   await one.signOut();
   expect([two.keeper.backAt(c.get('state')!, clock), two.asked(c.get('state')!)]).toEqual([null, false]);
 });
+
+test('stand-in clock emits whole milliseconds even when time advances by a fraction', async () => {
+  const headers = { authorization: 'Bearer stand-in', 'x-email-server': '1', 'content-type': 'application/json' };
+  clock += 0.37;
+  const actBody = JSON.stringify({ id: crypto.randomUUID(), threads: [{ id: 'proof', seen: 10 }], do: 'star', star: true });
+  const actFirst = await server.fetch('/api/actions', { method: 'POST', headers, body: actBody });
+  clock = Math.floor(clock) + 1000;
+  const actSecond = await server.fetch('/api/actions', { method: 'POST', headers, body: actBody });
+  expect([actFirst.status, actSecond.status]).toEqual([200, 200]);
+  const act1 = await actFirst.json() as { undoUntil: number }, act2 = await actSecond.json() as { undoUntil: number };
+  expect([Number.isInteger(act1.undoUntil), act2.undoUntil]).toEqual([true, act1.undoUntil]);
+
+  clock += 0.63;
+  const inviteBody = JSON.stringify({ key: crypto.randomUUID(), answer: 'yes' });
+  const inviteFirst = await server.fetch('/api/messages/walk-1/invite', { method: 'POST', headers, body: inviteBody });
+  clock = Math.floor(clock) + 1000;
+  const inviteSecond = await server.fetch('/api/messages/walk-1/invite', { method: 'POST', headers, body: inviteBody });
+  expect([inviteFirst.status, inviteSecond.status]).toEqual([200, 200]);
+  const out1 = await inviteFirst.json() as { goesAt: number }, out2 = await inviteSecond.json() as { goesAt: number };
+  expect([Number.isInteger(out1.goesAt), out2.goesAt]).toEqual([true, out1.goesAt]);
+});

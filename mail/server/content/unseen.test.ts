@@ -198,3 +198,27 @@ test('multi-stop background-clip:text with a stop alike to the ground flags perh
   // Both stops contrasting against white remain clean.
   expect(seen('<p style="background:linear-gradient(#a00,#00a);background-clip:text;color:transparent">Hello</p>')).toEqual({ text: 'Hello', left: [] });
 });
+test('readable white text on a background image without ground color and with faint shadow stays available with warning, while hidden counterexamples stay excluded', () => {
+  const letters = HIDDEN.replaceAll(' ', '').length;
+  // Background image without ground color + faint dark shadow (same element, shorthand, and inherited from wrapper).
+  for (const html of [
+    `<div style="background-image:url(https://x.example/hero.jpg);color:#fff;text-shadow:0 1px 2px rgba(0,0,0,0.2)">${HIDDEN}</div>`,
+    `<p style="background:url(https://x.example/hero.jpg) center/cover;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,0.15)">${HIDDEN}</p>`,
+    `<div style="background-image:url(https://x.example/hero.jpg)"><p style="color:#fff;text-shadow:0 1px 2px rgba(0,0,0,0.2)">${HIDDEN}</p></div>`,
+  ]) expect(seen(html), html).toEqual({ text: HIDDEN, left: [{ why: 'perhaps', letters: 0 }] });
+  // Counterexamples: strict behavior on plain white, explicit white ground color, transparent ink, non-covering image, no shadow, invisible/white shadow, or display:contents.
+  for (const html of [
+    `<p>Hello</p><p style="color:#fff;text-shadow:0 1px 2px rgba(0,0,0,0.2)">${HIDDEN}</p>`,
+    `<p>Hello</p><p style="background:#fff url(https://x.example/hero.jpg);color:#fff;text-shadow:0 1px 2px rgba(0,0,0,0.2)">${HIDDEN}</p>`,
+    `<p>Hello</p><div style="background-image:url(https://x.example/hero.jpg)"><p style="background:#fff;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,0.2)">${HIDDEN}</p></div>`,
+    `<p>Hello</p><p style="background-image:url(https://x.example/hero.jpg);color:transparent;text-shadow:0 1px 2px rgba(0,0,0,0.2)">${HIDDEN}</p>`,
+    `<p>Hello</p><p style="background-image:url(https://x.example/hero.jpg);color:rgba(255,255,255,0.02);text-shadow:0 1px 2px rgba(0,0,0,0.2)">${HIDDEN}</p>`,
+    `<p>Hello</p><p style="background-image:url(https://x.example/hero.jpg);background-size:0 0;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,0.2)">${HIDDEN}</p>`,
+    `<p>Hello</p><p style="background-image:url(https://x.example/hero.jpg);background-repeat:no-repeat;background-position:9999px 9999px;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,0.2)">${HIDDEN}</p>`,
+    `<p>Hello</p><p style="background-image:url(https://x.example/hero.jpg);color:#fff">${HIDDEN}</p>`,
+    `<p>Hello</p><p style="background-image:url(https://x.example/hero.jpg);color:#fff;text-shadow:0 1px 2px transparent">${HIDDEN}</p>`,
+    `<p>Hello</p><p style="background-image:url(https://x.example/hero.jpg);color:#fff;text-shadow:0 1px 2px #fff">${HIDDEN}</p>`,
+    `<p>Hello</p><p style="background-image:url(https://x.example/hero.jpg);color:#fff;text-shadow:0 1px 2px rgba(0,0,0,0.02)">${HIDDEN}</p>`,
+    `<p>Hello</p><div style="display:contents;background-image:url(https://x.example/hero.jpg);color:#fff;text-shadow:0 1px 2px rgba(0,0,0,0.2)">${HIDDEN}</div>`,
+  ]) expect(seen(html), html).toEqual({ text: 'Hello', left: [{ why: 'colour', letters }] });
+});

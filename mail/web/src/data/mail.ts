@@ -912,11 +912,23 @@ export class Mail {
   async check(mailboxes: Mailbox[]) { const { visit } = this, how = await this.more(); if (visit === this.visit) await how.check(this, mailboxes); }
   /** It counts at once. When it could not be saved it is as before, and that is said. */
   async setting(change: Partial<Me['settings']>) {
-    const { visit } = this, how = await this.more().catch(() => null);
-    // Somebody else may have signed in here meanwhile. It is not theirs.
-    if (visit !== this.visit) return;
-    if (how) return how.setting(this, change);
-    this.onSay({ text: 'This setting was not saved. Email could not be reached.', fix: 'Choose it again when Email can be reached.' });
+    if (!this.me) return;
+    const old = this.me.settings, mine = ++this.choices;
+    this.choosing++;
+    this.patchMe((me) => ({ settings: { ...me.settings, ...change } })); this.changed();
+    try {
+      const settings = await this.call('settings', { in: change });
+      if (mine === this.choices) this.patchMe(() => ({ settings }));
+    } catch (error) {
+      if (!(error instanceof Trouble)) throw error;
+      this.patchMe(({ settings }) => {
+        const next = { ...settings };
+        for (const key of Object.keys(change) as (keyof Me['settings'])[]) if (next[key] === change[key]) (next as Record<string, unknown>)[key] = old[key];
+        return { settings: next };
+      });
+      this.onSay({ text: `This setting was not saved. ${error.text}`, fix: error.silent ? 'Choose it again when Email can be reached.' : error.fix });
+    } finally { this.choosing--; }
+    this.changed();
   }
 }
 export type { Address };

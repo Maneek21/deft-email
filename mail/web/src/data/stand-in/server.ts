@@ -132,7 +132,7 @@ export class StandIn {
   private came = 0;
 
   constructor(options: Options = {}) {
-    this.options = options; this.slow = options.slow ?? 0; this.now = () => this.clock || (options.now ?? Date.now)();
+    this.options = options; this.slow = options.slow ?? 0; this.now = () => Math.floor(this.clock || (options.now ?? Date.now)());
     const day = new Date(this.now());
     this.at = (days, clock) => { const [h = 0, m = 0] = clock.split(':').map(Number); return new Date(day.getFullYear(), day.getMonth(), day.getDate() + days, h, m).getTime(); };
     this.sessions.set('stand-in', { person: ME, over: null, root: 'stand-in' });

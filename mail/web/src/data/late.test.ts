@@ -114,15 +114,30 @@ test('what waited to be written down goes in its order, also when something else
   await Promise.all([old, gone]);
   expect([await kept(tab, 'about', 'event'), await kept(tab, 'rows', id)]).toEqual([undefined, undefined]);
 });
-test('a setting that waited for its part does not go to whoever signs in next', async () => {
+test('a setting saves at once without mail-more and a late answer or check never leaks to who signs in next', async () => {
   away.add('mail-more');
   const { it, until, settle } = await browser(), tab = await it.open(), { mail } = tab;
-  let go = () => {};
+  const firstSession = mail.session!.session;
+  let go = () => {}, release = () => {};
   slow.until = new Promise((done) => { go = done; });
   away.clear();
+  const real = it.server.fetch, wait = new Promise<void>((done) => { release = done; });
+  const settingsCalls: { keepalive?: boolean; auth: string | null }[] = [];
+  it.server.fetch = async (url, init) => {
+    if (init?.method === 'PATCH' && String(url).endsWith('/settings')) {
+      settingsCalls.push({ keepalive: init.keepalive, auth: new Headers(init.headers).get('authorization') });
+      await wait;
+      return new Response('{}', { status: 500 });
+    }
+    return real(url, init);
+  };
   void mail.setting({ theme: 'dark' });
+  // Counts synchronously locally and starts saving immediately with keepalive in the originating session.
+  expect(mail.me!.settings.theme).toBe('dark');
+  expect(settingsCalls).toEqual([{ keepalive: true, auth: `Bearer ${firstSession}` }]);
   void mail.check(mail.me!.mailboxes);
-  const asked = () => it.asked(/^(PATCH|PUT|POST) .*(settings|check)/).length, before = asked();
+  const checks = () => it.asked(/\/check$/).length;
+  expect(checks()).toBe(0);
   await mail.signOut();
   it.server.turn('signInAs', 'tomas');
   const { searchParams } = new URL(await mail.signIn());
@@ -130,9 +145,26 @@ test('a setting that waited for its part does not go to whoever signs in next', 
   void mail.enter();
   await until(() => mail.phase === 'in' && mail.me?.person.id === 'tomas');
   const theirs = mail.me!.settings.theme;
+  it.server.fetch = real;
+  release();
   go();
   await settle(100);
-  expect([before, asked(), mail.me!.settings.theme]).toEqual([0, 0, theirs]);
+  expect([settingsCalls.length + it.asked(/^PATCH \/api\/me\/settings$/).length, checks(), mail.me!.settings.theme, tab.said]).toEqual([1, 0, theirs, []]);
+});
+test('a setting is not lost when mail-more is unavailable and the tab closes, and reports unsaved when offline', async () => {
+  away.add('mail-more');
+  const { it, settle } = await browser(), tab = await it.open();
+  void tab.mail.setting({ theme: 'dark' });
+  expect(tab.mail.me!.settings.theme).toBe('dark');
+  it.kill(tab);
+  await settle();
+  expect(it.asked(/^PATCH \/api\/me\/settings$/)).toHaveLength(1);
+  const next = await it.open();
+  expect(next.mail.me!.settings.theme).toBe('dark');
+  await it.offline();
+  await next.mail.setting({ theme: 'light' });
+  expect(next.mail.me!.settings.theme).toBe('dark');
+  expect(next.said.at(-1)?.text).toMatch(/This setting was not saved\./);
 });
 test('what the server said meanwhile is written down as soon as they are here, and the number of an event never without it', { timeout: 20_000 }, async () => {
   away.add('copy-more');

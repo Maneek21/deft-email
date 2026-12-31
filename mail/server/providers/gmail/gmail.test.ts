@@ -1,5 +1,5 @@
 /** What is Gmail's own way: labels, one ref for life, history, drafts with an id of their own, and one answer for a whole mail. */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { frozen } from '../../../test/provider-suite.ts';
 import { dice } from '../imap/test/dice.ts';
 import { Mirror, sorted, type Line } from '../imap/test/other.ts';
@@ -117,7 +117,8 @@ describe('filling', () => {
   it('goes on behind the last mail, whatever comes and goes in between, and a mail that can not be given stops nothing', async () => {
     const at = Date.now(), ids = Array.from({ length: 60 }, (_, i) => one.box.deliver({ messageId: `m${i}`, at: at - i * MINUTE }));
     one.google.behaviour.sick.set(ids[2]!, 'raw').set(ids[4]!, 'all');
-    const first = await one.provider.page(null, 10, never);
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const first = await one.provider.page(null, 10, never).finally(() => random.mockRestore());
     // Of one Google says no more than its labels. Nobody could say which mail that is, so it waits.
     expect(first.messages.map((mail) => mail.ref)).toEqual(ids.slice(0, 10).filter((_, i) => i !== 4));
     expect(first.later).toEqual([ids[4]]);
@@ -133,6 +134,24 @@ describe('filling', () => {
     while (cursor) { const page: typeof first = await (pages++ % 2 ? other : one.more()).page(cursor, 7, never); seen.push(...page.messages.map((mail) => mail.ref)); cursor = page.cursor; }
     expect(new Set(seen).size).toBe(seen.length);
     expect(new Set(seen)).toEqual(new Set(ids.filter((_, i) => ![12, 30].includes(i))));
+  });
+  it('ends a page early when slower retries exceed its time budget and picks up cleanly after restart', async () => {
+    const at = Date.now(), ids = Array.from({ length: 12 }, (_, i) => one.box.deliver({ messageId: `slow${i}`, at: at - i * MINUTE }));
+    one.google.behaviour.sick.set(ids[2]!, 'raw').set(ids[4]!, 'all');
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    const first = await one.provider.page(null, 10, never).finally(() => random.mockRestore());
+    expect(first.messages.map((mail) => mail.ref)).toEqual([ids[0], ids[1], ids[2], ids[3], ids[5]]);
+    expect(first.later).toEqual([ids[4]]);
+    expect(first.messages[2]).toMatchObject({ raw: null, headers: expect.any(Uint8Array) });
+    expect(first.cursor).not.toBeNull();
+    const seen = [...first.messages.map((mail) => mail.ref), ...first.later!];
+    for (let { cursor } = first; cursor;) {
+      const next = await one.more().page(cursor, 10, never);
+      seen.push(...next.messages.map((mail) => mail.ref));
+      cursor = next.cursor;
+    }
+    expect(new Set(seen).size).toBe(seen.length);
+    expect(new Set(seen)).toEqual(new Set(ids));
   });
   it('gives a page of large mails in parts, and one that is too large with its head', async () => {
     const ids = Array.from({ length: 12 }, (_, i) => one.box.deliver({ at: Date.now() - i * MINUTE, raw: new TextEncoder().encode(`Subject: Large ${i}\r\n\r\n${'x'.repeat((i === 1 ? 9 : 4) * 1024 * 1024)}`) }));

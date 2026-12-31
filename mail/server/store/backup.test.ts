@@ -408,10 +408,11 @@ describe('restore', () => {
 
 test('low-disk warning triggers below 500 MB free and clears when space returns', async () => {
   await begin();
-  const { data } = filesIn(place.path);
+  const { data } = filesIn(place.path), checkerBackups = join(place.path, 'low-disk-backups');
+  mkdirSync(checkerBackups);
   let free: number | null = LOW_DISK - 1;
   const logged: string[] = [];
-  const checker = createBackup({ data, backups }, one!.store, '0.3.0', (line) => logged.push(line), () => free);
+  const checker = createBackup({ data, backups: checkerBackups }, one!.store, '0.3.0', (line) => logged.push(line), () => free);
   await checker.run();
   expect(checker.status().backup.problem).toBe(`The disk of ${data} is almost full (less than 500 MB free). Make room on it.`);
   free = LOW_DISK;
