@@ -69,6 +69,23 @@ test('a mail waits for as long as a part does not come, and goes once when it is
   await one.settle(100);
   expect(one.it.asked(/\/send$/)).toHaveLength(1);
 });
+test('a mail with a file waits for as long as the part that saves drafts does not come, and goes once and with its file when it is here', async () => {
+  away.add('saving');
+  const one = await browser(), tab = await one.it.open(), id = one.write(tab), { uploads } = tab.mail, { addFiles } = await import('./upload.ts'), [up] = addFiles(uploads, id, [one.file('plan.pdf')]);
+  void tab.mail.send(id);
+  // Far more tries than a file gets that the server can not take.
+  await one.settle(400);
+  expect([uploads.of(id).map((x) => x.state === 'failed'), tab.mail.waiting.length, tab.said, one.it.asked(/\/send$/)]).toEqual([[false], 1, [], []]);
+  expect(uploads.cuts.get(up!)).toBeGreaterThan(3);
+  // Something else in the same line goes on meanwhile.
+  tab.mail.act([first(tab)], { do: 'star', star: true });
+  await one.until(() => one.it.asked(/\/actions$/).length === 1);
+  away.clear();
+  await one.until(() => !tab.mail.waiting.length);
+  await one.settle(100);
+  expect(one.it.asked(/\/send$/)).toHaveLength(1);
+  expect(one.it.server.messageOf([...tab.mail.outgoing.values()].at(-1)!.id)!.files.map((x) => x.name)).toEqual(['plan.pdf']);
+});
 test('a file that was taken out, and pictures that were switched off, are written down at once', async () => {
   away.add('copy-more');
   const { it, settle, file } = await browser(), tab = await it.open(), copy = tab.mail.copy!, shows = () => kept(tab, 'about', 'shows');

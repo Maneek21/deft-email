@@ -154,7 +154,8 @@ async function doIt(m: Mail, { n, what, server, offline, at }: Waiting): Promise
 /** Gets a draft ready to leave, and writes down exactly what is asked of the server. Nothing goes when it is another mail by now than the one that was seen. */
 async function ready(m: Mail, n: number, what: Extract<Pressed, { is: 'send' }>, offline: boolean, at: number): Promise<SendRequest | Outgoing> {
   // Not in the head of this file: when that part did not come, only this one may be asked for once more.
-  if (m.uploads.of(what.draft).length) await (await load(() => import('./upload.ts'))).filesReady(m.uploads, what.draft);
+  // No file goes up without `saving.ts`. Whoever waited for the files then would hold up the rest for as long as that takes.
+  if (m.uploads.of(what.draft).length) { const [{ filesReady }] = await Promise.all([load(() => import('./upload.ts')), load(() => import('./saving.ts'))]); await filesReady(m.uploads, what.draft); }
   m.drafts.tidy(what.draft);
   await m.catchUp();
   const saved = await m.drafts.save(what.draft);
