@@ -210,6 +210,9 @@ jobs:
           docker compose up -d --wait
           \`\`\`
           EOF
+          # What people have to know before they take this version, when there is something: mail/docs/releases/1.2.3.md
+          WORDS="mail/docs/releases/${VERSION}.md"
+          if [ -f "$WORDS" ]; then { head -n 2 "$NOTES"; cat "$WORDS"; echo; tail -n +3 "$NOTES"; } > "$NOTES.whole" && mv "$NOTES.whole" "$NOTES"; fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release edit "$TAG" --notes-file "$NOTES" --title "Email ${VERSION}" $LATEST_FLAG
           else
