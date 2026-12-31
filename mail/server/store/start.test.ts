@@ -80,7 +80,7 @@ describe('a start that fails', () => {
   const begins = async (more = '') => {
     const harm = `import { EventEmitter } from 'node:events'; import http from 'node:http'; const { on } = EventEmitter.prototype;
       EventEmitter.prototype.on = function (name, run) { if (name === 'wishes') throw new Error('this part does not begin'); return on.call(this, name, run); }; ${more}`;
-    const one = spawn(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(harm)}`, fileURLToPath(new URL('../main.ts', import.meta.url))], { env: { ...process.env, DEFT_URL: 'https://team.example', DEFT_EMAIL_DATA: place.path, DEFT_EMAIL_PORT: '0' }, stdio: ['ignore', 'ignore', 'pipe'] });
+    const one = spawn(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(harm)}`, fileURLToPath(new URL('../main.ts', import.meta.url))], { env: { ...process.env, DEFT_URL: 'https://team.example', DEFT_EMAIL_DATA: filesIn(place.path).data, DEFT_EMAIL_KEY_FILE: filesIn(place.path).keyFile, DEFT_EMAIL_PORT: '0' }, stdio: ['ignore', 'ignore', 'pipe'] });
     let said = '';
     one.stderr.on('data', (text: Buffer) => { said += text; });
     const limit = setTimeout(() => one.kill('SIGKILL'), 15_000), [code] = await once(one, 'close') as [number | null];
