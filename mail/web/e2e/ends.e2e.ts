@@ -51,6 +51,26 @@ test('the line goes right after the list came: when it is back, a thread opens a
   quiet.length = 0;
 });
 
+test('Drafts and Scheduled say when the part they need does not come, and show what there is as soon as it does', async ({ page, quiet }) => {
+  let away = true;
+  await page.route('**/assets/mail-more-*.js*', (route) => (away ? route.abort() : route.continue()));
+  await open(page);
+  for (const place of ['Drafts', 'Scheduled']) {
+    await goTo(page, place);
+    await expect(page.locator('.list').getByRole('alert')).toContainText(/This part could not be loaded\s*Email may have been updated meanwhile\./);
+    await expect(page.locator('.list .skeletons')).toHaveCount(0);
+  }
+  // The way out is the page anew: it knows the names of the files as they are now.
+  await Promise.all([page.waitForEvent('load'), again(page).click()]);
+  await expect(page.locator('.list')).toBeVisible();
+  await goTo(page, 'Drafts');
+  await expect(page.locator('.list').getByRole('alert')).toBeVisible();
+  away = false;
+  await expect.poll(async () => { await page.clock.runFor(5000); return page.locator('.list').getByRole('alert').count(); }, { timeout: 10_000 }).toBe(0);
+  await expect(page.locator('.list .skeletons')).toHaveCount(0);
+  quiet.length = 0;
+});
+
 test('an editor that was opened before its file was here stays the same one, whatever changes around it', async ({ page }) => {
   await page.route('**/assets/Thread-*.js*', async (route) => { await new Promise((go) => setTimeout(go, 600)); await route.continue(); });
   await open(page);
