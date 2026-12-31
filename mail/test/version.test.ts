@@ -32,6 +32,12 @@ test('the guide names this version at each place where somebody gets one', () =>
   // The fetch names it too: a version that was taken back can still lie on a server, and is not to be had from there.
   expect(part('## Update'), 'the update').toContain(`git fetch origin tag mail-v${NOW} &&\n   git checkout mail-v${NOW} &&\n   docker compose up`);
 });
+test('where another version is built, it is also the one that runs then', () => {
+  // Some versions of Docker Compose compare the program that runs with the one from before the build. They say "Healthy", and the old one runs on.
+  const lines = [...guide.matchAll(/^ *(docker compose up .*--build.*)$/gm)].map(([, line]) => line);
+  expect(lines.length).toBeGreaterThan(1);
+  for (const line of lines) expect(line).toContain(' --force-recreate ');
+});
 test('the lines that keep a backup before an update wait for a new one, and say so when none comes', () => {
   const lines = /exec -e NOW="\$NOW" -e OLD="\$OLD" email sh -c '([^\n]*)'\n/.exec(guide)![1]!, folder = mkdtempSync(join(tmpdir(), 'email-guide-')), name = (at: number) => `email-${new Date(at).toISOString().replace(/[:.]/g, '-')}.backup`;
   // The same lines, in a folder of ours, and not so patient. `OLD` is what lay there before.
