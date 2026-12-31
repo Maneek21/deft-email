@@ -3,7 +3,7 @@ import { AlertCircle, Archive, ArrowUp, Bell, ChevronDown, ChevronRight, Clock, 
 import type { Group, Mailbox, ThreadRow } from '../../../shared/types.ts';
 import { fetched } from '../data/client.ts';
 import { archive, archiveWord, checkMail, choose, keepPlace, prune, show, targets, toggleSelect, toInbox, visible } from '../lib/actions.ts';
-import { intoThread, MOD, runCommand } from '../lib/commands.ts';
+import { composing, intoThread, MOD, runCommand } from '../lib/commands.ts';
 import { letters, onLetters } from '../lib/letters.ts';
 import { GROUPS, isRead, itemsOf, placeOf, queries, type Item } from '../lib/lists.ts';
 import { framed, get, mail, maySort, set, useApp, useMail, useToday, whenBack } from '../lib/store.ts';
@@ -255,7 +255,7 @@ export function List() {
         onChange={(event) => set({ search: event.target.value })} onKeyDown={(event) => {
           if (event.key === 'Escape') { event.preventDefault(); set({ search: null }); event.currentTarget.blur(); }
           const text = search?.trim();
-          if ((event.key !== 'ArrowDown' && event.key !== 'Enter') || event.nativeEvent.isComposing || !text) return;
+          if ((event.key !== 'ArrowDown' && event.key !== 'Enter') || composing(event.nativeEvent) || !text) return;
           event.preventDefault();
           // A hit of what stands in the field now. Those of the question before may still be on the screen.
           const open = event.key === 'Enter', { found, box } = get(), [first] = found?.text === text && found.box === box ? visible() : [];

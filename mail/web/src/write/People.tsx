@@ -2,6 +2,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { X } from 'lucide-react';
 import type { Address } from '../../../shared/types.ts';
+import { composing } from '../lib/commands.ts';
 import { many, nameOf } from '../lib/text.ts';
 import { nameHere, usePeople } from '../search/people.ts';
 import { isAddress, newOnes, readList, same, withAddress } from './address.ts';
@@ -31,7 +32,7 @@ export function People({ label, start, value, others, whole = false, focus, wron
     else if (key === 'Backspace' || key === 'Delete') { event.preventDefault(); remove(value[i]!); }
   };
   const onKey = (event: React.KeyboardEvent) => {
-    if (event.nativeEvent.isComposing) return;
+    if (composing(event.nativeEvent)) return;
     const { key } = event, one = offers[at], step = key === 'ArrowDown' ? 1 : key === 'ArrowUp' ? offers.length - 1 : 0;
     if (step && shown) { event.preventDefault(); setAt((at + step) % offers.length); }
     else if ((key === 'Enter' || key === 'Tab') && text.trim() && !event.metaKey && !event.ctrlKey && !event.shiftKey) { event.preventDefault(); if (shown && one && !isAddress(text.trim())) add([one]); else finish(); }

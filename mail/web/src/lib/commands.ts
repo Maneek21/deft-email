@@ -6,6 +6,8 @@ import { closeTop, windowOpen } from './back.ts';
 import { WHERE } from './lists.ts';
 import { framed, get, isPhone, mail, maySend, railFits, sends, set, type State } from './store.ts';
 
+/** The key belongs to a word that is still being put together, as in Japanese. Safari says so for the last one only with its old number. */
+export const composing = ({ isComposing, keyCode }: KeyboardEvent) => isComposing || keyCode === 229;
 export const isMac = /mac|iphone|ipad/i.test(navigator.platform);
 export const MOD = isMac ? '⌘' : 'Ctrl';
 export type CommandGroup = 'Move' | 'Choose' | 'Sort' | 'Write' | 'With Deft' | 'Go to';
@@ -119,7 +121,7 @@ const SHIFTS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock
 const press = 'button, a, input, select, summary, label, [role="option"]', walk = '[data-thread-scroll], .rail, input, select, [role="menu"], [role="radiogroup"], [role="toolbar"], [role="listbox"]';
 /** What a key does is decided by what is on the screen. Escape, "?" and Ctrl K work everywhere, the rest only on the mail itself. */
 export function onKey(event: KeyboardEvent) {
-  if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || mail.phase !== 'in' || SHIFTS.has(event.key)) return;
+  if (event.defaultPrevented || composing(event) || mail.phase !== 'in' || SHIFTS.has(event.key)) return;
   const s = get(), target = event.target as HTMLElement, key = named(event), typing = isTyping(target), begun = first, at = (what: string) => Boolean(target.closest?.(what));
   first = null;
   const take = (one: Command | undefined) => { if (!one) return; event.preventDefault(); if (!one.ready || one.ready()) one.run(); };

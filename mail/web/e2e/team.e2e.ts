@@ -21,6 +21,9 @@ test('the first person is added by keyboard alone, and it says before what they 
   await tabTo('Add somebody of your workspace');
   await page.keyboard.type('priya');
   await expect(list(page).getByRole('list', { name: 'People with this name' }).getByRole('button')).toHaveCount(1);
+  // An Enter that still belongs to a word chooses nobody.
+  await finder(page).dispatchEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true, cancelable: true });
+  await expect(finder(page)).toHaveValue('priya');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('button', { name: 'Share it with Priya Nair' })).toBeFocused();
   await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Shift+Tab');
