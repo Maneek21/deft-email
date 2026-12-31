@@ -6,7 +6,7 @@
 import type { Reply, Thread, ThreadRow } from '../../../shared/types.ts';
 import type { Out } from './routes.ts';
 import { standsAt } from './rows.ts';
-import type { Waiting } from './waiting.ts';
+import { pressOf, sends, type SendRequest, type Waiting } from './waiting.ts';
 import { load } from './client.ts';
 import type { Writing } from './versions.ts';
 import type { Upload } from './uploads.ts';
@@ -141,6 +141,15 @@ export class Copy {
 
   keeps(row: ThreadRow, now: number) { return (row.places.includes('inbox') && standsAt(row, INBOX) > now - DAYS) || (this.opened.get(row.id) ?? 0) > now - DAYS; }
 
+  private coming: Promise<More | null> | null = null;
+  /** The part that comes after the first list, for what is only written down. It is asked for until it is here, and everything waits in its order: the number of an event is never written without what that event and the ones before it brought. Null: this copy was closed. */
+  private late(): Promise<More | null> {
+    return this.coming ??= (async () => {
+      for (let n = 0; !this.over; n++) { const how = await bringMore(); if (how) return how; await new Promise((go) => { setTimeout(go, Math.min(15_000, 1000 * 2 ** n)); }); }
+      return null;
+    })();
+  }
+
   /** The list of the texts that lie here, for a change to it in the same transaction. Every tab writes into it. */
   async index<T>(stores: readonly Store[], work: (store: (name: Store) => IDBObjectStore, texts: Map<string, number>) => T | Promise<T>): Promise<T | null> {
     let texts = new Map<string, number>();
@@ -158,7 +167,7 @@ export class Copy {
   /** What the server said. The number of the last event is written together with what it brought, never before, and an older answer writes over nothing newer. */
   async save(change: { rows?: ThreadRow[]; gone?: string[]; event?: number; me?: Me }, now: number) {
     this.seenAt = Math.max(this.seenAt, now);
-    await (more ?? await bringMore())?.save(this, change, now);
+    await (more ?? await this.late())?.save(this, change, now);
   }
   drop(store: (name: Store) => IDBObjectStore, texts: Map<string, number>, ids: string[]) {
     const pictures = store('pictures').index('thread');
@@ -179,24 +188,64 @@ export class Copy {
   /** Texts for threads whose rows are kept. */
   async keepThreads(threads: Thread[], now: number, opened = false) {
     if (opened) for (const one of threads) this.opened.set(one.id, now);
-    await (more ?? await bringMore())?.keepThreads(this, threads, now, false);
+    await (more ?? await this.late())?.keepThreads(this, threads, now, false);
   }
   /** The person looked at it, so it stays for 30 days wherever it is. */
   async open(row: ThreadRow, now: number) {
     this.opened.set(row.id, now);
-    await (more ?? await bringMore())?.openRow(this, row, now);
+    await (more ?? await this.late())?.openRow(this, row, now);
   }
 
   async picture(...all: Rest<More['picture']>): Promise<Blob | null> { return await (more ?? await bringMore())?.picture(this, ...all) ?? null; }
-  async keepPicture(...all: Rest<More['keepPicture']>) { await (more ?? await bringMore())?.keepPicture(this, ...all); }
+  async keepPicture(...all: Rest<More['keepPicture']>) { await (more ?? await this.late())?.keepPicture(this, ...all); }
 
   // ── What the person pressed ─────────────────────────────────────
-  /** Gives back its number, or null when it is not kept. */
-  async keepWaiting(...all: Rest<More['keepWaiting']>): Promise<number | null> { return await (more ?? await bringMore())?.keepWaiting(this, ...all) ?? null; }
-  async dropWaiting(...ns: number[]) { await (more ?? await bringMore())?.dropWaiting(this, ...ns); }
-  async claim(...all: Rest<More['claim']>): Promise<Waiting | 'gone' | 'busy' | null> { return await (more ?? await bringMore())?.claim(this, ...all) ?? null; }
-  async release(...all: Rest<More['release']>): Promise<void> { await (more ?? await bringMore())?.release(this, ...all); }
-  async withdraw(...all: Rest<More['withdraw']>): Promise<boolean | null> { return await (more ?? await bringMore())?.withdraw(this, ...all) ?? null; }
+  /** Gives back its number, or null when it is not kept. Two tabs can press in the same moment: then the second one gets the next number that is free. */
+  async keepWaiting(one: Waiting): Promise<number | null> {
+    const press = pressOf(one.what);
+    return this.words(['waiting'], async (store) => {
+      const all = store('waiting');
+      let { n } = one;
+      for (let old; (old = await answer(all.get(n)) as Waiting | undefined) && pressOf(old.what) !== press;) n++;
+      all.put({ ...one, n });
+      return n;
+    });
+  }
+  async dropWaiting(...ns: number[]) { await this.in(['waiting'], 'readwrite', (store) => { for (const n of ns) store('waiting').delete(n); }); }
+  /** One look at a waiting thing and what follows from it, in one step: no other page of this person comes between the two. */
+  private async step<T>(n: number, work: (row: Waiting | undefined, put: (row: Waiting) => void, drop: () => void) => T): Promise<T | null> {
+    return this.in(['waiting'], 'readwrite', async (store) => { const all = store('waiting'); return work(await answer(all.get(n)) as Waiting | undefined, (row) => { all.put(row); }, () => { all.delete(n); }); });
+  }
+  /**
+   * Takes a waiting thing for one try. `gone`: it was stopped or done in another page. `busy`: another page is at it.
+   * `leaves`: the try goes over the line now, and from here on it can not be stopped any more. `request` is written down with that, unless an earlier one is there already.
+   * `open`: the pages that are open now, when this browser can say it. Null: this browser keeps nothing, so there is no other page either.
+   */
+  async claim(n: number, by: string, now: number, leaves = false, request?: SendRequest, open: ReadonlySet<string> | null = null): Promise<Waiting | 'gone' | 'busy' | null> {
+    return this.step<Waiting | 'gone' | 'busy'>(n, (row, put) => {
+      if (!row || row.open) return 'gone';
+      if (row.taken && row.taken.by !== by && Math.abs(now - row.taken.at) < TAKEN && (open?.has(row.taken.by) ?? true)) return 'busy';
+      // The page where Send was pressed has the words and the files. While it is open it gets the mail ready.
+      if (row.what.is === 'send' && !row.what.request && row.by && row.by !== by && open?.has(row.by)) return 'busy';
+      // A page that took it and never said what came of it was closed in the middle.
+      const mine: Waiting = { ...row, taken: { by, at: now }, ...(row.taken && row.taken.by !== by ? { tried: true } : {}), ...(leaves ? { left: true } : {}), ...(request && row.what.is === 'send' && !row.what.request ? { what: { ...row.what, request } } : {}) };
+      put(mine);
+      return mine;
+    });
+  }
+  /** After a try that did not end it: other pages may take it. */
+  async release(n: number, by: string, tried: boolean): Promise<void> {
+    await this.step(n, (row, put) => { if (row?.taken?.by !== by) return; const { taken: _, ...rest } = row; put({ ...rest, ...(tried ? { tried } : {}) }); });
+  }
+  /** Stops a waiting thing. False: it may have left, here or from another page, or it is not there any more. Null: this browser keeps nothing. `press`: only while it is still this one. */
+  async withdraw(n: number, press?: string): Promise<boolean | null> {
+    return this.step(n, (row, _, drop) => {
+      // What goes out as mail says so in the moment it leaves. Everything else is on its way as soon as a page has it, and may be done although no answer came.
+      if (!row || row.left || (press && press !== pressOf(row.what)) || (!sends(row) && !(press && row.open) && (row.tried || row.taken))) return false;
+      drop();
+      return true;
+    });
+  }
 
   // ── What the person writes ──────────────────────────────────────
   // It is in written.ts, which comes right after the first picture (`bringWritten`). From then on every step begins in the moment in which it is asked for.
@@ -207,15 +256,15 @@ export class Copy {
   async bringWriting(...all: Rest<Written['bringWriting']>): Promise<void> { const how = written ?? await bringWritten(); await how?.bringWriting(this, ...all); }
   async endWriting(...all: Rest<Written['endWriting']>): Promise<boolean | null> { const how = written ?? await bringWritten(); return how ? how.endWriting(this, ...all) : null; }
   /** Everything that is written, and the files that still go up, as every tab has left them. Null: nothing is kept. */
-  async written(): Promise<{ writing: Writing[]; files: Upload[] } | null> { return await (more ?? await bringMore())?.written(this) ?? null; }
+  async written(): Promise<{ writing: Writing[]; files: Upload[] } | null> { return this.in(['writing', 'files'], 'readonly', async (store) => { const [writing, files] = await Promise.all([answer(store('writing').getAll()) as Promise<Writing[]>, answer(store('files').getAll()) as Promise<Upload[]>]); return { writing, files }; }); }
   /** False when it is not kept. */
   async keepFile(one: Upload): Promise<boolean> { return await (more ?? await bringMore())?.keepFile(this, one) ?? false; }
   /** Whether it still waits here. Null: nobody can say. */
   async hasFile(id: string): Promise<boolean | null> { return await (more ?? await bringMore())?.hasFile(this, id) ?? null; }
-  async dropFiles(ids: string[]) { await (more ?? await bringMore())?.dropFiles(this, ids); }
-  async keepReplies(all: Reply[]) { await (more ?? await bringMore())?.keepReplies(this, all); }
+  async dropFiles(ids: string[]) { await (more ?? await this.late())?.dropFiles(this, ids); }
+  async keepReplies(all: Reply[]) { await (more ?? await this.late())?.keepReplies(this, all); }
   async replies(): Promise<Reply[] | null> { return await (more ?? await bringMore())?.replies(this) ?? null; }
-  async show(email: string, on: boolean) { await (more ?? await bringMore())?.show(this, email, on); }
+  async show(email: string, on: boolean) { await (more ?? await this.late())?.show(this, email, on); }
   /** The mail goes, what the person wrote, pressed and chose stays. */
   async forgetMail() {
     this.opened.clear(); this.texts.clear(); this.seenAt = 0;
