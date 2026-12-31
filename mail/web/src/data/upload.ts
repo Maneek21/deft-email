@@ -70,9 +70,9 @@ export async function bringUp(u: Uploads, id: string, stop: AbortController): Pr
     u.going.delete(id);
     // Sent or deleted somewhere else since: the file goes into the draft that is begun anew.
     if ((error.code === 'gone-out' || error.status === 404) && !u.tries.has(id)) { u.tries.set(id, 1); u.host.anew(one.draft); u.put({ ...one, state: 'waiting', sent: 0 }); return; }
-    const unasked = error.silent || error.code === 'not-loaded', count = unasked ? u.cuts : u.tries, n = (count.get(id) ?? 0) + 1;
-    if (error.passing && (unasked || n < TRIES)) {
-      // Without a line it waits, and so it does while a part of this page does not come: nobody was asked. A server that answers but cannot take it now is asked again a few times.
+    const count = error.silent ? u.cuts : u.tries, n = (count.get(id) ?? 0) + 1;
+    if (error.passing && (error.silent || n < TRIES)) {
+      // Without a line it waits. A server that answers but cannot take it now is asked again a few times.
       count.set(id, n);
       u.pauses.set(id, setTimeout(() => { u.pauses.delete(id); u.run(); }, u.host.wait(n)));
       u.put({ ...one, state: 'waiting', sent: 0 });

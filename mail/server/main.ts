@@ -128,10 +128,9 @@ export async function start(config: Config, options: Options = {}): Promise<Runn
     // The door can be open already when a part does not begin. Nobody is to hear from it that all is well.
     const closed = new Promise<void>((done) => { if (door) door.close(() => done()); else done(); });
     door?.closeAllConnections();
-    // One of them can hang or fail. It is waited for as long as a stop may take, and what went wrong with the start is said all the same.
-    const over = async () => { for (const end of ending.reverse()) try { await end(); } catch (also) { log(`start: something that had begun could not be ended: ${(also as Error)?.name}`); } await closed; };
+    // One of them can hang. It is waited for as long as a stop may take, and what went wrong is said all the same.
     let limit: NodeJS.Timeout | undefined;
-    await Promise.race([over(), new Promise((done) => { limit = setTimeout(done, STOPS); })]).finally(() => clearTimeout(limit));
+    await Promise.race([(async () => { for (const end of ending.reverse()) await end(); await closed; })(), new Promise((done) => { limit = setTimeout(done, STOPS); })]).finally(() => clearTimeout(limit));
     store.close();
     throw error;
   }
