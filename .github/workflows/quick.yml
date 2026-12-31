@@ -1,0 +1,43 @@
+name: Quick
+on:
+  push:
+    branches: ['check/quick-320']
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: mail
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 13
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.23.2
+      - run: npm ci --no-audit --no-fund
+      - name: Compare simulated server clocks
+        run: |
+          cat > web/src/data/timestamps.test.ts <<'TS'
+          import { test, expect } from 'vitest';
+          import { StandIn } from './stand-in/server.ts';
+          for(const [path,field] of [['/api/messages/walk-1/invite','goesAt'],['/api/actions','undoUntil']]) {
+            for(const round of [false,true]) test(field + ' whole=' + round,async()=>{
+              let time=1796721841699;
+              const s=new StandIn({now:()=>round?Math.trunc(time):time});
+              const data=field==='goesAt'?{key:crypto.randomUUID(),answer:'yes'}:{id:crypto.randomUUID(),threads:[{id:'walk',seen:1}],do:'read',read:true};
+              time=1796721841699.7896;
+              for(let n=0;n<4;n++){
+                const res=await s.fetch(path,{method:'POST',headers:{authorization:'Bearer stand-in','x-email-server':'1'},body:JSON.stringify(data)});
+                const out=await res.json();
+                const result=out.error?JSON.parse(out.error.fix).map(i=>[i.path[0],i.expected]):out[field];
+                console.log('sample',field,round,n,res.status,JSON.stringify(result));
+                expect(res.status).toBe(round?200:500);
+                expect(result).toEqual(round?1796721841699+(field==='goesAt'?10000:300000):[[field,'int']]);
+                time=1796721843000+n*1000;
+              }
+            });
+          }
+          TS
+          npx vitest run web/src/data/timestamps.test.ts --reporter=verbose
