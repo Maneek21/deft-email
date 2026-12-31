@@ -79,6 +79,8 @@ function openProviders(config: Config, store: Store, fakes: boolean): Providers 
   };
 }
 
+/** So long a stop may take. */
+const STOPS = 20_000;
 export async function start(config: Config, options: Options = {}): Promise<Running> {
   const log = options.log ?? ((line: string) => console.log(`${new Date().toISOString()} ${line}`));
   const parts = { ...PARTS, ...options.parts };
@@ -126,8 +128,9 @@ export async function start(config: Config, options: Options = {}): Promise<Runn
     // The door can be open already when a part does not begin. Nobody is to hear from it that all is well.
     const closed = new Promise<void>((done) => { if (door) door.close(() => done()); else done(); });
     door?.closeAllConnections();
-    for (const end of ending.reverse()) await end();
-    await closed;
+    // One of them can hang. It is waited for as long as a stop may take, and what went wrong is said all the same.
+    let limit: NodeJS.Timeout | undefined;
+    await Promise.race([(async () => { for (const end of ending.reverse()) await end(); await closed; })(), new Promise((done) => { limit = setTimeout(done, STOPS); })]).finally(() => clearTimeout(limit));
     store.close();
     throw error;
   }
@@ -139,7 +142,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
     const running = await start(config);
     console.log(`Email is ready at ${config.url} (listening on ${running.url}). It belongs to ${config.deft.url}.`);
     const stop = () => {
-      const watchdog = setTimeout(() => { console.error('Shutdown exceeded 20s; exiting.'); process.exit(1); }, 20_000);
+      const watchdog = setTimeout(() => { console.error('Shutdown exceeded 20s; exiting.'); process.exit(1); }, STOPS);
       watchdog.unref();
       running.stop().then(() => { clearTimeout(watchdog); process.exit(0); }, () => { clearTimeout(watchdog); process.exit(1); });
     };
@@ -147,6 +150,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
   } catch (error) {
     // Words for the owner of the server. Anything else is a fault and shows where it is.
     console.error(error instanceof CannotStart ? error.message : error);
-    process.exitCode = 1;
+    // A clock of a part that had begun would keep this process alive, and nobody starts it again as long as it lives. So it ends as soon as the words are out.
+    process.stderr.write('', () => process.exit(1));
   }
 }
