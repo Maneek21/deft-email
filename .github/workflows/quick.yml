@@ -1,0 +1,44 @@
+name: Quick
+on:
+  push:
+    branches: ['check/quick-322']
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: mail
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.23.2
+      - run: npm ci --no-audit --no-fund
+      - name: Compare regression tests on both revisions
+        run: |
+          set -eu
+          files=(web/src/data/client.ts web/src/data/mail.ts web/src/data/mail-more.ts web/src/data/stand-in/server.ts server/content/unseen.ts)
+          cases=(web/src/data/client.test.ts web/src/data/mail.test.ts web/src/data/late.test.ts server/content/unseen.test.ts)
+          pattern='fills in the path, the query|a setting saves at once|a setting is not lost|readable white text on a background|stand-in clock emits whole'
+          git restore --source=HEAD~2 -- "${files[@]}"
+          status=0
+          npx vitest run "${cases[@]}" -t "$pattern" --reporter=json --outputFile="$RUNNER_TEMP/before.json" || status=$?
+          test "$status" = 1
+          git restore --source=HEAD~1 -- "${files[@]}"
+          npx vitest run "${cases[@]}" -t "$pattern" --reporter=json --outputFile="$RUNNER_TEMP/after.json"
+          node --input-type=module <<'JS'
+          import {readFileSync} from 'node:fs';
+          import assert from 'node:assert/strict';
+          const read = side => JSON.parse(readFileSync(process.env.RUNNER_TEMP+'/'+side+'.json','utf8')).testResults.flatMap(f=>f.assertionResults);
+          const names = (side,state) => read(side).filter(x=>x.status===state).map(x=>x.fullName).sort();
+          const before=names('before','failed'),after=names('after','passed');
+          console.log('Failing before:',before.length,'Passing after:',after.length);
+          assert.equal(before.length,5);
+          assert.deepEqual(after,before);
+          JS
