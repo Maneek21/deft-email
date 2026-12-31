@@ -86,6 +86,16 @@ export async function start(config: Config, options: Options = {}): Promise<Runn
   const store = openStore(config, { now: options.now, say: log, parts: migrations });
   const ending: (() => void | Promise<void>)[] = [];
   const stopping = new AbortController();
+  let server: Server | undefined, stopped: Promise<void> | undefined;
+  /** Nobody new is let in. What was begun ends, the last one first, then the lines that are still open, and the files are closed when nobody writes any more. The same for a start that fails halfway: it must not go on saying that all is well. */
+  const stop = () => stopped ??= (async () => {
+    stopping.abort();
+    const closed = new Promise<void>((done) => { if (!server) { done(); return; } server.close(() => done()); server.closeIdleConnections(); });
+    for (const end of ending.reverse()) await end();
+    server?.closeAllConnections();
+    await closed;
+    store.close();
+  })();
   try {
     const inside = new EventEmitter<Inside>().setMaxListeners(0);
     const access = createAccess(store, { gmailApiAgents: config.gmailApiAgents });
@@ -95,34 +105,17 @@ export async function start(config: Config, options: Options = {}): Promise<Runn
     ending.push(() => providers.closeAll(), () => backup.stop());
     const page = options.page === undefined ? join(import.meta.dirname, '..', 'web') : options.page;
     const app = createApp(deps, { parts, page: page && existsSync(join(page, 'assets')) ? page : null, checkAnswers: options.checkAnswers });
-    const server = await new Promise<Server>((done, fail) => {
+    server = await new Promise<Server>((done, fail) => {
       const one = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, () => done(one)) as Server;
       one.once('error', (error: NodeJS.ErrnoException) => fail(error.code === 'EADDRINUSE' ? new CannotStart(`Port ${config.port} is taken by another program. Stop it, or choose another port with DEFT_EMAIL_PORT.`) : error));
     });
-    const closeHttp = () => new Promise<void>((done) => {
-      server.close(() => done());
-      server.closeIdleConnections?.();
-    });
-    let stoppingHttp: Promise<void> | undefined;
     backup.start();
     for (const part of Object.values(parts)) { const end = part.start?.(deps); if (end) ending.push(end); }
-    let stopped: Promise<void> | undefined;
     return {
-      deps, url: `http://${config.host.includes(':') ? `[${config.host}]` : config.host}:${(server.address() as AddressInfo).port}`,
-      // Stop accepting new requests first, let in-flight work and parts finish, then close lingering sockets and files.
-      stop: () => stopped ??= (async () => {
-        stopping.abort();
-        stoppingHttp ??= closeHttp();
-        for (const end of ending.reverse()) await end();
-        server.closeAllConnections();
-        await stoppingHttp;
-        store.close();
-      })(),
+      deps, stop, url: `http://${config.host.includes(':') ? `[${config.host}]` : config.host}:${(server.address() as AddressInfo).port}`,
     };
   } catch (error) {
-    stopping.abort();
-    for (const end of ending.reverse()) await end();
-    store.close();
+    await stop();
     throw error;
   }
 }

@@ -144,6 +144,18 @@ describe('filling', () => {
     // Somebody opens it: then it comes whole.
     expect((await one.provider.get([ids[1]!], never))[0]!.raw!.length).toBeGreaterThan(9 * 1024 * 1024);
   }, 30_000);
+  it('heads that are too large together come in smaller parts, and one that is too large alone keeps none of the others', async () => {
+    const put = (i: number, head: number, text: number) => one.box.deliver({ at: Date.now() - i * MINUTE, raw: new TextEncoder().encode(`Subject: Large ${i}\r\nX-Long: ${'x'.repeat(head)}\r\n\r\n${'x'.repeat(text)}`) }), MB = 1024 * 1024;
+    // These use up all the room, so that only the heads of the others are asked for, and all of those at once.
+    const first = Array.from({ length: 12 }, (_, i) => put(i, 10, 4 * MB)), others = Array.from({ length: 30 }, (_, i) => put(20 + i, 0.8 * MB, 10)), later = new Set<string>();
+    const got = await one.provider.get([...first, ...others], never, later);
+    expect(got.map((mail) => mail.ref)).toEqual([...first, ...others]);
+    expect(got.slice(12).every((mail) => mail.raw === null && mail.headers!.length > 0.8 * MB)).toBe(true);
+    expect(later.size).toBe(0);
+    const over = put(60, 17 * MB, 10), all = [...first, ...others.slice(0, 5), over];
+    expect((await one.provider.get(all, never, later)).map((mail) => mail.ref)).toEqual(all.slice(0, -1));
+    expect([...later]).toEqual([over]);
+  }, 60_000);
   it('never loses a mail that slips between two pages of the list', async () => {
     for (let i = 0; i < 1100; i++) one.box.deliver({ messageId: `m${i}`, at: Date.now() - i * MINUTE });
     await one.provider.check(never);

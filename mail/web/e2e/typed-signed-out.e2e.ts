@@ -425,7 +425,8 @@ test('a sign-out by hand asks for what came back and takes it along', async ({ p
   await expect(asks.getByRole('alert')).toHaveText('There is 1 form that is not saved. If you sign out now, it is lost.');
   await asks.getByRole('button', { name: 'Sign out and lose it' }).click();
   await expect(page.getByRole('heading', { name: 'You are signed out' })).toBeVisible();
-  expect(await lies(page, 'Studio Marlow')).toBe(false);
+  // The page says it first, and the store of the browser is emptied right after that.
+  await expect.poll(() => lies(page, 'Studio Marlow')).toBe(false);
   await signIn(page);
   await expect(page.locator('.row[data-row]').first()).toBeVisible(); await settled(page); await page.waitForTimeout(500);
   await expect(page.locator('.settings')).toHaveCount(0); await expect(toasts(page)).not.toContainText('typing');
