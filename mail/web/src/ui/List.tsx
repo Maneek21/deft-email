@@ -12,7 +12,7 @@ import { firstName, gist, names, pieces, unanswered } from '../lib/text.ts';
 import { enter, leave } from '../search/enter.ts';
 import { compose } from '../write/index.tsx';
 import { IconButton, usePhone } from './bits.tsx';
-import { Later, part } from './Part.tsx';
+import { Broken, Later, part } from './Part.tsx';
 import { LabelMark, useWideMenu } from './Shell.tsx';
 import { STATE } from '../lib/sending.ts';
 
@@ -234,7 +234,7 @@ export function List() {
   const phone = usePhone(), { wide } = useWideMenu();
   const rev = useMail((m) => m.rev), where = useApp((s) => s.where), box = useApp((s) => s.box), label = useApp((s) => s.label), collapsed = useApp((s) => s.collapsed), search = useApp((s) => s.search), choosing = useApp((s) => s.selected.size > 0);
   const news = useApp((s) => s.news !== null), found = useApp((s) => s.found), chosen = useApp((s) => s.selected);
-  const phase = useMail((m) => m.phase), labels = useMail((m) => m.book.labels), written = where === 'drafts' || where === 'scheduled', filling = useMail((m) => !written && fills(m, box ?? (label ? m.book.labels.get(label)?.mailbox : null) ?? null)), known = useMail((m) => m.written || !m.line.up);
+  const phase = useMail((m) => m.phase), labels = useMail((m) => m.book.labels), written = where === 'drafts' || where === 'scheduled', filling = useMail((m) => !written && fills(m, box ?? (label ? m.book.labels.get(label)?.mailbox : null) ?? null)), known = useMail((m) => m.written || !m.line.up), lacks = useMail((m) => m.lacks);
   useEffect(() => { if (phase === 'in') mail.look(queries({ where, box, label })); }, [phase, where, box, label]);
   // Its label was deleted, here or somewhere else.
   const gone = phase === 'in' && label !== null && !labels.has(label);
@@ -276,7 +276,7 @@ export function List() {
       {field && <div className="search-wrap">{field}</div>}
       {search !== null ? <Results text={search} /> : <>
         {amiss && !waits && <Notices />}
-        {items.length && !waits ? <Rows key={`${where} ${box} ${label}`} items={items} flat={flat} /> : waits || !ready || filling ? <Skeleton flat={flat} />
+        {items.length && !waits ? <Rows key={`${where} ${box} ${label}`} items={items} flat={flat} /> : written && !known && lacks ? <Broken missing again={() => location.reload()} /> : waits || !ready || filling ? <Skeleton flat={flat} />
           : <Nothing />}
       </>}
     </section>

@@ -108,9 +108,11 @@ test('the drafts, what is on its way and what Deft has are asked for once more, 
   away.add('mail-more');
   const { it, until, settle } = await browser(), { mail } = await it.open(), lists = () => it.asked(/\/api\/drafts$/).length;
   await settle();
-  expect([mail.written, mail.drafted, mail.deft]).toEqual([false, false, null]);
+  // Drafts and Scheduled say so instead of loading for ever.
+  expect([mail.written, mail.drafted, mail.deft, mail.lacks]).toEqual([false, false, null, true]);
   away.clear();
   await until(() => mail.written && mail.drafted && mail.deft);
+  expect(mail.lacks).toBe(false);
   // The part is here now. In a page where it never came, it is asked for anew.
   Object.assign(mail, { more_: null });
   away.add('mail-more');

@@ -348,10 +348,13 @@ export class Mail {
 
   private more_: Promise<typeof import('./mail-more.ts')> | null = null;
   private more() { return (this.more_ ??= load(() => import('./mail-more.ts')).catch((error: unknown) => { this.more_ = null; throw error; })); }
+  /** That part did not come. Whoever waits for what it brings says so. */
+  lacks = false;
   /** Runs one of them. As long as that part can not be had, it is tried again after a pause. */
   private async sure(run: (how: typeof import('./mail-more.ts')) => unknown): Promise<void> {
     const { life } = this, how = await this.more().catch(() => null);
     if (life !== this.life) return;
+    if (this.lacks === Boolean(how)) { this.lacks = !how; this.changed(); }
     if (how) await run(how); else setTimeout(() => { if (life === this.life) void this.sure(run); }, this.wait(3));
   }
   /** After `me`: the stream, what waits, and the lists that are on the screen. */
