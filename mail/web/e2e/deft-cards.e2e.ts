@@ -30,7 +30,8 @@ test('Ctrl and Enter send a card, but not while a word is still being put togeth
   const card = page.getByRole('dialog', { name: 'New task' }), text = card.getByRole('textbox', { name: 'Text of the task' });
   await card.getByLabel('Quote the mail').check();
   await text.fill('校正刷り');
-  await text.dispatchEvent('keydown', { key: 'Enter', ctrlKey: true, isComposing: true, bubbles: true, cancelable: true });
+  // Safari says it with the old number of the key only.
+  for (const still of [{ isComposing: true }, { keyCode: 229 }]) await text.dispatchEvent('keydown', { key: 'Enter', ctrlKey: true, ...still, bubbles: true, cancelable: true });
   await settled(page);
   await expect(card).toBeVisible();
   expect(await asked(page, /task$/)).toEqual([]);

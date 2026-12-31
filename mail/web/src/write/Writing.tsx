@@ -11,7 +11,7 @@ import type { Body, Writing as Draft } from '../data/versions.ts';
 import type { Upload } from '../data/uploads.ts';
 import { goTo } from '../lib/actions.ts';
 import { editor } from '../lib/back.ts';
-import { MOD, openCommands, type Command } from '../lib/commands.ts';
+import { composing, MOD, openCommands, type Command } from '../lib/commands.ts';
 import { get, mail, sends, set, toast, useApp, useMail } from '../lib/store.ts';
 import { firstName, many, nameOf } from '../lib/text.ts';
 import { clock, dayDiff, when, whenIn } from '../lib/time.ts';
@@ -258,7 +258,7 @@ function Editor({ id, one, thread, onBoth }: { id: string; one: Draft; thread: T
   useLayoutEffect(() => { editor.close = () => leave.current(); editor.commands = () => offers.current(); editor.put = (text) => rich.current.put(text); return () => { editor.close = editor.commands = editor.put = null; }; }, []);
   const keys = (event: React.KeyboardEvent) => {
     const mod = event.metaKey || event.ctrlKey, on = (what: () => void) => { event.preventDefault(); event.stopPropagation(); what(); };
-    if (event.nativeEvent.isComposing) return;
+    if (composing(event.nativeEvent)) return;
     const line = mod && event.shiftKey && ({ c: 'cc', b: 'bcc' } as const)[event.key.toLowerCase()];
     if (line) on(() => copyTo(line));
     else if (mod && event.key === 'Enter') on(event.repeat ? () => {} : event.shiftKey ? pickTime : () => go());

@@ -234,6 +234,19 @@ test('the keys of the editor', async ({ page }) => {
   await expect(toasts(page)).toContainText('Sending in');
 });
 
+test('an Enter that still belongs to a word sends nothing, also as Safari says it', async ({ page }) => {
+  await open(page);
+  await reply(page);
+  await page.keyboard.type('はい');
+  await saved(page);
+  await editor(page).dispatchEvent('keydown', { key: 'Enter', ctrlKey: true, keyCode: 229, bubbles: true, cancelable: true });
+  await settled(page);
+  await expect(editor(page)).toHaveText('はい');
+  expect(await asked(page, /send$/)).toEqual([]);
+  await editor(page).press('Control+Enter');
+  await expect(toasts(page)).toContainText('Sending in');
+});
+
 test('pasted from Word: clean words; a picture from the clipboard stands in the text and goes along', async ({ page }) => {
   await open(page);
   await reply(page);
