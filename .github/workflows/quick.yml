@@ -1,0 +1,50 @@
+name: Quick
+on:
+  push:
+    branches: ['check/quick-323']
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: mail
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.23.2
+      - run: npm ci --no-audit --no-fund
+      - name: Measure the working set of a test mailbox
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const file='server/store/start.test.ts', s=fs.readFileSync(file,'utf8');
+          const p=s.indexOf("  test('shows no name"), q=s.indexOf("  test('each mailbox",p);
+          if(p<0||q<p)throw Error('fixture');
+          const measure=()=>{
+            const seen = new Set();
+            const snapshot = () => {
+              const lengths = {};
+              for (const f of files(filesIn(place.path).data)) {
+                const b=readFileSync(f);
+                const kind=f.split('/').at(-1).split('.').at(-1);
+                lengths[kind]=(lengths[kind]??0)+b.length;
+                const wal=f.endsWith('-wal'); if(wal&&b.length<32)continue;
+                if(!wal&&!f.endsWith('.db'))continue;
+                const size=wal?b.readUInt32BE(8):4096;
+                if(!size)continue;
+                for(let i=wal?56:0;i+size<=b.length;i+=size+(wal?24:0)){
+                  const page=b.subarray(i,i+size);
+                  if(page.some(x=>x!==0))seen.add(page.toString('base64'));
+                }
+              }
+              console.log('Footprint',JSON.stringify(lengths),'distinct pages',seen.size);
+            };
+          };
+          const extra=measure.toString().split('{').slice(1).join('{').trim().slice(0,-1);
+          fs.writeFileSync(file,s.slice(0,p)+s.slice(p,q).replace("test('shows no name","test.each([1,2,3,4,5])('shows no name").replace('const look =',extra+'\n const look =').replaceAll('look();','snapshot(); look();')+s.slice(q));
+          JS
+          npx vitest run server/store/start.test.ts -t 'shows no name'
