@@ -4,6 +4,7 @@ import { Mail } from 'lucide-react';
 import { backTo } from '../../../shared/back.ts';
 import type { Invite } from '../../../shared/types.ts';
 import { makes, type Making } from '../data/waiting.ts';
+import { composing } from '../lib/commands.ts';
 import { closeOverlay, mail, noLine, set, useMail } from '../lib/store.ts';
 import { nameOf } from '../lib/text.ts';
 import { bare, guessEvent, guessTask, lastFrom, quoteOf } from './guess.ts';
@@ -32,7 +33,7 @@ function NoDeft() {
     <button type="button" className="btn secondary small" onClick={() => void askPlaces()}>Ask again</button></div>;
 }
 /** Ctrl or Cmd with Enter in the text of a card. An Enter that only ends a word that is still being put together, as in Japanese or Chinese, sends nothing. */
-const sendsIt = (event: React.KeyboardEvent) => event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing;
+const sendsIt = (event: React.KeyboardEvent) => event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !composing(event.nativeEvent);
 /** Gives it to Deft and says what became of it. When nothing was saved it stays above the mail, and the card opens again with all that was typed. */
 const give = (ask: Making, id: string, title: string, done: string, open: string, { kind, kept: { from, ...kept } }: Card) => {
   const card = { kind, kept } as Card;
@@ -81,7 +82,7 @@ export function TaskCard({ id, picked, kept }: { id: string; picked?: { text: st
       <div className="three"><label>Person<select className="input" value={who?.id ?? ''} onChange={(event) => change({ who: event.target.value })}>{people.map((one) => <option key={one.id} value={one.id}>{one.name}{one.id === me?.id ? ' (me)' : ''}</option>)}</select></label>
         <label>Due<input type="date" className="input" value={it.due} onChange={(event) => change({ due: event.target.value })} /></label>
         <label>Project<select className="input" value={project?.id ?? ''} disabled={!options.length} onChange={(event) => change({ project: event.target.value })}>{options.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}</select></label></div>
-      {choice.more && <label className="find-project">Find another project<input type="search" className="input" value={choice.words} maxLength={200} autoComplete="off" onChange={(event) => choice.setWords(event.target.value)} onKeyDown={(event) => { if (event.key !== 'Enter' || event.nativeEvent.isComposing || !choice.words.trim()) return; event.preventDefault(); const [first] = choice.fits; if (first) { change({ project: first.id }); choice.setWords(''); } }} />
+      {choice.more && <label className="find-project">Find another project<input type="search" className="input" value={choice.words} maxLength={200} autoComplete="off" onChange={(event) => choice.setWords(event.target.value)} onKeyDown={(event) => { if (event.key !== 'Enter' || composing(event.nativeEvent) || !choice.words.trim()) return; event.preventDefault(); const [first] = choice.fits; if (first) { change({ project: first.id }); choice.setWords(''); } }} />
         <span className="quiet small-text" role="status">{!choice.words.trim() ? 'Not in the list above? Find it by its name.' : choice.busy ? 'Asking Deft' : choice.fits.length ? `${choice.fits.length === 1 ? 'One project fits' : `${choice.fits.length} projects fit`}. Enter takes ${choice.fits[0]!.name}.${choice.away ? ` ${choice.away}, so there may be more.` : ''}` : choice.away ? `${choice.away}, so nobody knows whether there is a project with this name.${choice.again ? ' The search goes on by itself.' : ''}` : 'No project with this name.'}</span></label>}
       {!places?.projects.length && <NoDeft />}
       <div className="goes">

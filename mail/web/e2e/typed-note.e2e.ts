@@ -15,6 +15,17 @@ const lies = (page: Page, words: string) => page.evaluate((one) => [localStorage
 /** One more window of the same browser, on the same made-up server as it was then. */
 const window2 = async (page: Page) => { const [two] = await Promise.all([page.context().waitForEvent('page'), page.evaluate(() => { window.open(location.href); })]); await expect(two.locator('.row[data-row]').first()).toBeVisible(); return two; };
 
+test('an Enter that still belongs to a word adds no note, also as Safari says it', async ({ page }) => {
+  await open(page);
+  await beside(page, 'proof');
+  await field(page).fill('はい');
+  await field(page).dispatchEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true, cancelable: true });
+  await settled(page);
+  await expect(field(page)).toHaveValue('はい');
+  await field(page).press('Enter');
+  await expect(field(page)).toHaveValue('');
+});
+
 test('a note that was begun is there after a reload, beside its own thread, until it is emptied or added', async ({ page }) => {
   await open(page);
   await beside(page, 'proof');
