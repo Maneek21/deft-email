@@ -162,9 +162,13 @@ describe('the master key', () => {
 
 describe('what lies on the disk', () => {
   test('shows no name, word, address or password, also while the server runs', () => {
-    const store = start(), person = addPerson(store, { name: 'Maya Lindqvist' }), mailbox = store.addMailbox({ person, kind: 'imap', name: 'Maya', email: 'maya@studio.example', signIn: { password: 'correct horse' } });
+    const personName = 'SyntheticPersonMarker-7f4e9c2a-8b1d', mailboxName = 'SyntheticMailboxMarker-3a6c1e9f-5d2b';
+    const hasWord = (bytes: Buffer, word: string) => bytes.includes(word);
+    expect(hasWord(Buffer.from(`prefix ${personName} suffix`), personName)).toBe(true);
+    expect(hasWord(Buffer.from(`prefix ${mailboxName} suffix`), mailboxName)).toBe(true);
+    const store = start(), person = addPerson(store, { name: personName }), mailbox = store.addMailbox({ person, kind: 'imap', name: mailboxName, email: 'maya@studio.example', signIn: { password: 'correct horse' } });
     store.mail(mailbox).put([newMail({ subject: 'Paper samples', text: 'The quick brown fox' })]);
-    const look = () => { for (const file of files(filesIn(place.path).data)) for (const word of ['Maya', 'studio.example', 'Paper samples', 'quick brown', 'correct horse', 'CREATE TABLE', 'SQLite format']) expect(readFileSync(file).includes(word), `${word} in ${file}`).toBe(file.endsWith('.lock') && word === 'SQLite format' && readFileSync(file).length > 0); };
+    const look = () => { for (const file of files(filesIn(place.path).data)) for (const word of [personName, mailboxName, 'studio.example', 'Paper samples', 'quick brown', 'correct horse', 'CREATE TABLE', 'SQLite format']) expect(hasWord(readFileSync(file), word), `${word} in ${file}`).toBe(file.endsWith('.lock') && word === 'SQLite format' && readFileSync(file).length > 0); };
     look();
     store.close();
     look();

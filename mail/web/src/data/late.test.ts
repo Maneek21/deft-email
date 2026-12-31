@@ -6,11 +6,21 @@ import type { Browser, Tab } from './stand-in/browser.ts';
 /** The parts that can not be had now, and what one of them waits for that comes. */
 const away = vi.hoisted(() => new Set<string>());
 const slow = vi.hoisted(() => ({ until: null as Promise<void> | null }));
+const hooks = vi.hoisted(() => ({ load: null as ((part: string) => void) | null }));
 /** The pauses of the copy are real ones: 1, 2 and 4 seconds. */
 const PAUSES = 12_000;
 vi.mock('./client.ts', async (original) => {
   const real = await original<typeof import('./client.ts')>();
-  return { ...real, load: (part: () => Promise<unknown>) => ([...away].some((name) => String(part).includes(`/${name}.ts`)) ? Promise.reject(new real.Trouble('not-loaded', 'A part of Email could not be loaded.', 'It tries again by itself.', 503)) : slow.until && String(part).includes('/mail-more.ts') ? slow.until.then(() => real.load(part)) : real.load(part)) };
+  return {
+    ...real,
+    load: (part: () => Promise<unknown>) => {
+      const text = String(part);
+      hooks.load?.(text);
+      return [...away].some((name) => text.includes(`/${name}.ts`))
+        ? Promise.reject(new real.Trouble('not-loaded', 'A part of Email could not be loaded.', 'It tries again by itself.', 503))
+        : slow.until && text.includes('/mail-more.ts') ? slow.until.then(() => real.load(part)) : real.load(part);
+    },
+  };
 });
 const all: Browser[] = [];
 /** A browser that has loaded nothing yet. `like`: the same one, after a new start. */
@@ -21,7 +31,7 @@ async function browser(like?: Browser) {
   all.push(it);
   return { ...how, it };
 }
-afterEach(() => { away.clear(); slow.until = null; all.splice(0).forEach((one) => one.close()); });
+afterEach(() => { away.clear(); slow.until = null; hooks.load = null; all.splice(0).forEach((one) => one.close()); });
 const kept = async ({ mail }: Tab, store: 'rows' | 'about', key: string) => mail.copy!.in([store], 'readonly', (all) => answer(all(store).get(key)) as Promise<unknown>);
 const first = ({ mail }: Tab) => [...mail.book.base.values()].find((row) => row.places.includes('inbox'))!.id;
 
@@ -203,4 +213,94 @@ test('a thread that can not be opened says so, and opens by itself when it can',
   expect(mail.missing.has(id)).toBe(false);
   // What stands beside it was asked for in vain too.
   await until(() => mail.links.has(id));
+});
+test('an unsaved send whose part returns on the third try goes once and never reopens', async () => {
+  away.add('written').add('saving');
+  let tries = 0;
+  hooks.load = (part) => { if (part.includes('/saving.ts') && ++tries === 3) away.clear(); };
+  const one = await browser(), tab = await one.it.open(), id = one.write(tab);
+  tab.mail.drafts.notSoon(id);
+  await one.until(() => tab.mail.drafts.atRisk().includes(id));
+  const out = await tab.mail.send(id);
+  expect([out?.state, tries, tab.said, one.it.asked(/\/send$/).length]).toEqual(['held', 3, [], 1]);
+});
+test('an unsaved send gives up after five retries, keeps its words across reload, does not auto-send, and repeated sends never duplicate', async () => {
+  away.add('written').add('saving');
+  let tries = 0;
+  hooks.load = (part) => { if (part.includes('/saving.ts')) tries++; };
+  const one = await browser(), tab = await one.it.open(), id = one.write(tab);
+  tab.mail.drafts.notSoon(id);
+  await one.until(() => tab.mail.drafts.atRisk().includes(id));
+  // Online state() still reports 'saving' even though the draft is not kept locally.
+  expect([tab.mail.drafts.state(id), tab.mail.drafts.pending().map((x) => x.id)]).toEqual(['saving', [id]]);
+  const sent = tab.mail.send(id);
+  tab.mail.act([first(tab)], { do: 'star', star: true });
+  expect(await sent).toBeNull();
+  await one.until(() => one.it.asked(/\/actions$/).length === 1);
+  await one.until(async () => !(await one.it.waits(tab)).length);
+  expect([tries, tab.mail.waiting, one.it.asked(/\/send$/), one.texts(tab)]).toEqual([6, [], [], ['Here it is.']]);
+  expect(tab.said).toHaveLength(1);
+  expect(tab.said[0]!.text).toMatch(/^Not sent yet\./);
+  // Once reopened, leaving the page persists the unkept draft; when the part returns nothing sends by itself.
+  tab.mail.leaveWords();
+  one.it.kill(tab);
+  hooks.load = null;
+  away.clear();
+  const two = await browser(one.it), next = await two.it.open();
+  await two.until(() => two.texts(next).includes('Here it is.'));
+  await two.until(() => next.mail.drafts.list().some((x) => x.body.subject === 'Plan' && x.draft && !x.unsaved));
+  expect([next.mail.waiting, two.it.asked(/\/send$/)]).toEqual([[], []]);
+  const again = next.mail.drafts.list().find((x) => x.body.subject === 'Plan')!.id;
+  const [a, b] = await Promise.all([next.mail.send(again), next.mail.send(again)]);
+  expect([a?.state, b?.id, two.it.asked(/\/send$/).length]).toEqual(['held', a?.id, 1]);
+});
+test('an unsaved send that fails to load can be stopped while retrying, and a sent mail can still be taken back', async () => {
+  away.add('written').add('saving');
+  let tries = 0, hit = () => {};
+  const second = new Promise<void>((done) => { hit = done; });
+  hooks.load = (part) => { if (part.includes('/saving.ts') && ++tries === 2) hit(); };
+  const one = await browser(), tab = await one.it.open(), { unsend } = await import('./stopping.ts'), id = one.write(tab);
+  tab.mail.drafts.notSoon(id);
+  await one.until(() => tab.mail.drafts.atRisk().includes(id));
+  const sent = tab.mail.send(id);
+  await second;
+  // Local not-loaded never marks the send as tried or left, so stopping succeeds cleanly.
+  expect(tab.mail.sending(id)?.tried).toBeUndefined();
+  expect(await unsend(tab.mail, id)).toBe(true);
+  expect(await sent).toBeNull();
+  hooks.load = null;
+  away.clear();
+  await one.settle(80);
+  expect([tab.mail.waiting, one.it.asked(/\/send$/), one.texts(tab), tab.said]).toEqual([[], [], ['Here it is.'], []]);
+  const out = await tab.mail.send(id);
+  expect(out?.state).toBe('held');
+  const back = await tab.mail.call('takeBack', { at: { id: out!.id } });
+  expect([back.draft?.subject, one.it.asked(/\/send$/).length]).toEqual(['Plan', 1]);
+});
+test('an unsaved Send later gives up after five retries, preserves its scheduled time, and sends once when retried', async () => {
+  away.add('written').add('saving');
+  const one = await browser(), tab = await one.it.open(), id = one.write(tab), goAt = one.it.clock + 3_600_000;
+  tab.mail.drafts.notSoon(id);
+  await one.until(() => tab.mail.drafts.atRisk().includes(id));
+  const key = tab.mail.drafts.all.get(id)!.key;
+  expect(await tab.mail.send(id, { goAt })).toBeNull();
+  expect([tab.mail.hours.get(key), tab.said.length, one.texts(tab), one.it.asked(/\/send$/)]).toEqual([goAt, 1, ['Here it is.'], []]);
+  away.clear();
+  await one.settle(80);
+  expect(one.it.asked(/\/send$/)).toEqual([]);
+  const out = await tab.mail.send(id, { goAt });
+  expect([out?.state, out?.goesAt, one.it.asked(/\/send$/).length]).toEqual(['scheduled', goAt, 1]);
+});
+test('an unsaved thread reply gives up after five retries, keeps its thread and words, and sends once when retried', async () => {
+  away.add('written').add('saving');
+  const one = await browser(), tab = await one.it.open(), id = one.write(tab, { mode: 'reply', thread: 'proof', answers: 'proof-3', subject: "Re: Annual report: printer's proof for sign-off", html: '<div>Looks good to print.</div>' });
+  tab.mail.drafts.notSoon(id);
+  await one.until(() => tab.mail.drafts.atRisk().includes(id));
+  expect(await tab.mail.send(id)).toBeNull();
+  expect([tab.mail.drafts.ofThread('proof')?.body.html, tab.said.length, one.it.asked(/\/send$/)]).toEqual(['<div>Looks good to print.</div>', 1, []]);
+  away.clear();
+  await one.settle(80);
+  expect(one.it.asked(/\/send$/)).toEqual([]);
+  const out = await tab.mail.send(id);
+  expect([out?.state, out?.thread, one.it.asked(/\/send$/).length]).toEqual(['held', 'proof', 1]);
 });
