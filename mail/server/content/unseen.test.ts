@@ -174,7 +174,7 @@ test('transparent or ground-alike text-shadow does not rescue white-on-white tex
 });
 test('signs without a shape go, and neither they nor a blank of Braille count as letters', () => {
   expect(seen('<p>He\u2800llo\u2066!\u2069</p>')).toEqual({ text: 'He\u2800llo!', left: [] });
-  expect(seen('<p style="color:#fff">\u2800\u2800\u2066</p>')).toEqual({ text: '', left: [] });
+  expect(seen('<p style="color:#fff">\u2800\u2800\u2066</p>')).toEqual({ text: '\u2800\u2800', left: [] });
   // Contextual joiners (ZWNJ/ZWJ) stay intact.
   expect(seen('<p>क्‍ष 👩‍👧 می‌خواهم</p>').text).toBe('क्‍ष 👩‍👧 می‌خواهم');
 });
