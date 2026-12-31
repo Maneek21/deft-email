@@ -11,7 +11,7 @@ import { StandIn, type Options } from './server.ts';
 
 const DAY = 86_400_000;
 const LISTS: Query[] = [{ where: 'inbox', group: 'needs' }, { where: 'inbox', group: 'rest' }];
-export const until = (what: () => unknown) => vi.waitFor(async () => { if (!await what()) throw new Error(`not yet: ${what}`); }, { timeout: 3000, interval: 2 });
+export const until = (what: () => unknown, timeout = 3000) => vi.waitFor(async () => { if (!await what()) throw new Error(`not yet: ${what}`); }, { timeout, interval: 2 });
 export const settle = (ms = 40) => new Promise((go) => setTimeout(go, ms));
 type Inside = { life: number; visit: number; name: string; stream: { stop: () => void } | null; copy: Copy | null };
 export const inside = (mail: Mail) => mail as unknown as Inside;
