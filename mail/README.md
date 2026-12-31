@@ -302,16 +302,16 @@ Each version has a name, and this guide names the newest one. So read it [here](
    ```sh
    git fetch origin tag mail-v0.2.0 &&
    git checkout mail-v0.2.0 &&
-   docker compose up -d --build --wait
+   docker compose up -d --build --force-recreate --wait
    ```
 
-   *It says `Healthy` again, and everybody goes on where they were.* Email brings its data to the new form by itself. When it stops with words of `git`, nothing was changed yet: put that right first. When it stops while it builds, the version from before goes on running: put right what it says, and go on from step 2. Files of Email that you have changed yourself stay as they are, and `git` names them with an `M`: then this version runs with your changes. In the settings, under **Backup and server**, an owner or admin sees which version runs.
+   *It says `Healthy` again, and everybody goes on where they were.* Leave out no word: without `--force-recreate` Docker Compose 2.37 and 2.38 can build the new version, say `Healthy`, and let the old one run on. Email brings its data to the new form by itself. When it stops with words of `git`, nothing was changed yet: put that right first. When it stops while it builds, the version from before goes on running: put right what it says, and go on from step 2. Files of Email that you have changed yourself stay as they are, and `git` names them with an `M`: then this version runs with your changes. In the settings, under **Backup and server**, an owner or admin sees which version runs.
 
 **Go back.** Write the version you had in place of `mail-v0.0.0`:
 
 ```sh
 git checkout mail-v0.0.0 &&
-docker compose up -d --build --wait
+docker compose up -d --build --force-recreate --wait
 ```
 
 *When it says `Healthy`, you are done, and nothing is lost.* A newer version may have changed the form of the data, and an older one cannot read that. Then it does not start, changes nothing, and `docker compose logs email` says `was written by a newer version of this server`. In that case bring the backup from step 2 back, with the name that you wrote down:
