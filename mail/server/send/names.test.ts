@@ -31,6 +31,11 @@ async function send(page: Page, more: object = {}, html = '<p>Hello.</p>') {
   return out.body.id as string;
 }
 const from = (wire: Uint8Array) => /^From: (.*)\r$/m.exec(Buffer.from(wire).toString())?.[1];
+/** Strips generated opaque operation/draft IDs so a random base64url token containing "Vik" does not false-positive. */
+const withoutIds = (raw: string) => {
+  const ids = [...raw.matchAll(/^X-Deft-Mail-(?:Operation|Draft): ([a-z]+_[A-Za-z0-9_-]{12})\r?$/gm)].map(([, id]) => id!);
+  return ids.reduce((text, id) => text.replaceAll(id, ''), raw);
+};
 /** What the last mail that left says about who it is from. */
 async function gone(n: number, ms = 31_000) { one.clock.ahead += ms; one.deps.inside.emit('outgoing', box.id); await until(() => box.box.went.length === n, 'the mail did not go'); return from(box.box.went.at(-1)!.wire); }
 const messages = async (page: Page, where = 'sent'): Promise<Message[]> => Promise.all((await page.ask('threads', { in: { where } })).body.threads.map(async ({ id }: { id: string }) => (await page.ask('thread', { params: { id } })).body.messages.at(-1)));
@@ -58,8 +63,8 @@ describe('shared from now on', () => {
     await send(hanne);
     expect(await gone(1)).toBe(`Studio Lindqvist <${HELLO}>`);
     // Nothing in the mail says who it was, not in its head and not in its words.
-    expect(Buffer.from(box.box.went[0]!.wire).toString()).not.toMatch(/hanne|vik/i);
-    expect(Buffer.from(box.box.mails('sent')[0]!.raw).toString()).not.toMatch(/hanne|vik/i);
+    expect(withoutIds(Buffer.from(box.box.went[0]!.wire).toString())).not.toMatch(/hanne|vik/i);
+    expect(withoutIds(Buffer.from(box.box.mails('sent')[0]!.raw).toString())).not.toMatch(/hanne|vik/i);
     for (const page of [maya, hanne]) { const [last] = await until(async () => { const all = await messages(page); return all.length && all; }); expect(last!.sentBy).toEqual({ id: 'u_hanne', name: 'Hanne Vik' }); }
   });
   test('a name with a sign of an address in it is a name all the same, and as long as others see it nobody can take it away', async () => {
@@ -113,7 +118,8 @@ test('an answer to an invitation keeps the name of the one who was invited', asy
   const [asked] = await until(async () => { const all = await messages(hanne, 'inbox'); return all.length && all[0]!.invite && all; }, 'the invitation did not come');
   expect((await hanne.ask('answerInvite', { params: { id: asked!.id }, in: { key: randomUUID(), answer: 'yes' } })).status).toBe(200);
   expect(await gone(1)).toBe(`Maya Lindqvist <${HELLO}>`);
-  const wire = Buffer.from(box.box.went[0]!.wire).toString(), calendar = wire + [...wire.matchAll(/\r\n\r\n([A-Za-z0-9+/=\r\n]{20,}?)\r\n--/g)].map(([, some]) => Buffer.from(some!, 'base64').toString()).join('\n');
+  const wire = withoutIds(Buffer.from(box.box.went[0]!.wire).toString());
+  const calendar = wire.replace(/\r\n\r\n([A-Za-z0-9+/=\r\n]{20,}?)(?=\r\n--)/g, (_, some: string) => `\r\n\r\n${Buffer.from(some, 'base64').toString()}`);
   expect(calendar).toContain('CN="Maya Lindqvist"');
   expect(calendar).not.toMatch(/hanne|vik/i);
 });

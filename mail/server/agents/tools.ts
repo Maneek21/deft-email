@@ -280,7 +280,7 @@ export const TOOLS: Tool[] = [
       deps.access.must(who, 'reply', { draft: id });
       const row = own(call, id), { to = [], cc = [], bcc = [] } = JSON.parse(row.body) as Partial<Draft>;
       if (![...to, ...cc, ...bcc].length) throw wrong('This draft goes to nobody yet.', 'Say with "change_draft" who gets it.');
-      const left: string[] = [], cleanNote = words(plainly(note.replace(/\s+/g, ' '), 'the note', left));
+      const left: string[] = [], cleanNote = words(plainly(note.replace(/[\s\u2800]+/g, ' '), 'the note', left));
       if (!cleanNote.trim()) throw wrong('The note has no visible text.', 'Write one line for the person.');
       const draft = askToSend(deps, who, id, cleanNote);
       tellDevices(deps, draft.mailbox, who.person.id, draft.id);

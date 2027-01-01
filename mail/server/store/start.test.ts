@@ -1,9 +1,11 @@
 /** The start: settings, the lock, the master key and what lies on the disk. Runs on Windows too. */
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { withDisk } from '../../test/help/disk.ts';
 import { addMailbox, addPerson, filesIn, folder, newMail, storeIn } from '../../test/help/store.ts';
@@ -73,6 +75,29 @@ describe('the lock', () => {
   });
 });
 
+describe('a start that fails', () => {
+  /** The whole server in a process of its own, as Docker starts it. It has a mail part whose clock runs already when the start fails. */
+  const begins = async (more = '') => {
+    const harm = `import { EventEmitter } from 'node:events'; import http from 'node:http'; const { on } = EventEmitter.prototype;
+      EventEmitter.prototype.on = function (name, run) { if (name === 'wishes') throw new Error('this part does not begin'); return on.call(this, name, run); }; ${more}`;
+    // Nothing of the settings in the shell of whoever runs this: a backup folder that is named there would be written to, and tidied.
+    const shell = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^DEFT_/i.test(name)));
+    const one = spawn(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(harm)}`, fileURLToPath(new URL('../main.ts', import.meta.url))], { env: { ...shell, DEFT_URL: 'https://team.example', DEFT_EMAIL_DATA: filesIn(place.path).data, DEFT_EMAIL_KEY_FILE: filesIn(place.path).keyFile, DEFT_EMAIL_PORT: '0' }, stdio: ['ignore', 'ignore', 'pipe'] });
+    let said = '';
+    one.stderr.on('data', (text: Buffer) => { said += text; });
+    const limit = setTimeout(() => one.kill('SIGKILL'), 15_000), [code] = await once(one, 'close') as [number | null];
+    clearTimeout(limit);
+    return { code, said };
+  };
+  test('ends the process with the words and not with 0, whatever has begun already: only then it is started again', { timeout: 30_000 }, async () => {
+    expect(await begins()).toEqual({ code: 1, said: expect.stringContaining('this part does not begin') });
+  });
+  test('ends it also when the door does not close, after the time that a stop may take', { timeout: 30_000 }, async () => {
+    // The 20 seconds go by faster here.
+    expect(await begins('http.Server.prototype.close = function () { return this; }; const later = globalThis.setTimeout; globalThis.setTimeout = (run, ms, ...all) => later(run, ms === 20_000 ? 300 : ms, ...all);')).toEqual({ code: 1, said: expect.stringContaining('this part does not begin') });
+  });
+});
+
 describe('the master key', () => {
   test('is made once, at the very first start, outside the data, and only its owner may read it', () => {
     const lines: string[] = [];
@@ -137,9 +162,13 @@ describe('the master key', () => {
 
 describe('what lies on the disk', () => {
   test('shows no name, word, address or password, also while the server runs', () => {
-    const store = start(), person = addPerson(store, { name: 'Maya Lindqvist' }), mailbox = store.addMailbox({ person, kind: 'imap', name: 'Maya', email: 'maya@studio.example', signIn: { password: 'correct horse' } });
+    const personName = 'SyntheticPersonMarker-7f4e9c2a-8b1d', mailboxName = 'SyntheticMailboxMarker-3a6c1e9f-5d2b';
+    const hasWord = (bytes: Buffer, word: string) => bytes.includes(word);
+    expect(hasWord(Buffer.from(`prefix ${personName} suffix`), personName)).toBe(true);
+    expect(hasWord(Buffer.from(`prefix ${mailboxName} suffix`), mailboxName)).toBe(true);
+    const store = start(), person = addPerson(store, { name: personName }), mailbox = store.addMailbox({ person, kind: 'imap', name: mailboxName, email: 'maya@studio.example', signIn: { password: 'correct horse' } });
     store.mail(mailbox).put([newMail({ subject: 'Paper samples', text: 'The quick brown fox' })]);
-    const look = () => { for (const file of files(filesIn(place.path).data)) for (const word of ['Maya', 'studio.example', 'Paper samples', 'quick brown', 'correct horse', 'CREATE TABLE', 'SQLite format']) expect(readFileSync(file).includes(word), `${word} in ${file}`).toBe(file.endsWith('.lock') && word === 'SQLite format' && readFileSync(file).length > 0); };
+    const look = () => { for (const file of files(filesIn(place.path).data)) for (const word of [personName, mailboxName, 'studio.example', 'Paper samples', 'quick brown', 'correct horse', 'CREATE TABLE', 'SQLite format']) expect(hasWord(readFileSync(file), word), `${word} in ${file}`).toBe(file.endsWith('.lock') && word === 'SQLite format' && readFileSync(file).length > 0); };
     look();
     store.close();
     look();

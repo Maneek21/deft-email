@@ -1,9 +1,6 @@
-/** Post-list local copy operations, loaded after the first list is drawn. */
+/** What of the copy comes after the first list. A write waits for this part (`late` in copy.ts), so nothing that a person pressed, wrote or chose may be in here. */
 import type { Message, Reply, Thread, ThreadRow } from '../../../shared/types.ts';
-import { pressOf, sends, type SendRequest, type Waiting } from './waiting.ts';
-import type { Writing } from './versions.ts';
-import type { Upload } from './uploads.ts';
-import { answer, DAYS, TAKEN, type Copy, type Me, type RowKept, type Store, type TextKept } from './copy.ts';
+import { answer, DAYS, type Copy, type Me, type RowKept, type Store, type TextKept } from './copy.ts';
 
 type PictureKept = { key: string; thread: string; blob: Blob };
 
@@ -61,61 +58,8 @@ export async function keepPicture(copy: Copy, message: Message, file: string, bl
   await copy.in(['pictures'], 'readwrite', (store) => { store('pictures').put({ key: `${message.id}/${file}`, thread: message.thread, blob } satisfies PictureKept); });
 }
 
-export async function keepWaiting(copy: Copy, one: Waiting): Promise<number | null> {
-  const press = pressOf(one.what);
-  return copy.words(['waiting'], async (store) => {
-    const all = store('waiting');
-    let { n } = one;
-    for (let old; (old = await answer(all.get(n)) as Waiting | undefined) && pressOf(old.what) !== press;) n++;
-    all.put({ ...one, n });
-    return n;
-  });
-}
-
-export async function dropWaiting(copy: Copy, ...ns: number[]) {
-  await copy.in(['waiting'], 'readwrite', (store) => { for (const n of ns) store('waiting').delete(n); });
-}
-
-const step = async <T>(copy: Copy, n: number, work: (row: Waiting | undefined, put: (row: Waiting) => void, drop: () => void) => T): Promise<T | null> =>
-  copy.in(['waiting'], 'readwrite', async (store) => { const all = store('waiting'); return work(await answer(all.get(n)) as Waiting | undefined, (row) => { all.put(row); }, () => { all.delete(n); }); });
-
-export async function claim(copy: Copy, n: number, by: string, now: number, leaves = false, request?: SendRequest, open: ReadonlySet<string> | null = null): Promise<Waiting | 'gone' | 'busy' | null> {
-  return step<Waiting | 'gone' | 'busy'>(copy, n, (row, put) => {
-    if (!row || row.open) return 'gone';
-    if (row.taken && row.taken.by !== by && Math.abs(now - row.taken.at) < TAKEN && (open?.has(row.taken.by) ?? true)) return 'busy';
-    if (row.what.is === 'send' && !row.what.request && row.by && row.by !== by && open?.has(row.by)) return 'busy';
-    const mine: Waiting = { ...row, taken: { by, at: now }, ...(row.taken && row.taken.by !== by ? { tried: true } : {}), ...(leaves ? { left: true } : {}), ...(request && row.what.is === 'send' && !row.what.request ? { what: { ...row.what, request } } : {}) };
-    put(mine);
-    return mine;
-  });
-}
-
-export async function release(copy: Copy, n: number, by: string, tried: boolean): Promise<void> {
-  await step(copy, n, (row, put) => { if (row?.taken?.by !== by) return; const { taken: _, ...rest } = row; put({ ...rest, ...(tried ? { tried } : {}) }); });
-}
-
-export async function withdraw(copy: Copy, n: number, press?: string): Promise<boolean | null> {
-  return step(copy, n, (row, _, drop) => {
-    if (!row || row.left || (press && press !== pressOf(row.what)) || (!sends(row) && !(press && row.open) && (row.tried || row.taken))) return false;
-    drop();
-    return true;
-  });
-}
-
-export async function written(copy: Copy): Promise<{ writing: Writing[]; files: Upload[] } | null> {
-  return copy.in(['writing', 'files'], 'readonly', async (store) => { const [w, files] = await Promise.all([answer(store('writing').getAll()) as Promise<Writing[]>, answer(store('files').getAll()) as Promise<Upload[]>]); return { writing: w, files }; });
-}
-
-export async function keepFile(copy: Copy, one: Upload): Promise<boolean> {
-  return (await copy.words(['files'], (store) => { store('files').put(one); return true; })) ?? false;
-}
-
 export async function hasFile(copy: Copy, id: string): Promise<boolean | null> {
   return copy.in(['files'], 'readonly', async (store) => await answer(store('files').getKey(id)) !== undefined);
-}
-
-export async function dropFiles(copy: Copy, ids: string[]) {
-  await copy.in(['files'], 'readwrite', (store) => { for (const id of ids) store('files').delete(id); });
 }
 
 export async function keepReplies(copy: Copy, all: Reply[]) {
@@ -124,10 +68,6 @@ export async function keepReplies(copy: Copy, all: Reply[]) {
 
 export async function replies(copy: Copy): Promise<Reply[] | null> {
   return await copy.in(['about'], 'readonly', async (store) => await answer(store('about').get('replies')) as Reply[] | undefined) ?? null;
-}
-
-export async function show(copy: Copy, email: string, on: boolean) {
-  await copy.in(['about'], 'readwrite', async (store) => { const all = new Set(await answer(store('about').get('shows')) as string[] | undefined); if (on) all.add(email); else all.delete(email); store('about').put([...all], 'shows'); });
 }
 
 export type { RowKept };

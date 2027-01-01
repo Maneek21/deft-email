@@ -18,7 +18,7 @@ It goes up each time and is never used twice. The last part goes up for repairs,
 
    The program reads it from `package.json`: the window, the settings and what assistants see all take it from there.
 2. In [README.md](../README.md) write the same number into the download, into both ways to install it for a team, and into the update. Also update the default image version in `mail/compose.release.yml`. `npx vitest run test/version.test.ts` names each place in `README.md` that still says something else.
-3. If the form of the data changed, say so in the pull request, and in the words of the release.
+3. If the form of the data changed, say so in the pull request, and in the words of the release: what stands in `mail/docs/releases/0.3.0.md`, with the number of the version, comes first on its page. Say there that the way back is a backup from before.
 4. Merge it when all checks are green, also those for Windows, Mac and Linux under "own computer". Then do step 5 at once: until the tag is there, the guide names a version that nobody can fetch.
 5. The page of the pull request names the commit that it was merged as. Write that one in place of `abc1234`: `main` can have gone on meanwhile. Look whether its number is the right one, and tag it:
 

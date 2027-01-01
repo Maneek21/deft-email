@@ -6,7 +6,9 @@ import { brotliCompressSync, brotliDecompressSync } from 'node:zlib';
 import { Problem } from '../shared/types.ts';
 import { folder } from '../test/help/store.ts';
 import { rig, type Rig } from '../test/help/server.ts';
+import * as away from './away/index.ts';
 import { createApp, readBytes, Refusal, type Routes } from './http.ts';
+import { start } from './main.ts';
 
 let one: Rig;
 afterEach(async () => { await one.stop(); });
@@ -176,6 +178,26 @@ test('/healthz answers ok without auth or built web assets', async () => {
   expect(res.status).toBe(200);
   expect(res.headers.get('cache-control')).toBe('no-store');
   expect(await res.json()).toEqual({ ok: true });
+});
+
+test('a start that fails after the door is open closes it again: nobody hears that all is well, and the next start finds the place free', async () => {
+  one = await rig({ page: null });
+  const config = { ...one.config, port: Number(new URL(one.running.url).port) }, healthz = () => fetch(`http://127.0.0.1:${config.port}/healthz`), options = { fake: true, page: null, log: () => {} };
+  await one.running.stop();
+  await expect(start(config, { ...options, parts: { away: { ...away, start: () => { throw new Error('this part does not begin'); } } } })).rejects.toThrow('this part does not begin');
+  await expect(healthz()).rejects.toThrow();
+  const again = await start(config, options);
+  expect((await healthz()).status).toBe(200);
+  await again.stop();
+});
+test('a start that fails says why, also when something that had begun can not be ended, and another one can work with the data at once', async () => {
+  one = await rig({ page: null });
+  const { config } = one, lines: string[] = [], options = { fake: true, page: null, log: (line: string) => { lines.push(line); } };
+  await one.running.stop();
+  const parts = { away: { ...away, start: () => () => { throw new Error('this one does not end'); } }, sync: { start: () => { throw new Error('this part does not begin'); } } };
+  await expect(start(config, { ...options, parts })).rejects.toThrow('this part does not begin');
+  expect(lines.join('\n')).toContain('could not be ended');
+  await (await start(config, options)).stop();
 });
 
 test('non-GET unknown path answers JSON not-found with security headers', async () => {

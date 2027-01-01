@@ -4,6 +4,7 @@ import { Mail } from 'lucide-react';
 import { backTo } from '../../../shared/back.ts';
 import type { Invite } from '../../../shared/types.ts';
 import { makes, type Making } from '../data/waiting.ts';
+import { composing } from '../lib/commands.ts';
 import { closeOverlay, mail, noLine, set, useMail } from '../lib/store.ts';
 import { nameOf } from '../lib/text.ts';
 import { bare, guessEvent, guessTask, lastFrom, quoteOf } from './guess.ts';
@@ -31,6 +32,8 @@ function NoDeft() {
     {none && !guest && deft && <a className="btn secondary small" {...linkTo(new URL('/tasks', deft).href, 'task')}>Open Deft</a>}
     <button type="button" className="btn secondary small" onClick={() => void askPlaces()}>Ask again</button></div>;
 }
+/** Ctrl or Cmd with Enter in the text of a card. An Enter that only ends a word that is still being put together, as in Japanese or Chinese, sends nothing. */
+const sendsIt = (event: React.KeyboardEvent) => event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !composing(event.nativeEvent);
 /** Gives it to Deft and says what became of it. When nothing was saved it stays above the mail, and the card opens again with all that was typed. */
 const give = (ask: Making, id: string, title: string, done: string, open: string, { kind, kept: { from, ...kept } }: Card) => {
   const card = { kind, kept } as Card;
@@ -79,12 +82,12 @@ export function TaskCard({ id, picked, kept }: { id: string; picked?: { text: st
       <div className="three"><label>Person<select className="input" value={who?.id ?? ''} onChange={(event) => change({ who: event.target.value })}>{people.map((one) => <option key={one.id} value={one.id}>{one.name}{one.id === me?.id ? ' (me)' : ''}</option>)}</select></label>
         <label>Due<input type="date" className="input" value={it.due} onChange={(event) => change({ due: event.target.value })} /></label>
         <label>Project<select className="input" value={project?.id ?? ''} disabled={!options.length} onChange={(event) => change({ project: event.target.value })}>{options.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}</select></label></div>
-      {choice.more && <label className="find-project">Find another project<input type="search" className="input" value={choice.words} maxLength={200} autoComplete="off" onChange={(event) => choice.setWords(event.target.value)} onKeyDown={(event) => { if (event.key !== 'Enter' || !choice.words.trim()) return; event.preventDefault(); const [first] = choice.fits; if (first) { change({ project: first.id }); choice.setWords(''); } }} />
+      {choice.more && <label className="find-project">Find another project<input type="search" className="input" value={choice.words} maxLength={200} autoComplete="off" onChange={(event) => choice.setWords(event.target.value)} onKeyDown={(event) => { if (event.key !== 'Enter' || composing(event.nativeEvent) || !choice.words.trim()) return; event.preventDefault(); const [first] = choice.fits; if (first) { change({ project: first.id }); choice.setWords(''); } }} />
         <span className="quiet small-text" role="status">{!choice.words.trim() ? 'Not in the list above? Find it by its name.' : choice.busy ? 'Asking Deft' : choice.fits.length ? `${choice.fits.length === 1 ? 'One project fits' : `${choice.fits.length} projects fit`}. Enter takes ${choice.fits[0]!.name}.${choice.away ? ` ${choice.away}, so there may be more.` : ''}` : choice.away ? `${choice.away}, so nobody knows whether there is a project with this name.${choice.again ? ' The search goes on by itself.' : ''}` : 'No project with this name.'}</span></label>}
       {!places?.projects.length && <NoDeft />}
       <div className="goes">
         <div className="goes-head"><span id="task-text">Text of the task</span>{mine && <label className="check"><input type="checkbox" checked={it.quote} onChange={(event) => quote(event.target.checked)} />Quote the mail</label>}</div>
-        {it.quote && <textarea className="input" rows={7} aria-labelledby="task-text" value={it.text} maxLength={19_000} onChange={(event) => change({ text: event.target.value })} onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); save(); } }} />}
+        {it.quote && <textarea className="input" rows={7} aria-labelledby="task-text" value={it.text} maxLength={19_000} onChange={(event) => change({ text: event.target.value })} onKeyDown={(event) => { if (sendsIt(event)) { event.preventDefault(); save(); } }} />}
         <p className="goes-text">{it.quote && <span className="sr-only">At its end stands: </span>}{link}</p>
       </div>
       <p className="source"><Mail size={14} strokeWidth={1.5} aria-hidden="true" /><span>{project && <>Who sees it: <strong>{project.seenBy}</strong>. </>}{who && who.id !== me?.id && <><strong>{who.name}</strong> gets it, and sees it too. </>}{it.quote ? 'They read the text above, but not the mail itself.' : 'The mail itself stays yours.'}{guess?.due && it.due === toField(guess.due.day).slice(0, 10) && <> Date from “{guess.due.words}”.</>}</span></p>
@@ -111,7 +114,7 @@ export function SaveCard({ id, picked, kept }: { id: string; picked?: { text: st
   return <Dialog title="Save to Knowledge" onClose={leave} width={500} first="#save-title">
     <form data-form="save" className="card-form" onSubmit={(event) => { event.preventDefault(); save(); }}>
       <label className="sr-only" htmlFor="save-title">Title</label><input id="save-title" className="input big-input" value={it.title} maxLength={500} onChange={(event) => change({ title: event.target.value })} onFocus={(event) => event.target.select()} />
-      <div className="goes"><label>What to keep<textarea className="input" rows={7} value={it.text} maxLength={190_000} onChange={(event) => change({ text: event.target.value })} onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); save(); } }} /></label>
+      <div className="goes"><label>What to keep<textarea className="input" rows={7} value={it.text} maxLength={190_000} onChange={(event) => change({ text: event.target.value })} onKeyDown={(event) => { if (sendsIt(event)) { event.preventDefault(); save(); } }} /></label>
         <p className="goes-text"><span className="sr-only">At its end stands: </span>{link}</p></div>
       <label>Who reads it<select className="input" value={audience} onChange={(event) => change({ audience: event.target.value as 'me' | 'team' })}>{choices.map((one) => <option key={one.audience} value={one.audience}>{one.seenBy}</option>)}</select></label>
       <p className="source"><Mail size={14} strokeWidth={1.5} aria-hidden="true" /><span>Who sees it: <strong>{seenBy}</strong>. The mail itself stays yours.</span></p>

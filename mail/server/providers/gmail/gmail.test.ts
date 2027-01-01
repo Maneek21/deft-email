@@ -1,5 +1,5 @@
 /** What is Gmail's own way: labels, one ref for life, history, drafts with an id of their own, and one answer for a whole mail. */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { frozen } from '../../../test/provider-suite.ts';
 import { dice } from '../imap/test/dice.ts';
 import { Mirror, sorted, type Line } from '../imap/test/other.ts';
@@ -117,7 +117,8 @@ describe('filling', () => {
   it('goes on behind the last mail, whatever comes and goes in between, and a mail that can not be given stops nothing', async () => {
     const at = Date.now(), ids = Array.from({ length: 60 }, (_, i) => one.box.deliver({ messageId: `m${i}`, at: at - i * MINUTE }));
     one.google.behaviour.sick.set(ids[2]!, 'raw').set(ids[4]!, 'all');
-    const first = await one.provider.page(null, 10, never);
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const first = await one.provider.page(null, 10, never).finally(() => random.mockRestore());
     // Of one Google says no more than its labels. Nobody could say which mail that is, so it waits.
     expect(first.messages.map((mail) => mail.ref)).toEqual(ids.slice(0, 10).filter((_, i) => i !== 4));
     expect(first.later).toEqual([ids[4]]);
@@ -134,6 +135,24 @@ describe('filling', () => {
     expect(new Set(seen).size).toBe(seen.length);
     expect(new Set(seen)).toEqual(new Set(ids.filter((_, i) => ![12, 30].includes(i))));
   });
+  it('ends a page early when slower retries exceed its time budget and picks up cleanly after restart', async () => {
+    const at = Date.now(), ids = Array.from({ length: 12 }, (_, i) => one.box.deliver({ messageId: `slow${i}`, at: at - i * MINUTE }));
+    one.google.behaviour.sick.set(ids[2]!, 'raw').set(ids[4]!, 'all');
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    const first = await one.provider.page(null, 10, never).finally(() => random.mockRestore());
+    expect(first.messages.map((mail) => mail.ref)).toEqual([ids[0], ids[1], ids[2], ids[3], ids[5]]);
+    expect(first.later).toEqual([ids[4]]);
+    expect(first.messages[2]).toMatchObject({ raw: null, headers: expect.any(Uint8Array) });
+    expect(first.cursor).not.toBeNull();
+    const seen = [...first.messages.map((mail) => mail.ref), ...first.later!];
+    for (let { cursor } = first; cursor;) {
+      const next = await one.more().page(cursor, 10, never);
+      seen.push(...next.messages.map((mail) => mail.ref));
+      cursor = next.cursor;
+    }
+    expect(new Set(seen).size).toBe(seen.length);
+    expect(new Set(seen)).toEqual(new Set(ids));
+  });
   it('gives a page of large mails in parts, and one that is too large with its head', async () => {
     const ids = Array.from({ length: 12 }, (_, i) => one.box.deliver({ at: Date.now() - i * MINUTE, raw: new TextEncoder().encode(`Subject: Large ${i}\r\n\r\n${'x'.repeat((i === 1 ? 9 : 4) * 1024 * 1024)}`) }));
     const { messages, cursor } = await one.provider.page(null, 50, never);
@@ -144,6 +163,18 @@ describe('filling', () => {
     // Somebody opens it: then it comes whole.
     expect((await one.provider.get([ids[1]!], never))[0]!.raw!.length).toBeGreaterThan(9 * 1024 * 1024);
   }, 30_000);
+  it('heads that are too large together come in smaller parts, and one that is too large alone keeps none of the others', async () => {
+    const put = (i: number, head: number, text: number) => one.box.deliver({ at: Date.now() - i * MINUTE, raw: new TextEncoder().encode(`Subject: Large ${i}\r\nX-Long: ${'x'.repeat(head)}\r\n\r\n${'x'.repeat(text)}`) }), MB = 1024 * 1024;
+    // These use up all the room, so that only the heads of the others are asked for, and all of those at once.
+    const first = Array.from({ length: 12 }, (_, i) => put(i, 10, 4 * MB)), others = Array.from({ length: 30 }, (_, i) => put(20 + i, 0.8 * MB, 10)), later = new Set<string>();
+    const got = await one.provider.get([...first, ...others], never, later);
+    expect(got.map((mail) => mail.ref)).toEqual([...first, ...others]);
+    expect(got.slice(12).every((mail) => mail.raw === null && mail.headers!.length > 0.8 * MB)).toBe(true);
+    expect(later.size).toBe(0);
+    const over = put(60, 17 * MB, 10), all = [...first, ...others.slice(0, 5), over];
+    expect((await one.provider.get(all, never, later)).map((mail) => mail.ref)).toEqual(all.slice(0, -1));
+    expect([...later]).toEqual([over]);
+  }, 60_000);
   it('never loses a mail that slips between two pages of the list', async () => {
     for (let i = 0; i < 1100; i++) one.box.deliver({ messageId: `m${i}`, at: Date.now() - i * MINUTE });
     await one.provider.check(never);

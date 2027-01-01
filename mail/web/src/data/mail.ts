@@ -216,8 +216,10 @@ export class Mail {
   async unsentAll(): Promise<{ drafts: number; presses: number; open: number; forms: number }> { return (await load(() => import('./signing.ts'))).unsentAll(this); }
   /** Takes what other tabs have written and added since. */
   async catchUp(): Promise<void> {
-    const { life } = this, how = await this.more().catch(() => null);
-    if (how && life === this.life) await how.catchUp(this);
+    const { life } = this, safe = this.uploads.kept(), all = await this.copy?.written();
+    if (!all || life !== this.life) return;
+    this.drafts.look(all.writing);
+    this.uploads.look(all.files, safe);
   }
   onParted: (from: string, to: string) => void = () => {};
   private readonly fields = new Set<() => void>();
@@ -325,6 +327,8 @@ export class Mail {
       this.lay();
     }
     this.changed();
+    // The first picture is drawn now. What is pressed on it is written down without this part, and what is opened is remembered with it.
+    void bringMore();
   }
   take(me: Me) {
     // What the stream has said of a mailbox since this was written is newer.
@@ -344,6 +348,15 @@ export class Mail {
 
   private more_: Promise<typeof import('./mail-more.ts')> | null = null;
   private more() { return (this.more_ ??= load(() => import('./mail-more.ts')).catch((error: unknown) => { this.more_ = null; throw error; })); }
+  /** That part did not come. Whoever waits for what it brings says so. */
+  lacks = false;
+  /** Runs one of them. As long as that part can not be had, it is tried again after a pause. */
+  private async sure(run: (how: typeof import('./mail-more.ts')) => unknown): Promise<void> {
+    const { life } = this, how = await this.more().catch(() => null);
+    if (life !== this.life) return;
+    if (this.lacks === Boolean(how)) { this.lacks = !how; this.changed(); }
+    if (how) await run(how); else setTimeout(() => { if (life === this.life) void this.sure(run); }, this.wait(3));
+  }
   /** After `me`: the stream, what waits, and the lists that are on the screen. */
   async follow() {
     this.stream?.stop();
@@ -364,8 +377,7 @@ export class Mail {
     this.drafts.saveAll(); this.uploads.run();
     this.countAgain();
     void import('./reading.ts').catch(() => {}); void bringWritten(); void bringMore();
-    const others = this.more().then((how) => (life === this.life ? how.others(this) : undefined)).catch(() => {});
-    await Promise.all([...[...this.wanted.values()].map((q) => this.load(q)), others]);
+    await Promise.all([...[...this.wanted.values()].map((q) => this.load(q)), this.sure((how) => how.others(this))]);
     void this.fill();
     for (const part of [import('./out.ts'), import('./saving.ts'), import('./upload.ts'), import('./signing.ts')]) void part.catch(() => {});
     if (this.copy && this.world.indexedDB) { const { indexedDB, now } = this.world, { who } = this.copy; void import('./tidy.ts').then(({ sweep }) => sweep(indexedDB, who, now())).catch(() => {}); }
@@ -374,7 +386,7 @@ export class Mail {
   /** Waits for the first list of drafts, or for the first one after a cut. */
   async draftsHere(): Promise<void> { if (!this.drafted) await (this.drafting ?? this.readDrafts()); }
   /** After a cut line, or when the server lost the thread of the events. */
-  private async again(all: boolean) { const { life } = this, how = await this.more().catch(() => null); if (how && life === this.life) await how.again(this, all); }
+  private again(all: boolean): Promise<void> { return this.sure((how) => how.again(this, all)); }
 
   // ── Going out ───────────────────────────────────────────────────
   /** Everything of the mail that is in memory. What the person wrote and pressed stays. */
@@ -547,7 +559,10 @@ export class Mail {
     this.pulse = setTimeout(() => { if (life !== this.life || this.line.up) return; void this.network_().finally(() => { if (life === this.life && !this.line.up) this.beat_(); }); }, this.wait(this.pulses++));
   }
   /** Proves the line with a question whose answer is of use. */
-  private async network_(): Promise<void> { const { life } = this, how = await this.more().catch(() => null); if (how && life === this.life) await how.network_(this); }
+  private async network_(): Promise<void> {
+    const { life } = this;
+    try { const me = await this.askMe(); if (life !== this.life || !this.me) return; if (me.server === this.me.server) this.take(me); else void this.restored(); } catch (error) { if (!(error instanceof Trouble)) throw error; }
+  }
   /** What the browser says about its network. */
   network(up: boolean) {
     // The lines break before the browser says why, and until then it looked as if the server were away.
@@ -710,7 +725,7 @@ export class Mail {
   countAgain(wait = 1500) {
     clearTimeout(this.recount);
     const { life } = this;
-    this.recount = setTimeout(() => { void this.more().then((how) => { if (life === this.life) how.countNow(this, life); }).catch(() => {}); }, this.world.hurry ? 5 : wait);
+    this.recount = setTimeout(() => { void this.more().then((how) => { if (life === this.life) how.countNow(this, life); }, () => { if (life === this.life) this.countAgain(this.wait(3)); }); }, this.world.hurry ? 5 : wait);
   }
 
   // ── Threads ─────────────────────────────────────────────────────
@@ -724,10 +739,18 @@ export class Mail {
     this.missing.delete(thread.id);
     if (this.threads.size > KEEP_IN_MEMORY) for (const id of this.threads.keys()) { if (id !== this.current) { this.threads.delete(id); break; } }
   }
-  /** Shows a thread: from here when it is here, and from the server when that is newer. */
+  /** Shows a thread: from here when it is here, and from the server when that is newer. When the part that reads can not be had, that is said in its place, and it is tried again for as long as this one is open. */
   async open(id: string | null): Promise<void> {
     this.current = id;
-    if (id) await this.reading('open', id);
+    const { life } = this;
+    for (let n = 0; id; n++) {
+      const how = await load(() => import('./reading.ts')).catch((error: unknown) => error as Trouble);
+      if (life !== this.life) return;
+      if (!(how instanceof Trouble)) { await how.open(this, id); if (n && this.current === id) void how.beside(this, id); return; }
+      if (n && this.current === id && !this.threads.has(id)) { this.missing.set(id, how); this.changed(); }
+      await new Promise((go) => { setTimeout(go, this.wait(n)); });
+      if (life !== this.life || this.current !== id) return;
+    }
   }
   /** From the disk into memory. Used ahead for the threads next to the open one. */
   async bring(id: string): Promise<Thread | null> { return this.threads.get(id) ?? await this.reading('bring', id) ?? null; }
@@ -833,10 +856,9 @@ export class Mail {
   }
   /** Stops it in the browser's store, where the other pages look too. */
   async withdraw(one: Waiting): Promise<boolean> {
-    const how = await this.more().catch(() => null);
-    if (how) return how.withdraw(this, one);
-    const now = this.waiting.find((x) => pressOf(x.what) === pressOf(one.what)) ?? one;
-    return !(now.left || (!sends(now) && now.tried));
+    const kept = await this.keeping.get(one.n) ?? true, now = this.waiting.find((x) => pressOf(x.what) === pressOf(one.what)) ?? one;
+    // An action whose answer was lost may be done: then only the server can take it back.
+    return (kept ? await this.copy?.withdraw(now.n) : null) ?? !(now.left || (!sends(now) && now.tried));
   }
   /** Something else that may wait for the line. Resolves with the server's answer, with null when it was refused, and with nothing when another tab has seen to it. */
   later<A extends LaterAsk>(ask: A, thread: string | null = null): Promise<Out<A['name']> | null | undefined> {
@@ -887,12 +909,26 @@ export class Mail {
     return last.here ? this.outgoing.get(out.id) ?? out : null;
   }
   /** Asks the mail servers now. */
-  async check(mailboxes: Mailbox[]) { await (await this.more()).check(this, mailboxes); }
+  async check(mailboxes: Mailbox[]) { const { visit } = this, how = await this.more(); if (visit === this.visit) await how.check(this, mailboxes); }
   /** It counts at once. When it could not be saved it is as before, and that is said. */
   async setting(change: Partial<Me['settings']>) {
-    const how = await this.more().catch(() => null);
-    if (how) return how.setting(this, change);
-    this.onSay({ text: 'This setting was not saved. Email could not be reached.', fix: 'Choose it again when Email can be reached.' });
+    if (!this.me) return;
+    const old = this.me.settings, mine = ++this.choices;
+    this.choosing++;
+    this.patchMe((me) => ({ settings: { ...me.settings, ...change } })); this.changed();
+    try {
+      const settings = await this.call('settings', { in: change });
+      if (mine === this.choices) this.patchMe(() => ({ settings }));
+    } catch (error) {
+      if (!(error instanceof Trouble)) throw error;
+      this.patchMe(({ settings }) => {
+        const next = { ...settings };
+        for (const key of Object.keys(change) as (keyof Me['settings'])[]) if (next[key] === change[key]) (next as Record<string, unknown>)[key] = old[key];
+        return { settings: next };
+      });
+      this.onSay({ text: `This setting was not saved. ${error.text}`, fix: error.silent ? 'Choose it again when Email can be reached.' : error.fix });
+    } finally { this.choosing--; }
+    this.changed();
   }
 }
 export type { Address };

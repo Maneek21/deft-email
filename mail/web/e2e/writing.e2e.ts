@@ -234,6 +234,19 @@ test('the keys of the editor', async ({ page }) => {
   await expect(toasts(page)).toContainText('Sending in');
 });
 
+test('an Enter that still belongs to a word sends nothing, also as Safari says it', async ({ page }) => {
+  await open(page);
+  await reply(page);
+  await page.keyboard.type('はい');
+  await saved(page);
+  await editor(page).dispatchEvent('keydown', { key: 'Enter', ctrlKey: true, keyCode: 229, bubbles: true, cancelable: true });
+  await settled(page);
+  await expect(editor(page)).toHaveText('はい');
+  expect(await asked(page, /send$/)).toEqual([]);
+  await editor(page).press('Control+Enter');
+  await expect(toasts(page)).toContainText('Sending in');
+});
+
 test('pasted from Word: clean words; a picture from the clipboard stands in the text and goes along', async ({ page }) => {
   await open(page);
   await reply(page);
@@ -496,6 +509,20 @@ test('a new message for later has no thread yet, and is found in Scheduled all t
   await composer(page).getByRole('button', { name: 'Stop and edit' }).click();
   await expect(editor(page)).toHaveText('See you.');
   await expect(page.getByLabel('Subject')).toHaveValue('Monday');
+});
+
+test('an answer goes out by Send and by nothing that also puts the thread away', async ({ page }) => {
+  test.skip(isPhone(page), 'a keyboard');
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page);
+  await reply(page);
+  await page.keyboard.type('Fine with me.');
+  await expect(page.getByRole('button', { name: /archive/i }).and(composer(page).getByRole('button'))).toHaveCount(0);
+  await page.keyboard.press('Control+Shift+E');
+  await saved(page);
+  await settled(page);
+  await expect(editor(page)).toHaveText('Fine with me.');
+  expect(await asked(page, /\/(send|actions)$/).then((all) => all.filter((one) => (one.body as { do?: string } | null)?.do !== 'read'))).toEqual([]);
 });
 
 test('offline: what is pressed waits and says so, can be stopped, and goes once when the line is back', async ({ page }) => {

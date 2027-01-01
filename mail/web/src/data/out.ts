@@ -25,6 +25,8 @@ function nextOf(m: Mail, all: Waiting[]): Waiting | undefined {
 }
 /** The presses for Deft that were asked once more because their thing was there already. */
 const more = new WeakMap<Mail, Set<number>>(), onceMore = (m: Mail) => { const all = more.get(m) ?? new Set<number>(); more.set(m, all); return all; };
+/** True when this send's unsaved draft is not safely written down on this device yet. */
+const unkept = (m: Mail, draft: string) => { const id = m.drafts.all.now(draft); return m.drafts.pending().some((one) => one.id === id); };
 export async function runLane(m: Mail, lane: Lane): Promise<void> {
   const mine = () => m.waiting.filter((one) => laneOf(one) === lane), again = (ms: number) => { clearTimeout(m.retry[lane]); m.retry[lane] = setTimeout(() => void runLane(m, lane), ms); };
   if (m.running.has(lane) || !mine().length) return;
@@ -71,19 +73,21 @@ export async function runLane(m: Mail, lane: Lane): Promise<void> {
         if (!(error instanceof Trouble)) throw error;
         if (error.code === 'server-restored') return;
         if (error.code === 'busy') { m.aside.set(one.n, Date.now() + soon); continue; }
-        // Deft was certainly not asked when the server says that it is away. Any other silence leaves it open what was done.
-        const tried = now.tried || (error.passing && error.code !== 'deft-away'), left = sends(one) && now.left;
+        // Deft was certainly not asked when the server says that it is away, and nobody was when a part of this page did not come. Any other silence leaves it open what was done.
+        const lacks = error.code === 'not-loaded', tried = now.tried || (error.passing && error.code !== 'deft-away' && !lacks), left = sends(one) && now.left;
         if (tried || is === 'gone') { m.waiting = m.waiting.map((x) => (x.n === one.n ? { ...x, tried: true, ...(is === 'gone' ? { left: true } : {}) } : x)); m.changed(); }
         if (error.passing && error.silent) { void m.copy?.release(one.n, m.name, tried); if (m.line.up) again(m.wait(m.tries[lane]++)); return; }
         // Nothing is taken from this person until Deft can be asked again, so nothing is lost by waiting for it.
         if (lane === 'mail' && error.code === 'deft-away') { m.waitsForDeft(true); void m.copy?.release(one.n, m.name, tried); again(m.wait(m.tries[lane]++)); return; }
         // A server that answers but cannot do it is asked a few times, so that it does not hold up the rest for ever.
-        // A mail that has left is asked about for as long as it takes, with growing pauses, and the rest goes on meanwhile.
-        if (error.passing && (left || is === 'gone' || m.tries[lane] < 5)) {
+        // A mail that has left is asked about for as long as it takes, with growing pauses, and the rest goes on meanwhile. So is a part of this page that does not come: that is no answer to what was pressed.
+        // A send whose unsaved draft is not kept on this device yet is given back after a few tries, so its editor can open again before the page is left.
+        const unkeptSend = lacks && !left && !now.tried && is !== 'gone' && now.what.is === 'send' && !now.what.request && unkept(m, now.what.draft);
+        const n = m.fails.get(one.n) ?? 0, retry = unkeptSend ? n < 5 : left || is === 'gone' || lacks || m.tries[lane] < 5;
+        if (error.passing && retry) {
           void m.copy?.release(one.n, m.name, tried);
-          const n = m.fails.get(one.n) ?? 0;
           m.fails.set(one.n, n + 1);
-          if ((left || is === 'gone') && n >= 2) { m.tries[lane] = 0; m.aside.set(one.n, Date.now() + m.wait(n)); continue; }
+          if ((left || is === 'gone' || lacks) && n >= 2) { m.tries[lane] = 0; m.aside.set(one.n, Date.now() + m.wait(n)); continue; }
           again(m.wait(m.tries[lane]++));
           return;
         }
@@ -107,7 +111,7 @@ export async function runLane(m: Mail, lane: Lane): Promise<void> {
           else if (!there && !hears) m.onSay({ text: `Nobody knows whether ${'title' in asked ? `“${asked.title}”` : 'a file'} was saved in Deft.`, fix: 'It stands above the mail, with what you can do.' });
           m.changed(); continue;
         }
-        refused(m, now, error, tried);
+        refused(m, now, unkeptSend ? new Trouble('not-loaded', 'Not sent yet. Try sending again when Email has loaded.', null, error.status) : error, tried);
       }
     }
   } finally { if (life === m.life) m.running.delete(lane); }
@@ -154,7 +158,8 @@ async function doIt(m: Mail, { n, what, server, offline, at }: Waiting): Promise
 /** Gets a draft ready to leave, and writes down exactly what is asked of the server. Nothing goes when it is another mail by now than the one that was seen. */
 async function ready(m: Mail, n: number, what: Extract<Pressed, { is: 'send' }>, offline: boolean, at: number): Promise<SendRequest | Outgoing> {
   // Not in the head of this file: when that part did not come, only this one may be asked for once more.
-  if (m.uploads.of(what.draft).length) await (await load(() => import('./upload.ts'))).filesReady(m.uploads, what.draft);
+  // No file goes up without `saving.ts`. Whoever waited for the files then would hold up the rest for as long as that takes.
+  if (m.uploads.of(what.draft).length) { const [{ filesReady }] = await Promise.all([load(() => import('./upload.ts')), load(() => import('./saving.ts'))]); await filesReady(m.uploads, what.draft); }
   m.drafts.tidy(what.draft);
   await m.catchUp();
   const saved = await m.drafts.save(what.draft);

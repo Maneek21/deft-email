@@ -27,14 +27,14 @@ type Ground = { el: El; under: Colour[]; before: Ground | null; inline: boolean;
  * `flex`: how it places the boxes in it. `piles`: one under the other, or perhaps: only a row that does not wrap puts them side by side for certain. `columns`: the direction that is said on it goes down for certain, also when it is no such box itself. `grid`: it is a grid. `cut`: a box around it cuts off what does not fit, and `clip` is the lowest of them. `squeezed`: a box around it gives its boxes less room than they need. `pad`, `gap`: of the cells of its table, and `fixed`: how wide that is, when its cells do not grow with what is in them.
  */
 type Look = {
-  colour: Colour; ground: Colour[]; on: Ground | null; shadow: Colour[]; size: number; root: number; opacity: number; gone: boolean; blind: boolean; odd: boolean; signs: boolean;
+  colour: Colour; ground: Colour[]; on: Ground | null; imageGround: boolean; shadow: Colour[]; size: number; root: number; opacity: number; gone: boolean; blind: boolean; odd: boolean; signs: boolean;
   line: number; times: boolean; indent: number; letters: number; words: number; nowrap: boolean; rtl: boolean; side: 'start' | 'left' | 'middle' | 'right';
   x: number; end: number; from: number; to: number; clip: number; cut: boolean; tall: number | null; flex: 'start' | 'middle' | 'end' | null; piles: 'wraps' | 'column' | null; columns: boolean; grid: boolean; squeezed: boolean; pad: number; gap: number; fixed: number | null;
 };
 /** What only counts for the element itself. `top` and `under`: the room it takes above and below what is in it. `high`: how high it is at the least. `keeps`: the height that it keeps, whatever is in it: what goes past that is cut off, lies over something else, or stands under the end of the page. `gives`: in a column it can become lower than what is in it. `beside`: it can stand beside another one. `clears`: not beside one that hangs before it. `cell`: it stands in the row of a table. `raised`: how far its line stands from the others. `covers`: it can lie over words that are not in it. */
 type Box = { inline: boolean; top: number; under: number; high: number; keeps: number | null; gives: boolean; scrolls: boolean; cuts: boolean; floats: boolean; holds: boolean; beside: boolean; clears: boolean; cell: boolean; raised: number; covers: boolean };
 const START: Look = {
-  colour: INK, ground: [PAPER], on: null, shadow: [], size: 14, root: 16, opacity: 1, gone: false, blind: false, odd: false, signs: false, line: 1.5, times: true, indent: 0, letters: 0, words: 0, nowrap: false, rtl: false, side: 'start',
+  colour: INK, ground: [PAPER], on: null, imageGround: false, shadow: [], size: 14, root: 16, opacity: 1, gone: false, blind: false, odd: false, signs: false, line: 1.5, times: true, indent: 0, letters: 0, words: 0, nowrap: false, rtl: false, side: 'start',
   x: 0, end: 1200, from: 0, to: Infinity, clip: Infinity, cut: false, tall: null, flex: null, piles: null, columns: false, grid: false, squeezed: false, pad: 0, gap: 0, fixed: null,
 };
 
@@ -146,8 +146,13 @@ function lookOf(was: Look, say: Say, el: El | null, wide: number, blind = false)
   if ((tag === 'caption' || display === 'table-caption') && on && on.el === el?.parent) { ground = on.under; on = on.before; }
   const under = ground, image = say('background-image') ?? '', first = say('background-color') ?? (GROWS.has(tag) ? attr('bgcolor') : '');
   for (const one of [first, image]) if (one && !USUAL.test(one)) { const made = groundOf(one, ground, colour); odd ||= !made; ground = made ?? ground; }
+  const hasImage = /\burl\(/i.test(image), hasGradient = /gradient/i.test(image), clipText = /text/.test(say('background-clip') ?? '');
+  const coversBox = FULL.test(say('background-size') ?? 'auto') && (/^(repeat|initial)$/.test(say('background-repeat') ?? 'repeat') || [say('background-position'), say('background-position-x'), say('background-position-y')].every((one) => STILL.test(one ?? '')));
+  const firstCol = first && !USUAL.test(first) ? (first === 'currentcolor' ? colour : colourOf(first)) : null;
+  let imageGround = tag === 'caption' || display === 'table-caption' ? false : was.imageGround;
+  if (!none && !clipText) { if ((firstCol && firstCol.a > 0) || hasGradient) imageGround = false; else if (hasImage && coversBox) imageGround = true; }
   // A run of colours that covers only a part of it.
-  if (/gradient/.test(image) && (!FULL.test(say('background-size') ?? 'auto') || (!/^(repeat|initial)$/.test(say('background-repeat') ?? 'repeat') && ![say('background-position'), say('background-position-x'), say('background-position-y')].every((one) => STILL.test(one ?? ''))))) odd = true;
+  if (hasGradient && !coversBox) odd = true;
   if (/text/.test(say('background-clip') ?? '')) { if (ground !== under) { if (ground.length > 1 && colour.a * was.opacity < 0.9) odd ||= ground.some((one) => under.some((base) => alike(one, base))); colour = over(colour, ground[0]!); } ground = under; }
   // A shadow inside of a box lies on its ground. One around it, and a line around it, can lie over words that stand beside it.
   let covers = false;
@@ -176,7 +181,7 @@ function lookOf(was: Look, say: Say, el: El | null, wide: number, blind = false)
   const seen = say('opacity'), part = seen === undefined || USUAL.test(seen) ? 1 : worth(seen, (number, unit) => (unit === '' ? number : unit === '%' ? number / 100 : null)), family = say('font-family');
   odd ||= part === null;
   const look: Look = {
-    colour, ground, on, shadow, size, root: was.root, opacity: was.opacity * Math.max(0, Math.min(1, part ?? 1)), gone: was.gone || display === 'none' || (display === '' && tag === 'rp') || (el !== null && el.attrs.hidden !== undefined), blind, odd: false, signs: family === undefined || AS_AROUND.test(family) ? was.signs : /^["' ]*(wingdings|webdings|symbol|zapf ?dingbats)/.test(family),
+    colour, ground, on, imageGround, shadow, size, root: was.root, opacity: was.opacity * Math.max(0, Math.min(1, part ?? 1)), gone: was.gone || display === 'none' || (display === '' && tag === 'rp') || (el !== null && el.attrs.hidden !== undefined), blind, odd: false, signs: family === undefined || AS_AROUND.test(family) ? was.signs : /^["' ]*(wingdings|webdings|symbol|zapf ?dingbats)/.test(family),
     line, times, indent: kept('text-indent', was.indent), letters: kept('letter-spacing', was.letters), words: kept('word-spacing', was.words), nowrap: white === undefined || AS_AROUND.test(white) ? was.nowrap : /(^| )(nowrap|pre)$|^nowrap /.test(white), rtl, side, x, end, from, to, clip, cut: was.cut || (cuts && !grows),
     tall: grows || say('height') === undefined && ratio === undefined && was.flex === null ? null : height, flex, piles, columns, grid: /grid/.test(display), squeezed, pad: tag === 'table' ? Number.parseInt(attr('cellpadding'), 10) || 0 : was.pad, gap: tag === 'table' ? long(say('border-spacing')?.split(' ').at(-1), 0, size) ?? (Number.parseInt(attr('cellspacing'), 10) || 0) : was.gap,
     fixed: tag === 'table' ? (say('table-layout') === 'fixed' && wide > NARROW && own !== null ? own : null) : was.fixed,
@@ -228,14 +233,17 @@ function whyUnseen(look: Look, n: number): { why: Exclude<Unseen['why'], 'signs'
   if (indent < -400 || left > 2000 || right < from - 100 || left > to + 100 || letters < -0.4 * size || letters > 400 || words > 400) return plain('beside');
   if (size < SMALL) return plain('small');
   const text = { ...colour, a: colour.a * opacity }, near = ground.map((one) => same(text, one)), one = near.every(Boolean) && ground.every((under) => alike(over(text, under), under));
-  const visibleShadow = shadow.some((raw) => { const s = { ...raw, a: raw.a * opacity }; return s.a >= 0.1 && ground.some((under) => !alike(over(s, under), under)); });
+  const visibleShadow = shadow.some((raw) => { const s = { ...raw, a: raw.a * opacity }; return s.a >= 0.1 && ground.some((under) => !alike(over(s, under), under) || (look.imageGround && text.a >= 0.5 && !same(s, under))); });
   // Lines that stand one on the other.
   const piled = lineOf(look) < size * 0.4 && !nowrap && n * LETTER * 0.9 * size > Math.max(size, end - x);
   return { why: one && !visibleShadow ? 'colour' : null, odd: look.odd || piled || ground.some((under) => same(text, under, FAINT)) || clip < size * 0.8 || left < from - size / 2 || right > to + size || right < from + size / 2 || left > to - size / 2 || (signs && n > 2) };
 }
 
-/** Letters that take no room, and those that only carry a number. */
-const SIGNS = /[[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\u2800\u3164\ufeff\uffa0\ufff9-\uffff\u{1d173}-\u{1d17a}\p{Cf}]--[\u200c\u200d]]+/gv, TAGGED = /[\u{e0000}-\u{e0fff}]+/gu;
+/**
+ * Signs without a shape, as Unicode itself lists them, and those that only carry a number. The joiners below are looked at one by one.
+ * Not every sign that Unicode calls a format is one of them: the number and verse signs of Arabic, Syriac and Kaithi are drawn, and people read them. Nor is the blank of Braille: a person sees the gap.
+ */
+const SIGNS = /[[\p{Default_Ignorable_Code_Point}\ufff9-\uffff\u{13430}-\u{1343f}]--[\u200c\u200d\u180b-\u180d\u180f\ufe00-\ufe0f]]+/gv, TAGGED = /[\u{e0000}-\u{e0fff}]+/gu;
 /** Joiners, and signs that choose the form of the letter before them. They belong into words of some languages and into pictures of faces, one at a time and behind the right letter. */
 const JOINERS = /[\u200c\u200d\u180b-\u180d\u180f\ufe00-\ufe0f]+/g, JOINED = /[[\p{L}\p{M}\p{Extended_Pictographic}\p{Emoji_Modifier}]--\p{Script=Latin}]$/v, FACE = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}]$/u;
 /** A text without the signs that nobody sees in it. `coded`: how many of them can stand for letters. Mail of every kind is filled up with the others. */
@@ -254,7 +262,7 @@ function plainly(text: string): { text: string; coded: number } {
 }
 export const withoutSigns = (text: string): string => plainly(text).text;
 
-const count = (text: string): number => text.replace(/\s/g, '').replace(SIGNS, '').length;
+const count = (text: string): number => text.replace(/[\s\u2800]/g, '').replace(SIGNS, '').length;
 type Looks = Map<El, Look & Box>;
 /** How high everything is that stands in each box, and which boxes hold more than has room in them, as far as that can be told without a browser. Walks once through all of them. */
 function measure(root: El, looks: Looks): { high: Map<El, number>; full: Set<El> } {

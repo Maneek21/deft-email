@@ -79,6 +79,8 @@ function openProviders(config: Config, store: Store, fakes: boolean): Providers 
   };
 }
 
+/** So long a stop may take. */
+const STOPS = 20_000;
 export async function start(config: Config, options: Options = {}): Promise<Running> {
   const log = options.log ?? ((line: string) => console.log(`${new Date().toISOString()} ${line}`));
   const parts = { ...PARTS, ...options.parts };
@@ -86,6 +88,7 @@ export async function start(config: Config, options: Options = {}): Promise<Runn
   const store = openStore(config, { now: options.now, say: log, parts: migrations });
   const ending: (() => void | Promise<void>)[] = [];
   const stopping = new AbortController();
+  let door: Server | undefined;
   try {
     const inside = new EventEmitter<Inside>().setMaxListeners(0);
     const access = createAccess(store, { gmailApiAgents: config.gmailApiAgents });
@@ -99,6 +102,7 @@ export async function start(config: Config, options: Options = {}): Promise<Runn
       const one = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, () => done(one)) as Server;
       one.once('error', (error: NodeJS.ErrnoException) => fail(error.code === 'EADDRINUSE' ? new CannotStart(`Port ${config.port} is taken by another program. Stop it, or choose another port with DEFT_EMAIL_PORT.`) : error));
     });
+    door = server;
     const closeHttp = () => new Promise<void>((done) => {
       server.close(() => done());
       server.closeIdleConnections?.();
@@ -121,7 +125,13 @@ export async function start(config: Config, options: Options = {}): Promise<Runn
     };
   } catch (error) {
     stopping.abort();
-    for (const end of ending.reverse()) await end();
+    // The door can be open already when a part does not begin. Nobody is to hear from it that all is well.
+    const closed = new Promise<void>((done) => { if (door) door.close(() => done()); else done(); });
+    door?.closeAllConnections();
+    // One of them can hang or fail. It is waited for as long as a stop may take, and what went wrong with the start is said all the same.
+    const over = async () => { for (const end of ending.reverse()) try { await end(); } catch (also) { log(`start: something that had begun could not be ended: ${(also as Error)?.name}`); } await closed; };
+    let limit: NodeJS.Timeout | undefined;
+    await Promise.race([over(), new Promise((done) => { limit = setTimeout(done, STOPS); })]).finally(() => clearTimeout(limit));
     store.close();
     throw error;
   }
@@ -133,7 +143,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
     const running = await start(config);
     console.log(`Email is ready at ${config.url} (listening on ${running.url}). It belongs to ${config.deft.url}.`);
     const stop = () => {
-      const watchdog = setTimeout(() => { console.error('Shutdown exceeded 20s; exiting.'); process.exit(1); }, 20_000);
+      const watchdog = setTimeout(() => { console.error('Shutdown exceeded 20s; exiting.'); process.exit(1); }, STOPS);
       watchdog.unref();
       running.stop().then(() => { clearTimeout(watchdog); process.exit(0); }, () => { clearTimeout(watchdog); process.exit(1); });
     };
@@ -141,6 +151,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
   } catch (error) {
     // Words for the owner of the server. Anything else is a fault and shows where it is.
     console.error(error instanceof CannotStart ? error.message : error);
-    process.exitCode = 1;
+    // A clock of a part that had begun would keep this process alive, and nobody starts it again as long as it lives. So it ends as soon as the words are out.
+    process.stderr.write('', () => process.exit(1));
   }
 }

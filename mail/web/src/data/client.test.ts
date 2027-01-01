@@ -13,12 +13,13 @@ test('fills in the path, the query, the session and the server number', async ()
   await call(one, 'threads', { in: { where: 'inbox', group: 'needs', limit: 50, cursor: undefined }, server: '7' });
   await call(one, 'dropSendAs', { at: { id: 'a/b', email: 'x@y.example' }, server: '7' });
   await call(one, 'act', { in: { id: '4f9c1a5e-2f0e-4d3e-9a3e-0e6f6f1d2c3b', threads: [{ id: 't', seen: 1 }], do: 'star', star: true }, server: '7' });
-  expect(asked.map((x) => `${x.init.method} ${x.url}`)).toEqual(['GET /api/threads?where=inbox&group=needs&limit=50', 'DELETE /api/mailboxes/a%2Fb/send-as/x%40y.example', 'POST /api/actions']);
+  await call(one, 'settings', { in: { theme: 'dark' }, server: '7' });
+  expect(asked.map((x) => `${x.init.method} ${x.url}`)).toEqual(['GET /api/threads?where=inbox&group=needs&limit=50', 'DELETE /api/mailboxes/a%2Fb/send-as/x%40y.example', 'POST /api/actions', 'PATCH /api/me/settings']);
   expect(headers(asked[0]!.init)).toEqual({ authorization: 'Bearer abc' });
   expect(headers(asked[2]!.init)['x-email-server']).toBe('7');
-  // Only a press on a thread goes on when the page is closed.
-  expect(asked.map((x) => x.init.keepalive)).toEqual([undefined, undefined, true]);
-  expect(heard).toEqual([null, null, null]);
+  // A press on a thread or a setting goes on when the page is closed.
+  expect(asked.map((x) => x.init.keepalive)).toEqual([undefined, undefined, true, true]);
+  expect(heard).toEqual([null, null, null, null]);
 });
 
 test('a problem keeps its words', async () => {

@@ -1,10 +1,7 @@
-/** Post-paint async methods of Mail, loaded out of the initial entry bundle. */
+/** What of `Mail` comes after the first list. Whoever needs it asks until it is here (`sure` in mail.ts) or says that it is not. */
 import type { Mailbox } from '../../../shared/types.ts';
-import { Trouble } from './client.ts';
-import type { Me } from './copy.ts';
 import type { Mail } from './mail.ts';
 import { keyOf } from './rows.ts';
-import { pressOf, sends, type Waiting } from './waiting.ts';
 
 export async function others(m: Mail) {
   const life = m.life, was = new Map(m.outgoing);
@@ -45,25 +42,8 @@ export async function again(m: Mail, all: boolean) {
   } catch { /* the stream tries again, and then this does too */ }
 }
 
-export async function network_(m: Mail): Promise<void> {
-  const { life } = m;
-  try { const me = await m.askMe(); if (life !== m.life || !m.me) return; if (me.server === m.me.server) m.take(me); else void m.restored(); } catch (error) { if (!(error instanceof Trouble)) throw error; }
-}
-
-export async function withdraw(m: Mail, one: Waiting): Promise<boolean> {
-  const kept = await m.keeping.get(one.n) ?? true, now = m.waiting.find((x) => pressOf(x.what) === pressOf(one.what)) ?? one;
-  return (kept ? await m.copy?.withdraw(now.n) : null) ?? !(now.left || (!sends(now) && now.tried));
-}
-
 export async function check(m: Mail, mailboxes: Mailbox[]) {
   await Promise.all(mailboxes.map((one) => m.call('checkNow', { at: { id: one.id } })));
-}
-
-export async function catchUp(m: Mail): Promise<void> {
-  const { life } = m, safe = m.uploads.kept(), all = await m.copy?.written();
-  if (!all || life !== m.life) return;
-  m.drafts.look(all.writing);
-  m.uploads.look(all.files, safe);
 }
 
 export function countNow(m: Mail, life: number) {
@@ -75,18 +55,4 @@ export function countNow(m: Mail, life: number) {
     const asked = m.book.asking();
     void m.call('threads', { in: { ...whole, limit: 1 } }).then((page) => { if (life !== m.life) return; if (!m.book.counts(group ? whole : q, page, asked)) m.countAgain(); m.changed(); }).catch(() => {});
   }
-}
-
-export async function setting(m: Mail, change: Partial<Me['settings']>) {
-  if (!m.me) return;
-  const old = m.me.settings, mine = ++m.choices, last = () => mine === m.choices;
-  m.choosing++;
-  m.patchMe((me) => ({ settings: { ...me.settings, ...change } })); m.changed();
-  try { const settings = await m.call('settings', { in: change }); if (last()) m.patchMe(() => ({ settings })); }
-  catch (error) {
-    if (!(error instanceof Trouble)) throw error;
-    m.patchMe(({ settings }) => ({ settings: { ...settings, ...Object.fromEntries(Object.entries(change).filter(([name, value]) => settings[name as keyof typeof settings] === value).map(([name]) => [name, old[name as keyof typeof old]])) } }));
-    m.onSay({ text: `This setting was not saved. ${error.text}`, fix: error.silent ? 'Choose it again when Email can be reached.' : error.fix });
-  } finally { m.choosing--; }
-  m.changed();
 }

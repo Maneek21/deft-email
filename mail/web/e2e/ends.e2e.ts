@@ -30,7 +30,7 @@ test('a window that can not be loaded says so, the mail goes on, and trying agai
 test('the line goes right after the list came: when it is back, a thread opens and what was pressed goes out, in the same page', async ({ page, quiet }) => {
   let away = true, loads = 0;
   // All files that are asked for after the list. The search by its looks: the picture on its button has the same name, and is there before.
-  await page.route(/\/assets\/((Thread|Rail|SignIn|Overlays|Floating|Seldom|Settings|Connect|Toasts|Notices|Places|ThreadBar|Empty|motion|answer|away|going|out|saving|written|upload|signing|reading|tidy|allow|notify)-|search-[^/]+\.css)/, (route) => (away ? route.abort() : route.continue()));
+  await page.route(/\/assets\/((Thread|Rail|SignIn|Overlays|Floating|Seldom|Settings|Connect|Toasts|Notices|Places|ThreadBar|Empty|motion|answer|away|going|out|saving|written|upload|signing|reading|copy-more|mail-more|tidy|allow|notify)-|search-[^/]+\.css)/, (route) => (away ? route.abort() : route.continue()));
   page.on('load', () => { loads++; });
   await open(page);
   await row(page, 'proof').locator('[data-main]').click();
@@ -48,6 +48,48 @@ test('the line goes right after the list came: when it is back, a thread opens a
   await again(page).first().click();
   await expect.poll(async () => { await page.clock.runFor(2000); return page.locator('.thread .message').count(); }, { timeout: 10_000 }).toBeGreaterThan(0);
   expect(loads).toBe(1);
+  quiet.length = 0;
+});
+
+test('Drafts and Scheduled say when the part they need does not come, and show what there is as soon as it does', async ({ page, quiet }) => {
+  let away = true;
+  await page.route('**/assets/mail-more-*.js*', (route) => (away ? route.abort() : route.continue()));
+  await open(page);
+  for (const place of ['Drafts', 'Scheduled']) {
+    await goTo(page, place);
+    await expect(page.locator('.list').getByRole('alert')).toContainText(/This part could not be loaded\s*Email may have been updated meanwhile\./);
+    await expect(page.locator('.list .skeletons')).toHaveCount(0);
+  }
+  // The way out is the page anew: it knows the names of the files as they are now.
+  await Promise.all([page.waitForEvent('load'), again(page).click()]);
+  await expect(page.locator('.list')).toBeVisible();
+  await goTo(page, 'Drafts');
+  await expect(page.locator('.list').getByRole('alert')).toBeVisible();
+  away = false;
+  await expect.poll(async () => { await page.clock.runFor(5000); return page.locator('.list').getByRole('alert').count(); }, { timeout: 10_000 }).toBe(0);
+  await expect(page.locator('.list .skeletons')).toHaveCount(0);
+  quiet.length = 0;
+});
+
+test('a draft that is here already is not taken for all of them while the part that brings the others does not come', async ({ page, quiet }) => {
+  let away = true;
+  await page.route('**/assets/mail-more-*.js*', (route) => (away ? route.abort() : route.continue()));
+  await open(page);
+  await fresh(page);
+  await page.getByLabel('Subject').fill('Plan');
+  await saved(page);
+  await page.getByRole('button', { name: 'Close, keep as draft' }).click();
+  await goTo(page, 'Drafts');
+  const says = page.locator('.list').getByRole('alert'), mine = page.locator('.list .row').filter({ hasText: 'Plan' });
+  await expect(says).toContainText(/This part could not be loaded\s*Email may have been updated meanwhile\./);
+  await expect(again(page)).toBeInViewport();
+  // Both are to be seen, the words above it.
+  await expect(mine).toBeInViewport();
+  const over = (await says.boundingBox())!, under = (await mine.boundingBox())!;
+  expect(over.y + over.height).toBeLessThanOrEqual(under.y + 1);
+  away = false;
+  await expect.poll(async () => { await page.clock.runFor(5000); return says.count(); }, { timeout: 10_000 }).toBe(0);
+  await expect(mine).toBeInViewport();
   quiet.length = 0;
 });
 
