@@ -1,0 +1,63 @@
+name: Public download
+on:
+  push:
+    branches: [check/download-030]
+permissions:
+  contents: read
+jobs:
+  team:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Public image and platforms
+        run: |
+          set -euo pipefail
+          image=ghcr.io/maneek21/deft-email:0.3.0
+          docker buildx imagetools inspect "$image" --raw > manifest.json
+          jq -e '[.manifests[].platform | select(.os=="linux") | .architecture] | contains(["arm64","amd64"])' manifest.json
+          docker pull "$image"
+          test "$(docker image inspect "$image" --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')" = 75f7231dcc00af2cf0f80d5e595782cd4940abb9
+          docker run --rm "$image" node -p 'require("./package.json").version'
+      - name: Follow the setup instructions
+        run: |
+          set -euo pipefail
+          git clone -c advice.detachedHead=false --branch mail-v0.3.0 https://github.com/Maneek21/deft-email
+          cd deft-email/mail
+          echo DEFT_URL=https://team.example >> .env
+          echo DEFT_EMAIL_URL=https://email.team.example >> .env
+          echo DEFT_EMAIL_WORKSPACE=ws-1 >> .env
+          docker compose up -d --wait
+          test "$(git rev-parse HEAD)" = 75f7231dcc00af2cf0f80d5e595782cd4940abb9
+          test "$(git rev-parse HEAD^{tree})" = 4493bd063c9d125d6a7fb297eb873724101e20ae
+          docker compose ps
+          curl -fsS http://127.0.0.1:8790/healthz | jq -e '.ok == true'
+          version=$(docker compose exec -T email node -p 'require("./package.json").version')
+          echo "Running Email $version"
+          test "$version" = 0.3.0
+  desktop:
+    name: ${{ matrix.os }} from ${{ matrix.from }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+        from: [refs/tags/mail-v0.3.0, refs/tags/mail-v0.2.0]
+        include:
+          - { os: windows-latest, from: e512c46624af6f913a8c6bcf2b079f3606e42562 }
+    defaults:
+      run:
+        working-directory: mail
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/try-real.ts "${{ matrix.from }}" 0.3.0
+        shell: bash
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
